@@ -1,0 +1,9 @@
+{
+  "idle_effect": "system",
+  "idle_color": "",
+  "idle_speed": 0.3,
+  "brightness": 200,
+  "auto_audio": true,
+  "player": "Spotify.exe",
+  "stop_delay": 8
+}

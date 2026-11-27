@@ -1,0 +1,13 @@
+[package]
+name = "rgb-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "rgb"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+rgb-core = { path = "../rgb-core" }
