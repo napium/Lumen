@@ -97,6 +97,7 @@ impl Device for H150i {
             self.last_poll = Some(Instant::now());
             if let Ok(v) = self.liquid_temp_c() {
                 self.liquid_temp = Some(v);
+                crate::metrics::METRICS.set_liquid(v);
             }
         }
         let colors: Vec<Rgb> = self.positions.iter().map(|&(x, y)| fx(t, x, y, "aio")).collect();

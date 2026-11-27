@@ -2,7 +2,12 @@
 
 use anyhow::Result;
 
+pub mod board;
 pub mod dualsense;
+pub mod effects;
+pub mod metrics;
+pub mod gpu;
+pub mod ram;
 pub mod h150i;
 pub mod nodecore;
 
@@ -36,6 +41,28 @@ pub fn scale(c: Rgb, brightness: u8) -> Rgb {
     (f(c.0), f(c.1), f(c.2))
 }
 
+/// Treibt jedes Gerät in einem eigenen Thread mit seiner Rate, bis `stop` gesetzt wird.
+pub fn run_loop(devices: &mut [Box<dyn Device>], fx: Fx, stop: &std::sync::atomic::AtomicBool) {
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    std::thread::scope(|s| {
+        for d in devices.iter_mut() {
+            s.spawn(move || {
+                let period = Duration::from_secs_f32(1.0 / d.rate());
+                while !stop.load(Ordering::Relaxed) {
+                    let start = Instant::now();
+                    if let Err(e) = d.show(fx, t0.elapsed().as_secs_f32()) {
+                        eprintln!("[-] {}: {e}", d.name());
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                    std::thread::sleep(period.saturating_sub(start.elapsed()));
+                }
+            });
+        }
+    });
+}
+
 /// Öffnet alle verfügbaren Geräte; `only` ist eine optionale Namensliste.
 pub fn open_devices(only: Option<&[String]>) -> Vec<Box<dyn Device>> {
     let wanted = |n: &str| only.map_or(true, |o| o.iter().any(|x| x == n));
@@ -50,6 +77,24 @@ pub fn open_devices(only: Option<&[String]>) -> Vec<Box<dyn Device>> {
         match h150i::H150i::open() {
             Ok(d) => devices.push(Box::new(d)),
             Err(e) => eprintln!("[-] aio: {e}"),
+        }
+    }
+    if wanted("board") {
+        match board::Board::open() {
+            Ok(d) => devices.push(Box::new(d)),
+            Err(e) => eprintln!("[-] board: {e}"),
+        }
+    }
+    if wanted("ram") {
+        match ram::Ram::open() {
+            Ok(d) => devices.push(Box::new(d)),
+            Err(e) => eprintln!("[-] ram: {e}"),
+        }
+    }
+    if wanted("gpu") {
+        match gpu::Gpu::open() {
+            Ok(d) => devices.push(Box::new(d)),
+            Err(e) => eprintln!("[-] gpu: {e}"),
         }
     }
     if wanted("pad") {

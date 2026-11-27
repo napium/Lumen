@@ -1,0 +1,201 @@
+//! Gigabyte RX 7800 XT Gaming OC (RGB Fusion 2, I2C 0x62) über AMD ADL (siehe gigabyte_gpu.py, amd_adl.py).
+
+use crate::{Device, Fx, Rgb};
+use anyhow::{anyhow, bail, Result};
+use libloading::{Library, Symbol};
+use std::ffi::{c_char, c_int, c_void};
+use std::time::Duration;
+
+const ADDR: c_int = 0x62;
+const ZONES: usize = 5;
+const MODE_STATIC: u8 = 0x01;
+const REG_COLOR: u8 = 0x40;
+const REG_MODE: u8 = 0x88;
+const REG_COLOR_LEFT_MID: u8 = 0xB0;
+const REG_COLOR_RIGHT: u8 = 0xB1;
+const BRIGHTNESS_MAX: u8 = 0x63;
+const ADAPTER_INFO_SIZE: usize = 1572;
+const SUBSYS: (&str, &str, &str, &str) = ("1002", "747E", "2413", "1458");
+pub const X_GPU: f32 = 0.50;
+
+#[repr(C)]
+struct AdlI2c {
+    size: c_int,
+    line: c_int,
+    address: c_int,
+    offset: c_int,
+    action: c_int,
+    speed: c_int,
+    data_size: c_int,
+    data: *mut c_char,
+}
+
+extern "system" {
+    fn malloc(size: usize) -> *mut c_void;
+}
+
+unsafe extern "system" fn adl_alloc(size: c_int) -> *mut c_void {
+    malloc(size as usize)
+}
+
+struct Adl {
+    lib: Library,
+    ctx: *mut c_void,
+}
+
+unsafe impl Send for Adl {}
+
+impl Adl {
+    fn open() -> Result<Self> {
+        unsafe {
+            let lib = Library::new("atiadlxx.dll").map_err(|e| anyhow!("atiadlxx.dll nicht ladbar: {e}"))?;
+            let create: Symbol<unsafe extern "system" fn(unsafe extern "system" fn(c_int) -> *mut c_void, c_int, *mut *mut c_void) -> c_int> =
+                lib.get(b"ADL2_Main_Control_Create")?;
+            let mut ctx = std::ptr::null_mut();
+            if create(adl_alloc, 1, &mut ctx) != 0 {
+                bail!("ADL2_Main_Control_Create fehlgeschlagen");
+            }
+            Ok(Self { lib, ctx })
+        }
+    }
+
+    /// Liefert den Index des Adapters mit der erwarteten Subsystem-ID.
+    fn find_adapter(&self) -> Result<c_int> {
+        unsafe {
+            let count_fn: Symbol<unsafe extern "system" fn(*mut c_void, *mut c_int) -> c_int> = self.lib.get(b"ADL2_Adapter_NumberOfAdapters_Get")?;
+            let info_fn: Symbol<unsafe extern "system" fn(*mut c_void, *mut u8, c_int) -> c_int> = self.lib.get(b"ADL2_Adapter_AdapterInfo_Get")?;
+            let mut n: c_int = 0;
+            count_fn(self.ctx, &mut n);
+            let mut buf = vec![0u8; ADAPTER_INFO_SIZE * n.max(0) as usize];
+            if info_fn(self.ctx, buf.as_mut_ptr(), buf.len() as c_int) != 0 {
+                bail!("ADL2_Adapter_AdapterInfo_Get fehlgeschlagen");
+            }
+            for raw in buf.chunks(ADAPTER_INFO_SIZE) {
+                let idx = i32::from_le_bytes(raw[4..8].try_into().unwrap());
+                let pnp_raw = &raw[1312..1568];
+                let end = pnp_raw.iter().position(|&b| b == 0).unwrap_or(pnp_raw.len());
+                let pnp = String::from_utf8_lossy(&pnp_raw[..end]).to_uppercase();
+                let want = format!("VEN_{}&DEV_{}&SUBSYS_{}{}", SUBSYS.0, SUBSYS.1, SUBSYS.2, SUBSYS.3);
+                if !pnp.contains(&want) {
+                    continue;
+                }
+                for _ in 0..60 {
+                    let _ = self.write(idx, &[0xAB, 0, 0, 0, 0, 0, 0, 0]);
+                    if let Some(d) = self.read(idx, 4) {
+                        if d[0] == 0xAB && d[1..4] != [0xAB, 0xAB, 0xAB] {
+                            return Ok(idx);
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+        }
+        bail!("RGB-Fusion2-Controller (0x62) auf keinem ADL-Adapter gefunden")
+    }
+
+    fn i2c(&self, adapter: c_int, action: c_int, data: &mut [u8]) -> c_int {
+        unsafe {
+            let f: Symbol<unsafe extern "system" fn(*mut c_void, c_int, *mut AdlI2c) -> c_int> = match self.lib.get(b"ADL2_Display_WriteAndReadI2C") {
+                Ok(f) => f,
+                Err(_) => return -1,
+            };
+            let mut req = AdlI2c {
+                size: std::mem::size_of::<AdlI2c>() as c_int,
+                line: 1,
+                address: ADDR << 1,
+                offset: 0,
+                action,
+                speed: 100,
+                data_size: data.len() as c_int,
+                data: data.as_mut_ptr() as *mut c_char,
+            };
+            f(self.ctx, adapter, &mut req)
+        }
+    }
+
+    fn write(&self, adapter: c_int, data: &[u8]) -> c_int {
+        self.i2c(adapter, 2, &mut data.to_vec())
+    }
+
+    fn read(&self, adapter: c_int, n: usize) -> Option<Vec<u8>> {
+        let mut buf = vec![0u8; n];
+        (self.i2c(adapter, 1, &mut buf) == 0).then_some(buf)
+    }
+}
+
+impl Drop for Adl {
+    fn drop(&mut self) {
+        unsafe {
+            if let Ok(f) = self.lib.get::<unsafe extern "system" fn(*mut c_void) -> c_int>(b"ADL2_Main_Control_Destroy") {
+                f(self.ctx);
+            }
+        }
+    }
+}
+
+pub struct Gpu {
+    adl: Adl,
+    adapter: c_int,
+    zone_color: [Rgb; 4],
+}
+
+impl Gpu {
+    pub fn open() -> Result<Self> {
+        let adl = Adl::open()?;
+        let adapter = adl.find_adapter()?;
+        Ok(Self { adl, adapter, zone_color: [(0, 0, 0); 4] })
+    }
+
+    // Der ADL-I2C-Zugriff schlägt direkt nach einer Leseabfrage zeitweise fehl, daher Wiederholungen
+    fn w(&self, pkt: &[u8]) -> Result<()> {
+        for _ in 0..100 {
+            if self.adl.write(self.adapter, pkt) == 0 {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        bail!("I2C-Write fehlgeschlagen")
+    }
+
+    fn set_static(&mut self, zone: usize, rgb: Rgb, brightness: u8) -> Result<()> {
+        if zone < 4 {
+            self.zone_color[zone] = rgb;
+        }
+        self.w(&[REG_MODE, MODE_STATIC, 0x02, brightness, 0, zone as u8 + 1, 0, 0])?;
+        let c = self.zone_color;
+        if zone < 2 {
+            self.w(&[REG_COLOR_LEFT_MID, MODE_STATIC, c[0].0, c[0].1, c[0].2, c[1].0, c[1].1, c[1].2])
+        } else if zone == 2 {
+            self.w(&[REG_COLOR_RIGHT, MODE_STATIC, c[2].0, c[2].1, c[2].2, 0, 0, 0])
+        } else {
+            self.w(&[REG_COLOR, rgb.0, rgb.1, rgb.2, zone as u8 + 1, 0, 0, 0])
+        }
+    }
+
+    pub fn set_all(&mut self, rgb: Rgb, brightness: u8) -> Result<()> {
+        for z in 0..ZONES {
+            self.set_static(z, rgb, brightness)?;
+        }
+        Ok(())
+    }
+}
+
+impl Device for Gpu {
+    fn name(&self) -> &'static str {
+        "gpu"
+    }
+
+    fn rate(&self) -> f32 {
+        4.0
+    }
+
+    fn show(&mut self, fx: Fx, t: f32) -> Result<()> {
+        let rgb = fx(t, X_GPU, 0.0, "gpu");
+        let br = if rgb != (0, 0, 0) { BRIGHTNESS_MAX } else { 0 };
+        self.set_all(rgb, br)
+    }
+
+    fn close(&mut self) -> Result<()> {
+        self.set_all((0, 0, 0), 0)
+    }
+}

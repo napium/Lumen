@@ -1,6 +1,8 @@
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
-use rgb_core::{open_devices, parse_color, scale, Device, Rgb};
+use rgb_core::{effects, metrics::METRICS, open_devices, parse_color, run_loop, scale, Device, Rgb};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(about = "Gemeinsame RGB-Steuerung (Rust-Port, wird Gerät für Gerät erweitert)")]
@@ -29,6 +31,18 @@ enum Cmd {
     },
     /// Schaltet alle Geräte aus
     Off,
+    /// Läuft einen Effekt bis Strg+C
+    Effect {
+        name: String,
+        #[arg(long)]
+        color: Option<String>,
+        /// Zyklen pro Sekunde
+        #[arg(long, default_value_t = 0.3)]
+        speed: f32,
+        /// Nach so vielen Sekunden beenden (0 = bis Strg+C)
+        #[arg(long, default_value_t = 0)]
+        duration: u64,
+    },
 }
 
 fn show_once(devices: &mut [Box<dyn Device>], color: Rgb) {
@@ -65,6 +79,31 @@ fn main() -> Result<()> {
             show_once(&mut devices, (0, 0, 0));
             println!("ok");
         }
+        Cmd::Effect { name, color, speed, duration } => {
+            let color = color.as_deref().map(parse_color).transpose()?;
+            let base = effects::make(&name, color, speed, &METRICS)
+                .ok_or_else(|| anyhow::anyhow!("Unbekannter Effekt. Verfügbar: {}", effects::NAMES.join(", ")))?;
+            METRICS.start(effects::needs(&name));
+            let br = cli.brightness;
+            let fx = move |t: f32, x: f32, y: f32, dev: &str| scale(base(t, x, y, dev), br);
+            let stop = Arc::new(AtomicBool::new(false));
+            let s2 = stop.clone();
+            ctrlc::set_handler(move || s2.store(true, Ordering::Relaxed))?;
+            if duration > 0 {
+                let s3 = stop.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(duration));
+                    s3.store(true, Ordering::Relaxed);
+                });
+            }
+            println!("Effekt läuft, Strg+C zum Beenden.");
+            run_loop(&mut devices, &fx, &stop);
+            METRICS.stop();
+            show_once(&mut devices, (0, 0, 0));
+        }
+    }
+    for d in devices.iter_mut() {
+        let _ = d.close();
     }
     Ok(())
 }
