@@ -1,4 +1,5 @@
 use anyhow::{bail, Result};
+mod daemon;
 use clap::{Parser, Subcommand};
 use rgb_core::{effects, metrics::METRICS, open_devices, parse_color, run_loop, scale, Device, Rgb};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,6 +32,8 @@ enum Cmd {
     },
     /// Schaltet alle Geräte aus
     Off,
+    /// Hintergrunddienst: Audio-Effekt bei Musik, sonst Ruhe-Effekt (rgb_config.json)
+    Daemon,
     /// Läuft einen Effekt bis Strg+C
     Effect {
         name: String,
@@ -56,6 +59,9 @@ fn show_once(devices: &mut [Box<dyn Device>], color: Rgb) {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Cmd::Daemon = cli.cmd {
+        return daemon::run(cli.only);
+    }
     let mut devices = open_devices(cli.only.as_deref());
     if devices.is_empty() {
         bail!("Keine Geräte verfügbar.");
@@ -79,6 +85,7 @@ fn main() -> Result<()> {
             show_once(&mut devices, (0, 0, 0));
             println!("ok");
         }
+        Cmd::Daemon => unreachable!(),
         Cmd::Effect { name, color, speed, duration } => {
             let color = color.as_deref().map(parse_color).transpose()?;
             let base = effects::make(&name, color, speed, &METRICS)

@@ -1,0 +1,65 @@
+//! Einstellungen aus rgb_config.json (gleiches Format wie beim Python-Daemon; wird live neu gelesen).
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct Config {
+    /// off | static | rainbow | breathe | comet | fire | aurora | cpu | gpu | ram | temp | system
+    pub idle_effect: String,
+    /// RRGGBB (für static/breathe/comet), leer = Standard
+    pub idle_color: String,
+    pub idle_speed: f32,
+    pub brightness: u8,
+    pub auto_audio: bool,
+    /// Prozessname, z. B. Spotify.exe
+    pub player: String,
+    /// Sekunden Stille, bis zurück zum Ruhe-Effekt
+    pub stop_delay: f32,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            idle_effect: "system".into(),
+            idle_color: String::new(),
+            idle_speed: 0.3,
+            brightness: 200,
+            auto_audio: true,
+            player: "Spotify.exe".into(),
+            stop_delay: 8.0,
+        }
+    }
+}
+
+/// Sucht rgb_config.json neben der Binary und in den Elternordnern, sonst im Arbeitsverzeichnis.
+pub fn config_path() -> PathBuf {
+    if let Ok(p) = std::env::var("RGB_CONFIG") {
+        return p.into();
+    }
+    let start = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let mut dir = start;
+    while let Some(d) = dir {
+        let c = d.join("rgb_config.json");
+        if c.exists() {
+            return c;
+        }
+        dir = d.parent().map(|p| p.to_path_buf());
+    }
+    PathBuf::from("rgb_config.json")
+}
+
+pub fn load() -> Config {
+    let path = config_path();
+    match std::fs::read_to_string(&path) {
+        Ok(s) => serde_json::from_str(&s).unwrap_or_default(),
+        Err(_) => {
+            let cfg = Config::default();
+            if let Ok(s) = serde_json::to_string_pretty(&cfg) {
+                let _ = std::fs::write(&path, s);
+            }
+            cfg
+        }
+    }
+}

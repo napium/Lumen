@@ -6,7 +6,7 @@ use rustfft::{num_complex::Complex, FftPlanner};
 use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ pub struct Metrics {
     gpu: AtomicU32,
     liquid: AtomicU32,
     bands: Mutex<[f32; BANDS]>,
-    stop: AtomicBool,
+    generation: AtomicU32,
     gpu_child: Mutex<Option<Child>>,
 }
 
@@ -30,7 +30,7 @@ pub static METRICS: Metrics = Metrics {
     gpu: AtomicU32::new(0),
     liquid: AtomicU32::new(0x41F0_0000), // 30.0
     bands: Mutex::new([0.0; BANDS]),
-    stop: AtomicBool::new(false),
+    generation: AtomicU32::new(0),
     gpu_child: Mutex::new(None),
 };
 
@@ -76,16 +76,16 @@ impl Metrics {
 
     /// Startet nur die Quellen, die der Effekt braucht ("sys", "gpu", "audio").
     pub fn start(&'static self, need: &[&str]) {
-        self.stop.store(false, Ordering::Relaxed);
+        let g = self.generation.load(Ordering::Relaxed);
         if need.contains(&"sys") {
-            std::thread::spawn(move || self.sys_loop());
+            std::thread::spawn(move || self.sys_loop(g));
         }
         if need.contains(&"gpu") {
-            std::thread::spawn(move || self.gpu_loop());
+            std::thread::spawn(move || self.gpu_loop(g));
         }
         if need.contains(&"audio") {
             std::thread::spawn(move || {
-                if let Err(e) = self.audio_loop() {
+                if let Err(e) = self.audio_loop(g) {
                     eprintln!("[-] Audio: {e}");
                 }
             });
@@ -93,20 +93,20 @@ impl Metrics {
     }
 
     pub fn stop(&self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.generation.fetch_add(1, Ordering::Relaxed);
         if let Some(c) = self.gpu_child.lock().unwrap().as_mut() {
             let _ = c.kill();
         }
     }
 
-    fn sys_loop(&self) {
+    fn sys_loop(&self, g: u32) {
         let times = || unsafe {
             let (mut i, mut k, mut u) = (0u64, 0u64, 0u64);
             GetSystemTimes(&mut i, &mut k, &mut u);
             (i, k + u) // Kernel-Zeit enthält die Idle-Zeit
         };
         let mut prev = times();
-        while !self.stop.load(Ordering::Relaxed) {
+        while self.generation.load(Ordering::Relaxed) == g {
             std::thread::sleep(Duration::from_millis(500));
             let cur = times();
             let total = cur.1.saturating_sub(prev.1) as f32;
@@ -121,7 +121,7 @@ impl Metrics {
         }
     }
 
-    fn gpu_loop(&self) {
+    fn gpu_loop(&self, g: u32) {
         let child = Command::new("powershell")
             .args(["-NoProfile", "-Command", GPU_CMD])
             .stdout(Stdio::piped())
@@ -133,13 +133,16 @@ impl Metrics {
         *self.gpu_child.lock().unwrap() = Some(child);
         let Some(out) = out else { return };
         for line in BufReader::new(out).lines().map_while(Result::ok) {
+            if self.generation.load(Ordering::Relaxed) != g {
+                break;
+            }
             if let Ok(v) = line.trim().replace(',', ".").parse::<f32>() {
                 put(&self.gpu, (v / 100.0).min(1.0));
             }
         }
     }
 
-    fn audio_loop(&self) -> Result<()> {
+    fn audio_loop(&self, g: u32) -> Result<()> {
         let host = cpal::default_host();
         let dev = host.default_output_device().ok_or_else(|| anyhow!("kein Ausgabegerät"))?;
         let cfg = dev.default_output_config()?;
@@ -163,7 +166,7 @@ impl Metrics {
             None,
         )?;
         stream.play()?;
-        while !self.stop.load(Ordering::Relaxed) {
+        while self.generation.load(Ordering::Relaxed) == g {
             std::thread::sleep(Duration::from_millis(100));
         }
         Ok(())

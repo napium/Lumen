@@ -3,6 +3,8 @@
 use anyhow::Result;
 
 pub mod board;
+pub mod config;
+pub mod player;
 pub mod dualsense;
 pub mod effects;
 pub mod metrics;
