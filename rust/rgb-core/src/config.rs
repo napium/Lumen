@@ -56,10 +56,17 @@ pub fn load() -> Config {
         Ok(s) => serde_json::from_str(&s).unwrap_or_default(),
         Err(_) => {
             let cfg = Config::default();
-            if let Ok(s) = serde_json::to_string_pretty(&cfg) {
-                let _ = std::fs::write(&path, s);
-            }
+            let _ = save(&cfg);
             cfg
         }
     }
+}
+
+pub fn save(cfg: &Config) -> anyhow::Result<()> {
+    let path = config_path();
+    let s = serde_json::to_string_pretty(cfg)?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, s)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
 }

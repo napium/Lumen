@@ -170,24 +170,26 @@ Wir verfolgen einen zweistufigen Ansatz:
 * **Ziel:** Schnelle Ermittlung und Verifikation aller proprietären Byte-Pakete, Checksums, Initialisierungssequenzen und Register direkt an der realen Hardware.
 * **Vorteil:** Keine Compile-Zyklen, interaktive REPL/Tests, sofortiges Feedback bei Byte-Änderungen.
 
-### Phase 2: Finale Portierung nach Rust (Produktion)
-* **Ziel:** Eine einzige autarke, blitzschnelle `.exe` für den Windows-Autostart bzw. als schlanker Windows-Hintergrunddienst.
+### Phase 2: Portierung nach Rust (Stand: Kernfunktionen fertig und auf Hardware getestet)
+* Workspace `rust\` mit `rgb-core` (Treiber, Effekte, Metriken, Config, Player-Erkennung) und `rgb-cli` (Binary `rgb`).
+* Geräte: `board`, `fans`, `aio`, `ram` (PawnIO per FFI, Modul eingebettet), `gpu` (ADL per FFI), `pad`.
+* Effekte und Metriken (CPU/RAM per WinAPI, GPU-Last per PowerShell-Counter, Audio per WASAPI-Loopback via cpal + FFT).
+* Build: `cd rust; cargo build --release` -> `rust\target\release\rgb.exe` (als Administrator ausführen).
+* CLI: `rgb devices | set --color RRGGBB [--hold SEK] | off | effect NAME [--speed] [--color] [--duration SEK] | daemon`, global `--only a,b` und `--brightness`.
+* `rgb daemon` ersetzt `daemon.py` (gleiche `rgb_config.json`, live neu gelesen). Die Aufgabe "RGB Daemon" startet jetzt `rust\target\release\rgb.exe daemon`.
+* Die Python-Version bleibt als Referenz im Ordner (Rückfall: Aufgabe wieder auf `venv\Scripts\pythonw.exe daemon.py` stellen).
+* Noch nicht portiert: Tetris-Demos, Hardware-Tests/Scanner-Tools.
 * **Vorteile von Rust für dieses Projekt:**
-  * **Null Runtime-Abhängigkeiten:** Keine Python-Installation, kein `venv`, keine DLL-Pfad-Probleme beim Benutzer.
-  * **Nahezu 0 % CPU-Last & minimaler RAM-Verbrauch:** Flüssige 60+ FPS RGB-Effekte und Audio-Visualizer ohne spürbare Systembelastung.
-  * **Erstklassige Low-Level-Einbindung:**
-    * USB-HID über [`hidapi-rs`](https://crates.io/crates/hidapi) oder `nusb`.
-    * Nahtlose C-FFI für den Ring0-Treiber (`WinRing0x64.dll`) zur direkten Port-I/O-Kommunikation mit dem AMD FCH SMBus (`0x0B00`) für den Corsair Vengeance RAM.
-    * Direkte FFI-Bindung an das AMD ADLX SDK für den GPU-I2C-Bus der RX 7800 XT.
-  * **Typsicherheit:** Kompilierzeit-Garantien für exakte Paketgrößen (`[u8; 64]`) und Thread-Sicherheit beim gleichzeitigen Ansteuern mehrerer USB-/SMBus-Geräte.
+  * Keine Python-Installation und kein `venv` zur Laufzeit.
+  * Geringe CPU-Last und kleiner RAM-Verbrauch.
+  * Typsicherheit bei Paketen und Threads.
 
 ---
 
 ## 5. Nächste Schritte
 
-1. ~~Gemeinsame CLI / Effekt-Loop~~ – fertig (`rgb.py`, siehe Abschnitt 3).
-2. **Oberfläche** (mit der Rust-Portierung): Ruhe-Effekt und Auto-Audio an/aus einstellen, schreibt `rgb_config.json`.
-3. **Slipstream-Headset** (pausiert, siehe Abschnitt D).
-4. **Portierung des Gesamtsystems nach Rust:**
-   * Erstellen des Rust-Workspace (z. B. `rgb-core`, `rgb-daemon`, `rgb-cli`).
-   * Übernahme der in Python verifizierten Byte-Protokolle in native Rust-Module.
+1. ~~Gemeinsame CLI / Effekt-Loop~~ – fertig.
+2. ~~Rust-Portierung (Geräte, Effekte, Daemon)~~ – fertig.
+3. **Oberfläche:** Ruhe-Effekt und Auto-Audio an/aus einstellen, schreibt `rgb_config.json`.
+4. **Slipstream-Headset** (pausiert, siehe Abschnitt D).
+5. Neue Effekte und Funktionen direkt in Rust (`rust\rgb-core\src\effects.rs`).
