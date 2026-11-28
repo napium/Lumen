@@ -1,7 +1,73 @@
 use rgb_core::config::{self, Config};
+use rgb_core::{parse_color, HardwareLighting, HardwareMode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct HardwareEffectConfig {
+    /// "off" | "static" | "pulse" | "cycle"
+    pub mode: String,
+    pub color: String,
+    /// 0 = langsam, 1 = mittel, 2 = schnell
+    pub speed: u8,
+    pub brightness: u8,
+}
+
+impl Default for HardwareEffectConfig {
+    fn default() -> Self {
+        Self {
+            mode: "static".into(),
+            color: "006EFF".into(),
+            speed: 1,
+            brightness: 120,
+        }
+    }
+}
+
+impl HardwareEffectConfig {
+    pub fn to_core(&self) -> HardwareLighting {
+        let mode = match self.mode.as_str() {
+            "off" => HardwareMode::Off,
+            "pulse" => HardwareMode::Pulse,
+            "cycle" => HardwareMode::Cycle,
+            _ => HardwareMode::Static,
+        };
+        let color = parse_color(&self.color).unwrap_or((0, 110, 255));
+        HardwareLighting {
+            mode,
+            color,
+            speed: self.speed.min(2),
+            brightness: self.brightness,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct HardwareSettings {
+    pub apply_on_exit: bool,
+    pub global: HardwareEffectConfig,
+    /// Optionale Ausnahmen pro physischem Hardware-Controller (`board`, `gpu`, `fans`, `ram`, `aio`, `pad`)
+    pub overrides: BTreeMap<String, HardwareEffectConfig>,
+}
+
+impl Default for HardwareSettings {
+    fn default() -> Self {
+        Self {
+            apply_on_exit: true,
+            global: HardwareEffectConfig::default(),
+            overrides: BTreeMap::new(),
+        }
+    }
+}
+
+impl HardwareSettings {
+    pub fn resolve(&self, hw_id: &str) -> &HardwareEffectConfig {
+        self.overrides.get(hw_id).unwrap_or(&self.global)
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -92,6 +158,7 @@ impl Default for Profile {
 pub struct ProfileStore {
     pub active_profile: String,
     pub profiles: Vec<Profile>,
+    pub hardware: HardwareSettings,
 }
 
 impl Default for ProfileStore {
@@ -147,9 +214,25 @@ impl Default for ProfileStore {
             auto_audio: false,
             ..Default::default()
         };
+        let base_hw_color = if std_profile.global.color.is_empty() {
+            "006EFF".to_string()
+        } else {
+            std_profile.global.color.clone()
+        };
+        let hardware = HardwareSettings {
+            apply_on_exit: true,
+            global: HardwareEffectConfig {
+                mode: "static".into(),
+                color: base_hw_color,
+                speed: 1,
+                brightness: 120,
+            },
+            overrides: BTreeMap::new(),
+        };
         Self {
             active_profile: "Standard".into(),
             profiles: vec![std_profile, gaming, work, stealth],
+            hardware,
         }
     }
 }
@@ -211,4 +294,40 @@ pub fn save_store(store: &ProfileStore) -> anyhow::Result<()> {
     };
     let _ = config::save(&compat);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_profile_store_deserializes_with_hardware_defaults() {
+        let legacy_json = r#"{"active_profile":"Standard","profiles":[{"name":"Standard"}]}"#;
+        let store: ProfileStore = serde_json::from_str(legacy_json).unwrap();
+        assert!(store.hardware.apply_on_exit);
+        assert_eq!(store.hardware.global.mode, "static");
+        assert!(store.hardware.overrides.is_empty());
+    }
+
+    #[test]
+    fn hardware_resolve_and_to_core() {
+        let mut hw = HardwareSettings::default();
+        hw.overrides.insert(
+            "gpu".into(),
+            HardwareEffectConfig {
+                mode: "pulse".into(),
+                color: "FF0055".into(),
+                speed: 9,
+                brightness: 180,
+            },
+        );
+        let gpu_core = hw.resolve("gpu").to_core();
+        assert_eq!(gpu_core.mode, HardwareMode::Pulse);
+        assert_eq!(gpu_core.color, (255, 0, 85));
+        assert_eq!(gpu_core.speed, 2);
+        assert_eq!(gpu_core.brightness, 180);
+
+        let board_core = hw.resolve("board").to_core();
+        assert_eq!(board_core.mode, HardwareMode::Static);
+    }
 }

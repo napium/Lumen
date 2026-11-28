@@ -1,6 +1,6 @@
 //! Corsair H150i RGB PRO XT (1B1C:0C22), 16 Pumpen-LEDs, CoolIT-Protokoll (siehe corsair_h150i.py).
 
-use crate::{Device, Fx, Rgb};
+use crate::{scale, Device, Fx, HardwareLighting, HardwareMode, Rgb};
 use anyhow::{anyhow, Result};
 use hidapi::{HidApi, HidDevice};
 use std::f32::consts::PI;
@@ -118,5 +118,15 @@ impl Device for H150i {
 
     fn close(&mut self) -> Result<()> {
         self.set_leds(&[(0, 0, 0); LEDS])
+    }
+
+    fn apply_hardware(&mut self, cfg: &HardwareLighting, _persist: bool) -> Result<()> {
+        match cfg.mode {
+            HardwareMode::Off => self.set_leds(&[(0, 0, 0); LEDS]),
+            _ => {
+                let c = scale(cfg.color, cfg.brightness);
+                self.set_leds(&[c; LEDS])
+            }
+        }
     }
 }

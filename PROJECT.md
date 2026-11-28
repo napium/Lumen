@@ -174,7 +174,7 @@ Wir verfolgen einen zweistufigen Ansatz:
 * Workspace `rust\` mit:
   * `rgb-core`: Treiber (`board`, `fans`, `aio`, `ram` via PawnIO, `gpu` via ADL, `pad` USB), Effekte (inkl. `gradient` und `tetris` für den RAM), Metriken (CPU/RAM via WinAPI, GPU-Last, Audio-FFT via `cpal` + `rustfft`), Config & Player-Erkennung.
   * `rgb-cli`: `rgb.exe` (CLI) und `rgb-daemon.exe` (fensterloser Hintergrunddienst ohne UI).
-  * `rgb-tauri` (`SpectraSync`): Einheitliche Tauri-v2-Desktop-App (`rust\target\release\SpectraSync.exe`) mit eigenem Hardware-Render-Loop, Auto-Audio (`Spotify.exe`), DualSense-USB-Hotplug, Prisma-Icon und System-Tray (`--minimized` für Autostart; Schließen minimiert in den Tray, *Beenden* schaltet alle LEDs aus).
+  * `rgb-tauri` (`SpectraSync`): Einheitliche Tauri-v2-Desktop-App (`rust\target\release\SpectraSync.exe`) mit eigenem Hardware-Render-Loop, Auto-Audio (`Spotify.exe`), DualSense-USB-Hotplug, Prisma-Icon, Offline-/Hardware-Beleuchtung (`apply_hardware` inkl. Flash-Speicherung für Mainboard/GPU und Controller-Speicher für Node CORE/RAM) und System-Tray (`--minimized` für Autostart; Schließen minimiert in den Tray, *Beenden* aktiviert je nach Einstellung die Hardware-Beleuchtung oder schaltet alle LEDs aus).
 * **Tauri-UI (`rust\rgb-tauri\ui\`):** Minimalistischer Dark Mode im 3-Spalten-Layout:
   * Header: Profil-Switcher (`rgb_profiles.json` + Sync nach `rgb_config.json`), Auto-Audio-Toggle, Layout-Reset.
   * Linke Sidebar: Geräte mit Status/An-Aus/Helligkeit, getrennte Lüfter-Karten (*Hecklüfter*, *Lüfter Oben 2×*, *Frontlüfter 3×*) und Gruppen/Zonen.

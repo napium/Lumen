@@ -7,6 +7,13 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <div id="splash-screen" class="splash-screen" aria-hidden="false">
+    <div class="splash-content">
+      <img src="logo.png" alt="SpectraSync Logo" class="splash-logo" />
+      <div class="splash-title">SpectraSync</div>
+    </div>
+  </div>
+
   <div class="app">
     <header class="topbar">
       <div class="brand">
@@ -41,7 +48,10 @@
       <aside class="sidebar sidebar-left">
         <div class="panel-header">
           <span>Hardware &amp; Zonen</span>
-          <button id="btn-global-scope" class="btn btn-sm active">Global</button>
+          <div class="scope-pills">
+            <button id="btn-global-scope" class="btn btn-sm active">Global</button>
+            <button id="btn-hardware-scope" class="btn btn-sm" title="Beleuchtung sichern, wenn SpectraSync nicht läuft">Offline</button>
+          </div>
         </div>
 
         <div class="section">

@@ -3,8 +3,8 @@
 mod engine;
 mod state;
 
-use engine::{DeviceMeta, Engine, PreviewPacket, TelemetrySnapshot};
-use state::{EffectConfig, Profile, ProfileStore};
+use engine::{DeviceMeta, Engine, HardwareApplyReport, PreviewPacket, TelemetrySnapshot};
+use state::{EffectConfig, HardwareSettings, Profile, ProfileStore};
 use std::collections::BTreeMap;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -206,6 +206,24 @@ fn reset_canvas_layout(state: State<'_, AppHandleState>) -> Result<ProfileStore,
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_hardware_settings(state: State<'_, AppHandleState>, hardware: HardwareSettings) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.hardware = hardware;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+async fn apply_hardware_now(state: State<'_, AppHandleState>) -> Result<HardwareApplyReport, String> {
+    let eng = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.apply_hardware_now())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(windows)]
@@ -454,6 +472,8 @@ fn main() {
             save_profile_as,
             set_swatches,
             reset_canvas_layout,
+            set_hardware_settings,
+            apply_hardware_now,
             get_autostart,
             set_autostart,
             start_preview_stream,

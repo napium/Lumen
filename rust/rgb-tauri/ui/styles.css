@@ -31,6 +31,58 @@ html, body {
   height: 100vh;
 }
 
+/* Splashscreen */
+.splash-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: radial-gradient(circle at center, #1a1d24 0%, var(--bg) 68%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
+  transition: opacity 0.35s ease, visibility 0.35s ease;
+}
+
+.splash-screen.fade-out {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.splash-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  animation: splash-enter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.splash-logo {
+  width: 196px;
+  height: 196px;
+  object-fit: contain;
+  filter: drop-shadow(0 14px 36px rgba(0, 0, 0, 0.55));
+}
+
+.splash-title {
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+@keyframes splash-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 /* Header */
 .topbar {
   display: flex;
@@ -118,6 +170,75 @@ html, body {
 .btn-xs {
   padding: 2px 6px;
   font-size: 11px;
+}
+
+.scope-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.btn-primary {
+  background: #2f3b4f;
+  border-color: #4f678f;
+  color: #f3f6fc;
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #3a4962;
+  border-color: #6b88b8;
+}
+
+.btn-primary:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.hw-override-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hw-override-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hw-override-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hw-override-note {
+  font-size: 10.5px;
+  color: var(--dim);
+}
+
+.hw-status-msg {
+  font-size: 11.5px;
+  line-height: 1.4;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+}
+
+.hw-status-msg.ok {
+  border-color: #2f5c43;
+  color: #9be0b7;
+}
+
+.hw-status-msg.err {
+  border-color: #6b3438;
+  color: #f3a6ad;
 }
 
 .toggle-chip {

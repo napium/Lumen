@@ -2,12 +2,13 @@ use crate::state::{load_store, save_store, DeviceConfig, EffectConfig, ProfileSt
 use rgb_core::dualsense::DualSense;
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
+use rgb_core::vialrgb::VialRgb;
 use rgb_core::{open_devices, parse_color, player, scale, Device, Rgb};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 use std::f32::consts::PI;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -51,6 +52,18 @@ pub struct TelemetrySnapshot {
     pub liquid: f32,
 }
 
+#[derive(Serialize, Clone)]
+pub struct HardwareDeviceResult {
+    pub hw_id: String,
+    pub ok: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct HardwareApplyReport {
+    pub results: Vec<HardwareDeviceResult>,
+}
+
 struct KnownSpec {
     id: &'static str,
     hw_id: &'static str,
@@ -72,6 +85,7 @@ const KNOWN_SPECS: &[KnownSpec] = &[
     KnownSpec { id: "ram", hw_id: "ram", label: "RAM (4x Vengeance)", default_leds: 40, led_offset: 0, default_rate: 20.0, default_pos: [0.63, 0.44], canvas_span: [0.14, 0.24] },
     KnownSpec { id: "gpu", hw_id: "gpu", label: "GPU (RX 7800 XT)", default_leds: 5, led_offset: 0, default_rate: 4.0, default_pos: [0.47, 0.76], canvas_span: [0.24, 0.08] },
     KnownSpec { id: "pad", hw_id: "pad", label: "Controller (DualSense)", default_leds: 1, led_offset: 0, default_rate: 30.0, default_pos: [0.16, 0.78], canvas_span: [0.10, 0.10] },
+    KnownSpec { id: "macropad", hw_id: "macropad", label: "0xCB 1337 (Makropad)", default_leds: 12, led_offset: 0, default_rate: 25.0, default_pos: [0.80, 0.78], canvas_span: [0.14, 0.12] },
 ];
 
 /// Lokale 2D-Koordinaten innerhalb der Geräte-Kachel (0..1) für eine anschauliche Canvas-Darstellung.
@@ -121,6 +135,20 @@ fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
         "gpu" => (0..count)
             .map(|i| [0.14 + 0.72 * (i as f32 / (count.saturating_sub(1).max(1)) as f32), 0.5])
             .collect(),
+        "macropad" => {
+            // 12 LEDs aus VialRGB (x: 0..224, y: 0..64)
+            let pts: [(f32, f32); 12] = [
+                (0.0, 0.0), (112.0, 0.0), (0.0, 32.0), (112.0, 32.0),
+                (224.0, 32.0), (0.0, 64.0), (112.0, 64.0), (224.0, 64.0),
+                (56.0, 16.0), (168.0, 16.0), (56.0, 48.0), (168.0, 48.0),
+            ];
+            (0..count)
+                .map(|i| {
+                    let (x, y) = pts.get(i).copied().unwrap_or((112.0, 32.0));
+                    [0.14 + 0.72 * (x / 224.0), 0.18 + 0.64 * (y / 64.0)]
+                })
+                .collect()
+        }
         _ => vec![[0.5, 0.5]; count.max(1)],
     }
 }
@@ -134,6 +162,9 @@ pub struct Engine {
     pub stop: AtomicBool,
     pub preview_slots: Mutex<Vec<Vec<u8>>>,
     pub fps_x10: AtomicU32,
+    hw_apply_seq: AtomicU64,
+    hw_apply_state: Mutex<(u64, HashMap<String, Result<(), String>>)>,
+    hw_apply_cond: Condvar,
     handles: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -165,7 +196,7 @@ impl Engine {
             active_devs.push((slot, dev));
         }
 
-        // DualSense bekommt immer einen eigenen Preview-Slot für Live-Hotplug
+        // Hotplug-Geräte bekommen immer einen eigenen Preview-Slot
         let pad_slot = initial_slots.len();
         initial_slots.push(vec![0u8; 3]);
         let initial_pad = DualSense::open().ok();
@@ -173,6 +204,14 @@ impl Engine {
             connected_hw.insert("pad".into());
         }
         hw_slots.insert("pad".into(), (pad_slot, 1, 30.0));
+
+        let macro_slot = initial_slots.len();
+        initial_slots.push(vec![0u8; 12 * 3]);
+        let initial_macro = VialRgb::open_1337().ok();
+        if initial_macro.is_some() {
+            connected_hw.insert("macropad".into());
+        }
+        hw_slots.insert("macropad".into(), (macro_slot, 12, 25.0));
 
         for spec in KNOWN_SPECS {
             let slot_info = hw_slots.get(spec.hw_id).copied();
@@ -200,6 +239,9 @@ impl Engine {
             stop: AtomicBool::new(false),
             preview_slots: Mutex::new(initial_slots),
             fps_x10: AtomicU32::new(0),
+            hw_apply_seq: AtomicU64::new(0),
+            hw_apply_state: Mutex::new((0, HashMap::new())),
+            hw_apply_cond: Condvar::new(),
             handles: Mutex::new(Vec::new()),
         });
 
@@ -282,8 +324,17 @@ impl Engine {
                 let mut cached_fx: HashMap<String, (String, Option<Boxed>)> = HashMap::new();
                 let mut frame_count: u32 = 0;
                 let mut fps_window = Instant::now();
+                let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
 
                 while !eng.stop.load(Ordering::Relaxed) {
+                    let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                    if req_seq != seen_hw_seq {
+                        seen_hw_seq = req_seq;
+                        let hw_cfg = eng.store.read().unwrap().hardware.resolve(&hw_id).to_core();
+                        let res = dev.apply_hardware(&hw_cfg, true);
+                        eng.record_hw_apply(req_seq, &hw_id, res);
+                    }
+
                     let frame_start = Instant::now();
                     let audio_on = eng.audio_active.load(Ordering::Relaxed);
                     let total_leds = hw_positions.len();
@@ -392,7 +443,18 @@ impl Engine {
                     std::thread::sleep(period.saturating_sub(frame_start.elapsed()));
                 }
 
-                let _ = dev.close();
+                let (apply_on_exit, hw_cfg) = {
+                    let st = eng.store.read().unwrap();
+                    (st.hardware.apply_on_exit, st.hardware.resolve(&hw_id).to_core())
+                };
+                if apply_on_exit {
+                    if let Err(e) = dev.apply_hardware(&hw_cfg, false) {
+                        eprintln!("[-] {hw_id} Hardware-Exit: {e}");
+                        let _ = dev.close();
+                    }
+                } else {
+                    let _ = dev.close();
+                }
             }) {
                 handles.push(h);
             }
@@ -408,10 +470,16 @@ impl Engine {
                 let mut cached_key = String::new();
                 let mut cached_fx: Option<Boxed> = None;
                 let period = Duration::from_secs_f32(1.0 / 30.0);
+                let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
 
                 while !eng.stop.load(Ordering::Relaxed) {
                     let frame_start = Instant::now();
                     if pad_dev.is_none() {
+                        let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                        if req_seq != seen_hw_seq {
+                            seen_hw_seq = req_seq;
+                            eng.record_hw_apply(req_seq, "pad", Err(anyhow::anyhow!("DualSense nicht verbunden")));
+                        }
                         if last_probe.elapsed() >= Duration::from_millis(1500) {
                             last_probe = Instant::now();
                             if let Ok(d) = DualSense::open() {
@@ -424,6 +492,16 @@ impl Engine {
                         if pad_dev.is_none() {
                             std::thread::sleep(Duration::from_millis(200));
                             continue;
+                        }
+                    }
+
+                    let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                    if req_seq != seen_hw_seq {
+                        seen_hw_seq = req_seq;
+                        if let Some(ref mut d) = pad_dev {
+                            let hw_cfg = eng.store.read().unwrap().hardware.resolve("pad").to_core();
+                            let res = d.apply_hardware(&hw_cfg, true);
+                            eng.record_hw_apply(req_seq, "pad", res);
                         }
                     }
 
@@ -494,7 +572,150 @@ impl Engine {
                     std::thread::sleep(period.saturating_sub(frame_start.elapsed()));
                 }
                 if let Some(mut d) = pad_dev {
-                    let _ = d.close();
+                    let (apply_on_exit, hw_cfg) = {
+                        let st = eng.store.read().unwrap();
+                        (st.hardware.apply_on_exit, st.hardware.resolve("pad").to_core())
+                    };
+                    if apply_on_exit {
+                        let _ = d.apply_hardware(&hw_cfg, false);
+                    } else {
+                        let _ = d.close();
+                    }
+                }
+            }) {
+                handles.push(h);
+            }
+        }
+
+        // Dedizierter Hotplug-Worker für das 0xCB 1337 Makropad ("macropad")
+        {
+            let eng = engine.clone();
+            let spec = KNOWN_SPECS.iter().find(|s| s.id == "macropad").unwrap();
+            let local = local_layout("macropad", 12);
+            if let Ok(h) = std::thread::Builder::new().name("rgb-macropad".into()).spawn(move || {
+                let mut macro_dev = initial_macro;
+                let mut last_probe = Instant::now() - Duration::from_secs(5);
+                let mut cached_key = String::new();
+                let mut cached_fx: Option<Boxed> = None;
+                let period = Duration::from_secs_f32(1.0 / 25.0);
+                let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+
+                while !eng.stop.load(Ordering::Relaxed) {
+                    let frame_start = Instant::now();
+                    if macro_dev.is_none() {
+                        let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                        if req_seq != seen_hw_seq {
+                            seen_hw_seq = req_seq;
+                            eng.record_hw_apply(req_seq, "macropad", Err(anyhow::anyhow!("0xCB 1337 nicht verbunden")));
+                        }
+                        if last_probe.elapsed() >= Duration::from_millis(1500) {
+                            last_probe = Instant::now();
+                            if let Ok(d) = VialRgb::open_1337() {
+                                macro_dev = Some(d);
+                                eng.set_hw_connected("macropad", true);
+                            }
+                        }
+                        if macro_dev.is_none() {
+                            std::thread::sleep(Duration::from_millis(200));
+                            continue;
+                        }
+                    }
+
+                    let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                    if req_seq != seen_hw_seq {
+                        seen_hw_seq = req_seq;
+                        if let Some(ref mut d) = macro_dev {
+                            let hw_cfg = eng.store.read().unwrap().hardware.resolve("macropad").to_core();
+                            let res = d.apply_hardware(&hw_cfg, true);
+                            eng.record_hw_apply(req_seq, "macropad", res);
+                        }
+                    }
+
+                    let audio_on = eng.audio_active.load(Ordering::Relaxed);
+                    let (dev_cfg, eff_cfg): (DeviceConfig, EffectConfig) = {
+                        let st = eng.store.read().unwrap();
+                        let prof = st.active();
+                        let d_cfg = prof.devices.get("macropad").cloned().unwrap_or_default();
+                        let mut eff = if let Some(ov) = &d_cfg.override_effect {
+                            ov.clone()
+                        } else if !d_cfg.group.is_empty() {
+                            prof.groups.get(&d_cfg.group).cloned().unwrap_or_else(|| prof.global.clone())
+                        } else {
+                            prof.global.clone()
+                        };
+                        if audio_on && d_cfg.enabled {
+                            eff.effect = "audio".into();
+                            eff.brightness = prof.global.brightness;
+                        }
+                        (d_cfg, eff)
+                    };
+
+                    let key = format!("{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed);
+                    if key != cached_key || cached_fx.is_none() {
+                        let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
+                        cached_fx = effects::make(&eff_cfg.effect, color, eff_cfg.speed, &METRICS);
+                        cached_key = key;
+                    }
+
+                    let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
+                    let cpos = dev_cfg.canvas_pos.unwrap_or(spec.default_pos);
+                    let t = t0.elapsed().as_secs_f32();
+                    let mut colors = Vec::with_capacity(12);
+                    let mut raw = Vec::with_capacity(12 * 3);
+
+                    for i in 0..12 {
+                        let rgb: Rgb = if !dev_cfg.enabled {
+                            (0, 0, 0)
+                        } else if let Some(hex) = dev_cfg.led_overrides.get(&i) {
+                            scale(parse_color(hex).unwrap_or((0, 0, 0)), eff_br)
+                        } else if let Some(fx) = &cached_fx {
+                            let loc = local.get(i).copied().unwrap_or([0.5, 0.5]);
+                            let x = (cpos[0] + (loc[0] - 0.5) * spec.canvas_span[0]).clamp(0.0, 1.0);
+                            let y = (1.0 - (cpos[1] + (loc[1] - 0.5) * spec.canvas_span[1])).clamp(0.0, 1.0);
+                            let (rx, ry) = match eff_cfg.direction.as_str() {
+                                "backward" => (1.0 - x, y),
+                                "vertical" => (y, x),
+                                _ => (x, y),
+                            };
+                            scale(fx(t, rx, ry, "macropad"), eff_br)
+                        } else {
+                            (0, 0, 0)
+                        };
+                        colors.push(rgb);
+                        raw.extend_from_slice(&[rgb.0, rgb.1, rgb.2]);
+                    }
+
+                    if let Ok(mut slots) = eng.preview_slots.lock() {
+                        if let Some(s) = slots.get_mut(macro_slot) {
+                            *s = raw;
+                        }
+                    }
+
+                    if let Some(ref mut d) = macro_dev {
+                        if d.show_colors(&colors).is_err() {
+                            macro_dev = None;
+                            eng.set_hw_connected("macropad", false);
+                            last_probe = Instant::now();
+                            if let Ok(mut slots) = eng.preview_slots.lock() {
+                                if let Some(s) = slots.get_mut(macro_slot) {
+                                    *s = vec![0u8; 12 * 3];
+                                }
+                            }
+                        }
+                    }
+
+                    std::thread::sleep(period.saturating_sub(frame_start.elapsed()));
+                }
+                if let Some(mut d) = macro_dev {
+                    let (apply_on_exit, hw_cfg) = {
+                        let st = eng.store.read().unwrap();
+                        (st.hardware.apply_on_exit, st.hardware.resolve("macropad").to_core())
+                    };
+                    if apply_on_exit {
+                        let _ = d.apply_hardware(&hw_cfg, false);
+                    } else {
+                        let _ = d.close();
+                    }
                 }
             }) {
                 handles.push(h);
@@ -569,6 +790,52 @@ impl Engine {
     pub fn persist(&self) -> anyhow::Result<()> {
         let st = self.store.read().unwrap();
         save_store(&st)
+    }
+
+    pub fn record_hw_apply(&self, seq: u64, hw_id: &str, res: anyhow::Result<()>) {
+        if let Ok(mut st) = self.hw_apply_state.lock() {
+            if st.0 != seq {
+                st.0 = seq;
+                st.1.clear();
+            }
+            st.1.insert(hw_id.to_string(), res.map_err(|e| e.to_string()));
+            self.hw_apply_cond.notify_all();
+        }
+    }
+
+    pub fn apply_hardware_now(&self) -> HardwareApplyReport {
+        let expected: BTreeSet<String> = self.connected_hw.read().unwrap().clone();
+        if expected.is_empty() {
+            return HardwareApplyReport { results: Vec::new() };
+        }
+        let seq = self.hw_apply_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut st = self.hw_apply_state.lock().unwrap();
+        while !expected.iter().all(|id| st.0 == seq && st.1.contains_key(id)) {
+            let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            let (next, wait_res) = self.hw_apply_cond.wait_timeout(st, rem).unwrap();
+            st = next;
+            if wait_res.timed_out() {
+                break;
+            }
+        }
+        let results = expected
+            .into_iter()
+            .map(|hw_id| {
+                if st.0 == seq {
+                    match st.1.get(&hw_id) {
+                        Some(Ok(())) => HardwareDeviceResult { hw_id, ok: true, error: None },
+                        Some(Err(e)) => HardwareDeviceResult { hw_id, ok: false, error: Some(e.clone()) },
+                        None => HardwareDeviceResult { hw_id, ok: false, error: Some("Zeitüberschreitung".into()) },
+                    }
+                } else {
+                    HardwareDeviceResult { hw_id, ok: false, error: Some("Zeitüberschreitung".into()) }
+                }
+            })
+            .collect();
+        HardwareApplyReport { results }
     }
 
     pub fn shutdown(&self) {

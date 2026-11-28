@@ -29,6 +29,7 @@ KNOWN_VENDORS = {
     0x2516: "Cooler Master",
     0x0C70: "Aquacomputer",
     0x31E3: "Wooting",
+    0xCB00: "0xCB (QMK/Vial)",
 }
 
 CONFLICTING_SERVICES = [

@@ -1,6 +1,6 @@
 //! Sony DualSense (PS5) Lightbar über USB, Output-Report 0x02 (siehe dualsense.py).
 
-use crate::{Device, Fx, Rgb, X_PAD};
+use crate::{scale, Device, Fx, HardwareLighting, HardwareMode, Rgb, X_PAD};
 use anyhow::{anyhow, Result};
 use hidapi::{HidApi, HidDevice};
 
@@ -61,5 +61,12 @@ impl Device for DualSense {
 
     fn close(&mut self) -> Result<()> {
         self.set_color((0, 0, 0))
+    }
+
+    fn apply_hardware(&mut self, cfg: &HardwareLighting, _persist: bool) -> Result<()> {
+        match cfg.mode {
+            HardwareMode::Off => self.set_color((0, 0, 0)),
+            _ => self.set_color(scale(cfg.color, cfg.brightness)),
+        }
     }
 }

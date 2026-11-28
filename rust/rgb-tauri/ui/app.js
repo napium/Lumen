@@ -19,11 +19,28 @@ const EFFECTS = [
   { id: "off", label: "Aus", color: false, speed: false },
 ];
 
+const HW_MODES = [
+  { id: "static", label: "Statisch", color: true, speed: false },
+  { id: "pulse", label: "Pulsieren (Atmen)", color: true, speed: true },
+  { id: "cycle", label: "Farbzyklus / Regenbogen", color: false, speed: true },
+  { id: "off", label: "Aus", color: false, speed: false },
+];
+
+const HW_DEVICES = [
+  { hw_id: "board", label: "Mainboard (IT5702)", note: "Flash-Speicher (Boot & Offline)", supportsAnim: true },
+  { hw_id: "gpu", label: "GPU (RX 7800 XT)", note: "Flash-Speicher (Boot & Offline)", supportsAnim: true },
+  { hw_id: "fans", label: "Lüfter (Lighting Node CORE, 6×)", note: "Controller-Speicher (Boot & Offline)", supportsAnim: true },
+  { hw_id: "ram", label: "RAM (4× Vengeance RGB Pro)", note: "Controller-Speicher (Boot & Offline)", supportsAnim: true },
+  { hw_id: "aio", label: "Pumpenkopf (H150i)", note: "Statisch / Aus beim Beenden", supportsAnim: false },
+  { hw_id: "pad", label: "Controller (DualSense)", note: "Statisch / Aus bis getrennt", supportsAnim: false },
+];
+
 let devices = [];
 let store = null;
 let latestPreview = null;
+let hwApplyStatus = null; // { ok: boolean, text: string } | null
 
-// Auswahlzustand: { kind: "global" } | { kind: "group", name } | { kind: "device", id } | { kind: "leds", id, indices: Set }
+// Auswahlzustand: { kind: "global" } | { kind: "hardware" } | { kind: "group", name } | { kind: "device", id } | { kind: "leds", id, indices: Set }
 let scope = { kind: "global" };
 let interactionMode = "move"; // "move" | "select"
 
@@ -50,6 +67,7 @@ function getBoxSize(dev) {
   if (dev.id === "ram") return [124, 148];
   if (dev.id === "aio") return [116, 118];
   if (dev.id === "gpu") return [210, 74];
+  if (dev.id === "macropad") return [156, 114];
   return [136, 74];
 }
 
@@ -76,6 +94,7 @@ function renderHeader() {
 function renderSidebarLeft() {
   const prof = activeProfile();
   document.getElementById("btn-global-scope").classList.toggle("active", scope.kind === "global");
+  document.getElementById("btn-hardware-scope").classList.toggle("active", scope.kind === "hardware");
 
   const groupList = document.getElementById("group-list");
   groupList.innerHTML = "";
@@ -160,11 +179,219 @@ function renderSidebarLeft() {
   }
 }
 
+function buildHardwareEditor(cfg, swatches, supportsAnim, onChange) {
+  const wrapEl = document.createElement("div");
+  wrapEl.style.display = "flex";
+  wrapEl.style.flexDirection = "column";
+  wrapEl.style.gap = "10px";
+
+  const modes = supportsAnim ? HW_MODES : HW_MODES.filter((m) => m.id === "static" || m.id === "off");
+  const curMode = modes.find((m) => m.id === cfg.mode) || modes[0];
+
+  const modeField = document.createElement("div");
+  modeField.className = "field";
+  modeField.innerHTML = `<label><span>Modus</span></label>`;
+  const modeSel = document.createElement("select");
+  for (const m of modes) {
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = m.label;
+    if (m.id === curMode.id) opt.selected = true;
+    modeSel.appendChild(opt);
+  }
+  modeSel.onchange = async () => {
+    cfg.mode = modeSel.value;
+    await onChange({ ...cfg });
+    renderInspector();
+  };
+  modeField.appendChild(modeSel);
+  wrapEl.appendChild(modeField);
+
+  if (curMode.color) {
+    wrapEl.appendChild(
+      buildColorField(cfg.color || "006EFF", swatches, async (hex) => {
+        cfg.color = hex;
+        await onChange({ ...cfg });
+      })
+    );
+  }
+
+  if (curMode.speed) {
+    const spdField = document.createElement("div");
+    spdField.className = "field";
+    spdField.innerHTML = `<label><span>Geschwindigkeit</span></label>`;
+    const spdSel = document.createElement("select");
+    for (const [val, lbl] of [[0, "Langsam"], [1, "Mittel"], [2, "Schnell"]]) {
+      const opt = document.createElement("option");
+      opt.value = String(val);
+      opt.textContent = lbl;
+      if (Number(cfg.speed) === val) opt.selected = true;
+      spdSel.appendChild(opt);
+    }
+    spdSel.onchange = async () => {
+      cfg.speed = Number(spdSel.value);
+      await onChange({ ...cfg });
+    };
+    spdField.appendChild(spdSel);
+    wrapEl.appendChild(spdField);
+  }
+
+  if (curMode.id !== "off") {
+    wrapEl.appendChild(
+      buildSlider("Helligkeit", cfg.brightness, 0, 255, 1, (v) => `${Math.round((v / 255) * 100)}%`, async (v) => {
+        cfg.brightness = Math.round(v);
+        await onChange({ ...cfg });
+      })
+    );
+  }
+
+  return wrapEl;
+}
+
+function renderHardwareInspector(title, body, prof) {
+  title.textContent = "Inspector · Ohne Programm (Offline)";
+  const hw = structuredClone(store.hardware || {
+    apply_on_exit: true,
+    global: { mode: "static", color: "006EFF", speed: 1, brightness: 120 },
+    overrides: {},
+  });
+
+  const saveHw = async (nextHw) => {
+    store = await invoke("set_hardware_settings", { hardware: nextHw });
+  };
+
+  const hint = document.createElement("div");
+  hint.className = "hint-box";
+  hint.textContent =
+    "Diese Beleuchtung wird angezeigt, wenn SpectraSync nicht läuft (beim Booten, ohne App-Start oder nach dem Beenden). Mainboard, GPU, Lüfter und RAM speichern direkt im Controller.";
+  body.appendChild(hint);
+
+  const exitToggle = document.createElement("label");
+  exitToggle.className = "toggle-chip";
+  const exitChk = document.createElement("input");
+  exitChk.type = "checkbox";
+  exitChk.checked = hw.apply_on_exit;
+  exitChk.onchange = async () => {
+    hw.apply_on_exit = exitChk.checked;
+    await saveHw(hw);
+  };
+  exitToggle.append(exitChk, document.createTextNode("Beim Beenden aktivieren (weiterleuchten)"));
+  body.appendChild(exitToggle);
+
+  const globalTitle = document.createElement("div");
+  globalTitle.className = "section-head";
+  globalTitle.textContent = "Globale Offline-Beleuchtung";
+  body.appendChild(globalTitle);
+
+  body.appendChild(
+    buildHardwareEditor({ ...hw.global }, prof.swatches, true, async (nextGlobal) => {
+      hw.global = nextGlobal;
+      await saveHw(hw);
+    })
+  );
+
+  const btnSave = document.createElement("button");
+  btnSave.className = "btn btn-primary";
+  btnSave.textContent = "Jetzt auf Hardware speichern";
+  btnSave.onclick = async () => {
+    btnSave.disabled = true;
+    btnSave.textContent = "Speichere auf Hardware…";
+    try {
+      const report = await invoke("apply_hardware_now");
+      const results = report.results || [];
+      const okCount = results.filter((r) => r.ok).length;
+      const fails = results.filter((r) => !r.ok);
+      if (results.length === 0) {
+        hwApplyStatus = { ok: false, text: "Keine verbundenen Geräte gefunden." };
+      } else if (fails.length === 0) {
+        hwApplyStatus = { ok: true, text: `Auf ${okCount} Gerät(en) gespeichert. Aktiv beim Booten und nach dem Beenden.` };
+      } else {
+        const detail = fails.map((f) => `${f.hw_id}: ${f.error || "Fehler"}`).join("; ");
+        hwApplyStatus = { ok: false, text: `${okCount}/${results.length} gespeichert · Fehler: ${detail}` };
+      }
+    } catch (err) {
+      hwApplyStatus = { ok: false, text: String(err) };
+    } finally {
+      renderInspector();
+    }
+  };
+  body.appendChild(btnSave);
+
+  if (hwApplyStatus) {
+    const msg = document.createElement("div");
+    msg.className = "hw-status-msg " + (hwApplyStatus.ok ? "ok" : "err");
+    msg.textContent = hwApplyStatus.text;
+    body.appendChild(msg);
+  }
+
+  const ovHead = document.createElement("div");
+  ovHead.className = "section-head";
+  ovHead.style.borderTop = "1px solid var(--border)";
+  ovHead.style.paddingTop = "10px";
+  ovHead.textContent = "Geräte-Ausnahmen (optional)";
+  body.appendChild(ovHead);
+
+  for (const devInfo of HW_DEVICES) {
+    const isConnected = devices.some((d) => d.hw_id === devInfo.hw_id && d.connected);
+    const hasOv = Object.prototype.hasOwnProperty.call(hw.overrides, devInfo.hw_id);
+
+    const card = document.createElement("div");
+    card.className = "hw-override-card";
+
+    const head = document.createElement("div");
+    head.className = "hw-override-head";
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "hw-override-title";
+    titleWrap.innerHTML =
+      `<div class="dev-title"><span class="status-dot ${isConnected ? "online" : ""}"></span><span>${devInfo.label}</span></div>` +
+      `<span class="hw-override-note">${devInfo.note}</span>`;
+
+    const chkLbl = document.createElement("label");
+    chkLbl.className = "toggle-chip";
+    chkLbl.style.padding = "2px 7px";
+    chkLbl.style.fontSize = "11px";
+    const chk = document.createElement("input");
+    chk.type = "checkbox";
+    chk.checked = hasOv;
+    chk.onchange = async () => {
+      if (chk.checked) {
+        const base = { ...hw.global };
+        if (!devInfo.supportsAnim && base.mode !== "off") base.mode = "static";
+        hw.overrides[devInfo.hw_id] = base;
+      } else {
+        delete hw.overrides[devInfo.hw_id];
+      }
+      await saveHw(hw);
+      renderInspector();
+    };
+    chkLbl.append(chk, document.createTextNode("Eigene"));
+    head.append(titleWrap, chkLbl);
+    card.appendChild(head);
+
+    if (hasOv) {
+      card.appendChild(
+        buildHardwareEditor({ ...hw.overrides[devInfo.hw_id] }, prof.swatches, devInfo.supportsAnim, async (nextOv) => {
+          hw.overrides[devInfo.hw_id] = nextOv;
+          await saveHw(hw);
+        })
+      );
+    }
+
+    body.appendChild(card);
+  }
+}
+
 function renderInspector() {
   const title = document.getElementById("inspector-title");
   const body = document.getElementById("inspector-body");
   body.innerHTML = "";
   const prof = activeProfile();
+
+  if (scope.kind === "hardware") {
+    renderHardwareInspector(title, body, prof);
+    return;
+  }
 
   if (scope.kind === "leds") {
     const dev = devices.find((d) => d.id === scope.id);
@@ -795,6 +1022,11 @@ document.getElementById("btn-global-scope").onclick = () => {
   renderAll();
 };
 
+document.getElementById("btn-hardware-scope").onclick = () => {
+  scope = { kind: "hardware" };
+  renderAll();
+};
+
 document.getElementById("btn-add-group").onclick = async () => {
   const name = await openModal("Neue Zone / Gruppe anlegen", "Gehäuse");
   if (name) {
@@ -815,6 +1047,20 @@ document.getElementById("mode-select").onclick = () => {
   document.getElementById("mode-select").classList.add("active");
   document.getElementById("mode-move").classList.remove("active");
 };
+
+// --- Splashscreen ---
+
+const SPLASH_DURATION_MS = 2000;
+
+function dismissSplash() {
+  const splash = document.getElementById("splash-screen");
+  if (!splash) return;
+  splash.classList.add("fade-out");
+  splash.setAttribute("aria-hidden", "true");
+  setTimeout(() => splash.remove(), 400);
+}
+
+setTimeout(dismissSplash, SPLASH_DURATION_MS);
 
 // --- Initialisierung & 30-FPS-Preview-Stream ---
 

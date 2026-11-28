@@ -1,6 +1,6 @@
 //! Corsair Vengeance RGB Pro (4 Module) über PIIX4-SMBus und PawnIO (siehe corsair_vengeance.py, smbus_scan.py).
 
-use crate::{Device, Fx, Rgb};
+use crate::{scale, Device, Fx, HardwareLighting, HardwareMode, Rgb};
 use anyhow::{anyhow, Result};
 
 pub const LEDS: usize = 10;
@@ -12,14 +12,25 @@ mod imp {
     use libloading::{Library, Symbol};
     use std::ffi::c_void;
     use std::path::PathBuf;
+    use std::time::Duration;
 
     const DLL: &str = r"C:\Program Files\PawnIO\PawnIOLib.dll";
     const MUTEX_NAME: &str = "Global\\Access_SMBUS.HTP.Method";
 
     const ADDRESSES: [u64; 4] = [0x58, 0x59, 0x5A, 0x5B];
     const I2C_WRITE: u64 = 0;
+    const I2C_READ: u64 = 1;
+    const PROTO_BYTE_DATA: u64 = 2;
     const PROTO_BLOCK_DATA: u64 = 5;
+    const REG_RESET_BUFFER: u64 = 0x0B;
+    const REG_SET_BINARY_DATA: u64 = 0x20;
+    const REG_BINARY_START: u64 = 0x21;
+    const REG_STATUS: u64 = 0x30;
     const REG_COLOR_BLOCK_1: u64 = 0x31;
+    const REG_GET_CHECKSUM: u64 = 0x42;
+    const REG_WRITE_CONFIGURATION: u64 = 0x82;
+    const ID_EFFECT_CONFIGURATION: u64 = 1;
+    const ID_COLOR_DATA: u64 = 2;
     const X_RAM: (f32, f32) = (0.62, 0.78);
 
     extern "system" {
@@ -99,6 +110,38 @@ mod imp {
             }
             Ok(())
         }
+
+        fn smbus_write_byte(&self, addr: u64, reg: u64, val: u64) -> Result<()> {
+            let input = [addr, I2C_WRITE, reg, PROTO_BYTE_DATA, val];
+            let mut out = [0u64; 1];
+            let mut ret = 0usize;
+            unsafe {
+                let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
+                WaitForSingleObject(self.mutex, 2000);
+                let hr = exec(self.handle, b"ioctl_smbus_xfer\0".as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), 0, &mut ret);
+                ReleaseMutex(self.mutex);
+                if hr < 0 {
+                    bail!("Byte-Write 0x{addr:02X} Reg 0x{reg:02X}: 0x{:08X}", hr as u32);
+                }
+            }
+            Ok(())
+        }
+
+        fn smbus_read_byte(&self, addr: u64, reg: u64) -> Result<u8> {
+            let input = [addr, I2C_READ, reg, PROTO_BYTE_DATA];
+            let mut out = [0u64; 1];
+            let mut ret = 0usize;
+            unsafe {
+                let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
+                WaitForSingleObject(self.mutex, 2000);
+                let hr = exec(self.handle, b"ioctl_smbus_xfer\0".as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), 1, &mut ret);
+                ReleaseMutex(self.mutex);
+                if hr < 0 || ret == 0 {
+                    bail!("Byte-Read 0x{addr:02X} Reg 0x{reg:02X}: 0x{:08X}", hr as u32);
+                }
+            }
+            Ok((out[0] & 0xFF) as u8)
+        }
     }
 
     impl Drop for PawnIo {
@@ -142,6 +185,70 @@ mod imp {
             block.resize(40, 0);
             let cells: Vec<u64> = block.chunks(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
             self.io.smbus_block_write(addr, REG_COLOR_BLOCK_1, &cells)
+        }
+
+        fn wait_ready(&self, addr: u64) {
+            for _ in 0..20 {
+                std::thread::sleep(Duration::from_millis(15));
+                if let Ok(st) = self.io.smbus_read_byte(addr, REG_STATUS) {
+                    if st & 0x08 == 0 {
+                        return;
+                    }
+                }
+            }
+        }
+
+        fn write_config_block(&self, addr: u64, config_id: u64, data: &[u8]) -> Result<()> {
+            self.io.smbus_write_byte(addr, REG_RESET_BUFFER, 0x00)?;
+            self.io.smbus_write_byte(addr, REG_BINARY_START, 0x00)?;
+            for &b in data {
+                self.io.smbus_write_byte(addr, REG_SET_BINARY_DATA, b as u64)?;
+            }
+            let dev_crc = self.io.smbus_read_byte(addr, REG_GET_CHECKSUM)?;
+            if dev_crc != crc8(data) {
+                bail!("RAM 0x{addr:02X}: CRC-Abweichung bei Hardware-Konfiguration");
+            }
+            self.io.smbus_write_byte(addr, REG_WRITE_CONFIGURATION, config_id)?;
+            self.wait_ready(addr);
+            Ok(())
+        }
+
+        fn apply_hw_stick(&self, addr: u64, cfg: &HardwareLighting) -> Result<()> {
+            let speed = match cfg.speed {
+                0 => 0x00,
+                1 => 0x01,
+                _ => 0x02,
+            };
+            let br = if cfg.mode == HardwareMode::Off { 0 } else { cfg.brightness };
+            let (mode, random_byte, c) = match cfg.mode {
+                HardwareMode::Off => (0x10u8, 0x01u8, (0u8, 0u8, 0u8)),
+                HardwareMode::Static => (0x10, 0x01, scale(cfg.color, br)),
+                HardwareMode::Pulse => (0x01, 0x01, cfg.color),
+                HardwareMode::Cycle => (0x08, 0x00, (0, 0, 0)),
+            };
+
+            if mode == 0x10 {
+                let mut color_buf = Vec::with_capacity(LEDS * 4);
+                for _ in 0..LEDS {
+                    color_buf.extend_from_slice(&[c.0, c.1, c.2, 0xFF]);
+                }
+                self.write_config_block(addr, ID_COLOR_DATA, &color_buf)?;
+            }
+
+            let mut eff = [0u8; 20];
+            eff[0] = mode;
+            eff[1] = speed;
+            eff[2] = random_byte;
+            eff[3] = 0x01; // direction down
+            eff[4] = c.0;
+            eff[5] = c.1;
+            eff[6] = c.2;
+            eff[7] = br;
+            eff[8] = c.0;
+            eff[9] = c.1;
+            eff[10] = c.2;
+            eff[11] = br;
+            self.write_config_block(addr, ID_EFFECT_CONFIGURATION, &eff)
         }
     }
 
@@ -190,6 +297,21 @@ mod imp {
                 self.set_direct(addr, &[(0, 0, 0); LEDS])?;
             }
             Ok(())
+        }
+
+        fn apply_hardware(&mut self, cfg: &HardwareLighting, _persist: bool) -> Result<()> {
+            let mut first_err = None;
+            for &addr in &ADDRESSES {
+                if let Err(e) = self.apply_hw_stick(addr, cfg) {
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+            }
+            match first_err {
+                Some(e) => Err(e),
+                None => Ok(()),
+            }
         }
     }
 }

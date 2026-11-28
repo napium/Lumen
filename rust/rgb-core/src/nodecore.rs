@@ -1,6 +1,6 @@
 //! Corsair Lighting Node CORE (1B1C:0C1A), 6 Lüfter × 8 LEDs (siehe corsair_node_core.py).
 
-use crate::{Device, Fx, Rgb};
+use crate::{Device, Fx, HardwareLighting, HardwareMode, Rgb};
 use anyhow::{anyhow, Result};
 use hidapi::{HidApi, HidDevice};
 use std::f32::consts::PI;
@@ -9,8 +9,11 @@ const VID: u16 = 0x1B1C;
 const PID: u16 = 0x0C1A;
 const CMD_WRITE_COLORS: u8 = 0x32;
 const CMD_TRIGGER: u8 = 0x33;
+const CMD_BEGIN: u8 = 0x34;
+const CMD_EFFECT_CONFIG: u8 = 0x35;
 const CMD_CLEAR: u8 = 0x37;
 const CMD_MODE: u8 = 0x38;
+const CMD_BRIGHTNESS: u8 = 0x39;
 const MAX_PER_PACKET: usize = 50;
 
 pub const LEDS: usize = 48;
@@ -97,5 +100,46 @@ impl Device for NodeCore {
 
     fn close(&mut self) -> Result<()> {
         self.set_leds(&[(0, 0, 0); LEDS])
+    }
+
+    fn apply_hardware(&mut self, cfg: &HardwareLighting, _persist: bool) -> Result<()> {
+        let br_pct = if cfg.mode == HardwareMode::Off {
+            0
+        } else {
+            ((cfg.brightness as u16 * 100) / 255).min(100) as u8
+        };
+        // Corsair-Speed: 0 = schnell, 1 = mittel, 2 = langsam
+        let hw_speed = match cfg.speed {
+            0 => 0x02,
+            1 => 0x01,
+            _ => 0x00,
+        };
+        let (mode, random, c) = match cfg.mode {
+            HardwareMode::Off => (0x04, 0x00, (0, 0, 0)),
+            HardwareMode::Static => (0x04, 0x00, cfg.color),
+            HardwareMode::Pulse => (0x02, 0x00, cfg.color),
+            HardwareMode::Cycle => (0x00, 0x01, (0, 0, 0)),
+        };
+        self.send(&[CMD_CLEAR, 0])?;
+        self.send(&[CMD_BEGIN, 0])?;
+        self.send(&[CMD_MODE, 0, 0x01])?;
+        self.send(&[
+            CMD_EFFECT_CONFIG,
+            0x00,
+            0x00,
+            LEDS as u8,
+            mode,
+            hw_speed,
+            0x01,
+            random,
+            0x00,
+            c.0, c.1, c.2,
+            c.0, c.1, c.2,
+            c.0, c.1, c.2,
+        ])?;
+        self.send(&[CMD_BRIGHTNESS, 0x00, br_pct])?;
+        self.send(&[CMD_TRIGGER, 0xFF])?;
+        self.software_mode = false;
+        Ok(())
     }
 }

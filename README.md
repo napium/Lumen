@@ -11,7 +11,8 @@ Steuert kompatible Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C**,
 - **Zonen & Gruppen:** Geräte einzeln, als Gruppe oder global steuern (inkl. individueller Helligkeit und An/Aus-Toggle).
 - **Effekte:** `Statisch`, `Farbverlauf`, `Atmen`, `Regenbogen`, `Komet`, `Feuer`, `Aurora`, `Tetris (RAM)` sowie systemreaktive Modi (`System`, `CPU`, `GPU`, `RAM`, `Wassertemp`, `Audio-Visualizer`).
 - **Auto-Audio:** Erkennt automatisch aktive Wiedergabe (z. B. `Spotify.exe` unter Windows via WASAPI, `playerctl` unter Linux) und wechselt bei Stille zurück zum Ruhe-Effekt.
-- **Profile & Tray:** Profile als JSON (`rgb_profiles.json`), Profil-Schnellwechsel im System-Tray, Schließen minimiert in den Tray, **Beenden** schaltet alle LEDs sauber aus.
+- **Profile & Tray:** Profile als JSON (`rgb_profiles.json`), Profil-Schnellwechsel im System-Tray, Schließen minimiert in den Tray, **Beenden** aktiviert die gespeicherte Hardware-Beleuchtung (oder schaltet alle LEDs aus).
+- **Offline- / Hardware-Beleuchtung:** Speichert eigenständige Einstellungen direkt in Mainboard (IT5702), GPU (RGB Fusion 2), Lüfter-Controller (Node CORE) und RAM (Vengeance RGB Pro), damit sie beim Booten und ohne laufendes Programm angezeigt werden (inkl. optionaler Geräte-Ausnahmen).
 
 ---
 

@@ -4,11 +4,11 @@
     {
       "name": "Standard",
       "global": {
-        "effect": "static",
+        "effect": "aurora",
         "color": "006EFF",
         "speed": 0.3,
         "direction": "forward",
-        "brightness": 80
+        "brightness": 211
       },
       "groups": {},
       "devices": {
@@ -89,6 +89,17 @@
             0.575419
           ]
         },
+        "macropad": {
+          "enabled": true,
+          "brightness": 255,
+          "group": "",
+          "override_effect": null,
+          "led_overrides": {},
+          "canvas_pos": [
+            0.7532258,
+            0.4340836
+          ]
+        },
         "pad": {
           "enabled": true,
           "brightness": 255,
@@ -96,8 +107,8 @@
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.8060538,
-            0.650838
+            0.8467742,
+            0.6254019
           ]
         },
         "ram": {
@@ -207,5 +218,15 @@
         "FFD8B0"
       ]
     }
-  ]
+  ],
+  "hardware": {
+    "apply_on_exit": true,
+    "global": {
+      "mode": "static",
+      "color": "006EFF",
+      "speed": 1,
+      "brightness": 120
+    },
+    "overrides": {}
+  }
 }

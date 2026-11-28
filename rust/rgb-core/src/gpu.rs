@@ -1,6 +1,6 @@
 //! Gigabyte RX 7800 XT Gaming OC (RGB Fusion 2, I2C 0x62) über AMD ADL (siehe gigabyte_gpu.py, amd_adl.py).
 
-use crate::{Device, Fx, Rgb};
+use crate::{scale, Device, Fx, HardwareLighting, HardwareMode, Rgb};
 use anyhow::{anyhow, Result};
 
 pub const X_GPU: f32 = 0.50;
@@ -16,10 +16,13 @@ mod imp {
     const ADDR: c_int = 0x62;
     const ZONES: usize = 5;
     const MODE_STATIC: u8 = 0x01;
+    const MODE_BREATHING: u8 = 0x02;
+    const MODE_COLOR_CYCLE: u8 = 0x03;
     const REG_COLOR: u8 = 0x40;
     const REG_MODE: u8 = 0x88;
     const REG_COLOR_LEFT_MID: u8 = 0xB0;
     const REG_COLOR_RIGHT: u8 = 0xB1;
+    const REG_SAVE: u8 = 0xAA;
     const BRIGHTNESS_MAX: u8 = 0x63;
     const ADAPTER_INFO_SIZE: usize = 1572;
     const SUBSYS: (&str, &str, &str, &str) = ("1002", "747E", "2413", "1458");
@@ -161,19 +164,26 @@ mod imp {
             bail!("I2C-Write fehlgeschlagen")
         }
 
-        fn set_static(&mut self, zone: usize, rgb: Rgb, brightness: u8) -> Result<()> {
+        fn set_zone_mode(&mut self, zone: usize, mode: u8, speed: u8, rgb: Rgb, brightness: u8) -> Result<()> {
             if zone < 4 {
                 self.zone_color[zone] = rgb;
             }
-            self.w(&[REG_MODE, MODE_STATIC, 0x02, brightness, 0, zone as u8 + 1, 0, 0])?;
+            self.w(&[REG_MODE, mode, speed, brightness, 0, zone as u8 + 1, 0, 0])?;
+            if mode == MODE_COLOR_CYCLE {
+                return Ok(());
+            }
             let c = self.zone_color;
             if zone < 2 {
-                self.w(&[REG_COLOR_LEFT_MID, MODE_STATIC, c[0].0, c[0].1, c[0].2, c[1].0, c[1].1, c[1].2])
+                self.w(&[REG_COLOR_LEFT_MID, mode, c[0].0, c[0].1, c[0].2, c[1].0, c[1].1, c[1].2])
             } else if zone == 2 {
-                self.w(&[REG_COLOR_RIGHT, MODE_STATIC, c[2].0, c[2].1, c[2].2, 0, 0, 0])
+                self.w(&[REG_COLOR_RIGHT, mode, c[2].0, c[2].1, c[2].2, 0, 0, 0])
             } else {
                 self.w(&[REG_COLOR, rgb.0, rgb.1, rgb.2, zone as u8 + 1, 0, 0, 0])
             }
+        }
+
+        fn set_static(&mut self, zone: usize, rgb: Rgb, brightness: u8) -> Result<()> {
+            self.set_zone_mode(zone, MODE_STATIC, 0x02, rgb, brightness)
         }
 
         pub fn set_all(&mut self, rgb: Rgb, brightness: u8) -> Result<()> {
@@ -181,6 +191,10 @@ mod imp {
                 self.set_static(z, rgb, brightness)?;
             }
             Ok(())
+        }
+
+        pub fn save(&self) -> Result<()> {
+            self.w(&[REG_SAVE, 0, 0, 0, 0, 0, 0, 0])
         }
     }
 
@@ -212,6 +226,34 @@ mod imp {
 
         fn close(&mut self) -> Result<()> {
             self.set_all((0, 0, 0), 0)
+        }
+
+        fn apply_hardware(&mut self, cfg: &HardwareLighting, persist: bool) -> Result<()> {
+            let br = ((cfg.brightness as u16 * BRIGHTNESS_MAX as u16) / 255) as u8;
+            let spd = match cfg.speed {
+                0 => 0x00,
+                1 => 0x02,
+                _ => 0x05,
+            };
+            match cfg.mode {
+                HardwareMode::Off => self.set_all((0, 0, 0), 0)?,
+                HardwareMode::Static => self.set_all(cfg.color, br)?,
+                HardwareMode::Pulse => {
+                    let c = scale(cfg.color, cfg.brightness);
+                    for z in 0..ZONES {
+                        self.set_zone_mode(z, MODE_BREATHING, spd, c, BRIGHTNESS_MAX)?;
+                    }
+                }
+                HardwareMode::Cycle => {
+                    for z in 0..ZONES {
+                        self.set_zone_mode(z, MODE_COLOR_CYCLE, spd, (0, 0, 0), br)?;
+                    }
+                }
+            }
+            if persist {
+                self.save()?;
+            }
+            Ok(())
         }
     }
 }

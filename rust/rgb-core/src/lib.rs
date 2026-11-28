@@ -13,8 +13,27 @@ pub mod ram;
 pub mod h150i;
 pub mod nodecore;
 pub mod tetris;
+pub mod vialrgb;
 
 pub type Rgb = (u8, u8, u8);
+
+/// Modi für eigenständige Hardware-Beleuchtung ohne laufendes Programm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HardwareMode {
+    Off,
+    Static,
+    Pulse,
+    Cycle,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HardwareLighting {
+    pub mode: HardwareMode,
+    pub color: Rgb,
+    /// 0 = langsam, 1 = mittel, 2 = schnell
+    pub speed: u8,
+    pub brightness: u8,
+}
 
 /// Räumliche X-Position des Controllers (reagiert wie die Front).
 pub const X_PAD: f32 = 0.10;
@@ -36,6 +55,18 @@ pub trait Device: Send {
     fn show(&mut self, fx: Fx, t: f32) -> Result<()>;
     /// Schaltet das Gerät aus bzw. gibt es frei.
     fn close(&mut self) -> Result<()>;
+    /// Aktiviert eine eigenständige Hardware-Beleuchtung (für Betrieb ohne laufendes Programm).
+    /// Mit `persist = true` wird – soweit unterstützt – zusätzlich in den Controller-Flash gespeichert.
+    fn apply_hardware(&mut self, cfg: &HardwareLighting, persist: bool) -> Result<()> {
+        let _ = persist;
+        match cfg.mode {
+            HardwareMode::Off => self.close(),
+            _ => {
+                let c = scale(cfg.color, cfg.brightness);
+                self.show_colors(&vec![c; self.led_count()])
+            }
+        }
+    }
 }
 
 pub fn parse_color(s: &str) -> Result<Rgb> {
@@ -110,6 +141,12 @@ pub fn open_devices(only: Option<&[String]>) -> Vec<Box<dyn Device>> {
         match dualsense::DualSense::open() {
             Ok(d) => devices.push(Box::new(d)),
             Err(e) => eprintln!("[-] pad: {e}"),
+        }
+    }
+    if wanted("macropad") {
+        match vialrgb::VialRgb::open_1337() {
+            Ok(d) => devices.push(Box::new(d)),
+            Err(e) => eprintln!("[-] macropad: {e}"),
         }
     }
     devices
