@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RGB Steuerung</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-title">RGB Steuerung</span>
+        <span class="brand-sub">Direct Hardware Control</span>
+      </div>
+
+      <div class="toolbar">
+        <label class="field-inline">
+          <span>Profil</span>
+          <select id="profile-select"></select>
+        </label>
+        <button id="btn-save-profile" class="btn">Speichern als…</button>
+
+        <div class="divider"></div>
+
+        <label class="toggle-chip" title="Schaltet bei Musik automatisch auf Audio-Visualizer">
+          <input type="checkbox" id="chk-auto-audio" />
+          <span>Auto-Audio</span>
+        </label>
+
+        <button id="btn-reset-layout" class="btn btn-ghost" title="Canvas-Positionen zurücksetzen">Layout Reset</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar sidebar-left">
+        <div class="panel-header">
+          <span>Hardware &amp; Zonen</span>
+          <button id="btn-global-scope" class="btn btn-sm active">Global</button>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <span>Zonen / Gruppen</span>
+            <button id="btn-add-group" class="btn btn-xs">+ Gruppe</button>
+          </div>
+          <div id="group-list" class="list"></div>
+        </div>
+
+        <div class="section flex-fill">
+          <div class="section-head">
+            <span>Geräte</span>
+          </div>
+          <div id="device-list" class="list"></div>
+        </div>
+      </aside>
+
+      <section class="viewport">
+        <div class="viewport-bar">
+          <div class="mode-switch">
+            <button id="mode-move" class="btn btn-sm active">Verschieben</button>
+            <button id="mode-select" class="btn btn-sm">LEDs auswählen</button>
+          </div>
+          <div class="viewport-hint" id="viewport-hint">
+            Karten per Drag &amp; Drop anordnen · Klick auf LED wählt Einzelfarbe
+          </div>
+        </div>
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="preview-canvas"></canvas>
+        </div>
+      </section>
+
+      <aside class="sidebar sidebar-right">
+        <div class="panel-header">
+          <span id="inspector-title">Inspector · Global</span>
+        </div>
+        <div id="inspector-body" class="inspector-body"></div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <div class="status-group">
+        <span id="stat-fps">0.0 FPS</span>
+        <span class="sep">·</span>
+        <span id="stat-devices">0 / 6 Geräte</span>
+        <span class="sep">·</span>
+        <span id="stat-audio">Audio: Bereit</span>
+      </div>
+      <div class="status-group" id="stat-sensors">
+        CPU 0% · GPU 0% · RAM 0% · Wasser 30.0 °C
+      </div>
+    </footer>
+  </div>
+
+  <div id="modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-title" id="modal-title">Eingabe</div>
+      <input type="text" id="modal-input" class="input" />
+      <div class="modal-actions">
+        <button id="modal-cancel" class="btn btn-ghost">Abbrechen</button>
+        <button id="modal-ok" class="btn">Übernehmen</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

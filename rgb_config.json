@@ -1,9 +1,9 @@
 {
-  "idle_effect": "system",
-  "idle_color": "",
+  "idle_effect": "aurora",
+  "idle_color": "00E5FF",
   "idle_speed": 0.3,
   "brightness": 200,
-  "auto_audio": true,
+  "auto_audio": false,
   "player": "Spotify.exe",
-  "stop_delay": 8
+  "stop_delay": 8.0
 }

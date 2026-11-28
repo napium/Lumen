@@ -7,6 +7,10 @@ edition.workspace = true
 name = "rgb"
 path = "src/main.rs"
 
+[[bin]]
+name = "rgb-daemon"
+path = "src/bin/rgb-daemon.rs"
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true

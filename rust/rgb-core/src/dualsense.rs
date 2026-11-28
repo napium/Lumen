@@ -1,6 +1,6 @@
 //! Sony DualSense (PS5) Lightbar über USB, Output-Report 0x02 (siehe dualsense.py).
 
-use crate::{Device, Fx, X_PAD};
+use crate::{Device, Fx, Rgb, X_PAD};
 use anyhow::{anyhow, Result};
 use hidapi::{HidApi, HidDevice};
 
@@ -37,6 +37,18 @@ impl Device for DualSense {
 
     fn rate(&self) -> f32 {
         30.0
+    }
+
+    fn led_count(&self) -> usize {
+        1
+    }
+
+    fn led_positions(&self) -> Vec<(f32, f32)> {
+        vec![(X_PAD, 0.5)]
+    }
+
+    fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
+        self.set_color(colors.first().copied().unwrap_or((0, 0, 0)))
     }
 
     fn show(&mut self, fx: Fx, t: f32) -> Result<()> {

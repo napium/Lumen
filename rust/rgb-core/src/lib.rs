@@ -12,6 +12,7 @@ pub mod gpu;
 pub mod ram;
 pub mod h150i;
 pub mod nodecore;
+pub mod tetris;
 
 pub type Rgb = (u8, u8, u8);
 
@@ -26,6 +27,12 @@ pub trait Device: Send {
     fn name(&self) -> &'static str;
     /// Gewünschte Aktualisierungsrate in Hz.
     fn rate(&self) -> f32;
+    /// Anzahl steuerbarer LEDs / Zonen dieses Geräts.
+    fn led_count(&self) -> usize;
+    /// Normierte (x, y)-Position jeder LED im Bereich 0..1 für Effekte und 2D-Vorschau.
+    fn led_positions(&self) -> Vec<(f32, f32)>;
+    /// Sendet einen vorberechneten RGB-Buffer (Länge == led_count()) an die Hardware.
+    fn show_colors(&mut self, colors: &[Rgb]) -> Result<()>;
     fn show(&mut self, fx: Fx, t: f32) -> Result<()>;
     /// Schaltet das Gerät aus bzw. gibt es frei.
     fn close(&mut self) -> Result<()>;

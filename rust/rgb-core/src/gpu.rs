@@ -189,6 +189,25 @@ impl Device for Gpu {
         4.0
     }
 
+    fn led_count(&self) -> usize {
+        ZONES
+    }
+
+    fn led_positions(&self) -> Vec<(f32, f32)> {
+        (0..ZONES)
+            .map(|z| (0.38 + 0.24 * (z as f32 / (ZONES - 1) as f32), 0.05))
+            .collect()
+    }
+
+    fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
+        for z in 0..ZONES {
+            let rgb = colors.get(z).copied().or_else(|| colors.first().copied()).unwrap_or((0, 0, 0));
+            let br = if rgb != (0, 0, 0) { BRIGHTNESS_MAX } else { 0 };
+            self.set_static(z, rgb, br)?;
+        }
+        Ok(())
+    }
+
     fn show(&mut self, fx: Fx, t: f32) -> Result<()> {
         let rgb = fx(t, X_GPU, 0.0, "gpu");
         let br = if rgb != (0, 0, 0) { BRIGHTNESS_MAX } else { 0 };

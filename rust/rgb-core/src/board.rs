@@ -65,6 +65,18 @@ impl Device for Board {
         8.0
     }
 
+    fn led_count(&self) -> usize {
+        1
+    }
+
+    fn led_positions(&self) -> Vec<(f32, f32)> {
+        vec![(X_BOARD, 0.5)]
+    }
+
+    fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
+        self.set_all(colors.first().copied().unwrap_or((0, 0, 0)))
+    }
+
     fn show(&mut self, fx: Fx, t: f32) -> Result<()> {
         self.set_all(fx(t, X_BOARD, 0.5, "board"))
     }

@@ -9,4 +9,5 @@ path = "src/main.rs"
 
 [dependencies]
 eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts"] }
+tray-icon = "0.19"
 rgb-core = { path = "../rgb-core" }

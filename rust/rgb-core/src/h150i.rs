@@ -92,7 +92,15 @@ impl Device for H150i {
         20.0
     }
 
-    fn show(&mut self, fx: Fx, t: f32) -> Result<()> {
+    fn led_count(&self) -> usize {
+        LEDS
+    }
+
+    fn led_positions(&self) -> Vec<(f32, f32)> {
+        self.positions.clone()
+    }
+
+    fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
         if self.last_poll.map_or(true, |p| p.elapsed() > Duration::from_secs(2)) {
             self.last_poll = Some(Instant::now());
             if let Ok(v) = self.liquid_temp_c() {
@@ -100,8 +108,12 @@ impl Device for H150i {
                 crate::metrics::METRICS.set_liquid(v);
             }
         }
+        self.set_leds(colors)
+    }
+
+    fn show(&mut self, fx: Fx, t: f32) -> Result<()> {
         let colors: Vec<Rgb> = self.positions.iter().map(|&(x, y)| fx(t, x, y, "aio")).collect();
-        self.set_leds(&colors)
+        self.show_colors(&colors)
     }
 
     fn close(&mut self) -> Result<()> {

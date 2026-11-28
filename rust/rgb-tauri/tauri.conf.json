@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RGB Steuerung",
+  "version": "0.1.0",
+  "identifier": "de.rene.rgbsoftware",
+  "build": {
+    "frontendDist": "./ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "RGB Steuerung",
+        "width": 1180,
+        "height": 740,
+        "minWidth": 920,
+        "minHeight": 580,
+        "backgroundColor": "#121316"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  }
+}

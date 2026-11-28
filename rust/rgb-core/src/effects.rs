@@ -1,10 +1,12 @@
 //! Effekte (siehe effects.py): `fx(t, x, y, dev)`; x = 0 (Front, links) .. 1 (hinten, rechts), y = 0 (unten) .. 1 (oben).
 
 use crate::metrics::{Metrics, BANDS};
+use crate::tetris::TetrisGame;
 use crate::Rgb;
 use std::f32::consts::PI;
+use std::sync::Mutex;
 
-pub const NAMES: &[&str] = &["static", "rainbow", "breathe", "comet", "fire", "aurora", "cpu", "gpu", "ram", "temp", "system", "audio"];
+pub const NAMES: &[&str] = &["static", "gradient", "rainbow", "breathe", "comet", "fire", "aurora", "tetris", "cpu", "gpu", "ram", "temp", "system", "audio", "off"];
 
 pub type Boxed = Box<dyn Fn(f32, f32, f32, &str) -> Rgb + Sync + Send>;
 
@@ -56,6 +58,16 @@ pub fn make(name: &str, color: Option<Rgb>, speed: f32, m: &'static Metrics) -> 
             let c = color.unwrap_or((255, 255, 255));
             Box::new(move |_, _, _, _| c)
         }
+        "off" => Box::new(|_, _, _, _| (0, 0, 0)),
+        "gradient" => {
+            let c1 = color.unwrap_or((0, 229, 255));
+            let c2 = ((255 - c1.0).max(40), (c1.2 / 2).max(20), (255 - c1.2).max(80));
+            Box::new(move |t, x, _, _| {
+                let k = 0.5 + 0.5 * ((x - t * speed) * 2.0 * PI).sin();
+                let mix = |a: u8, b: u8| ((a as f32 * k) + (b as f32 * (1.0 - k))) as u8;
+                (mix(c1.0, c2.0), mix(c1.1, c2.1), mix(c1.2, c2.2))
+            })
+        }
         "rainbow" => Box::new(move |t, x, _, _| hsv(x - t * speed, 1.0, 1.0)),
         "breathe" => {
             let c = color.unwrap_or((255, 255, 255));
@@ -81,6 +93,21 @@ pub fn make(name: &str, color: Option<Rgb>, speed: f32, m: &'static Metrics) -> 
             let v = 0.25 + 0.75 * (0.5 + 0.5 * (x * 5.0 - s * 3.0 + y * 2.0).sin());
             hsv(hue, v.powf(1.5), 1.0)
         }),
+        "tetris" => {
+            let game = Mutex::new(TetrisGame::new());
+            Box::new(move |_, x, y, dev| {
+                let mut g = game.lock().unwrap();
+                g.tick_if_due(speed);
+                if dev == "ram" {
+                    // RAM x = 0.62..0.78 (4 Module), y = 0.0 (unten) .. 1.0 (oben)
+                    let col = (((x - 0.62) / (0.78 - 0.62)) * 3.0).round().clamp(0.0, 3.0) as usize;
+                    let row = ((1.0 - y) * 9.0).round().clamp(0.0, 9.0) as usize;
+                    g.sample(col, row)
+                } else {
+                    mul(g.active_color(), 0.25)
+                }
+            })
+        }
         "cpu" => Box::new(move |_, _, y, dev| {
             let v = m.cpu().clamp(0.0, 1.0);
             level(v, dev, y, heat_color(v))

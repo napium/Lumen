@@ -129,6 +129,35 @@ impl Device for Ram {
         20.0
     }
 
+    fn led_count(&self) -> usize {
+        ADDRESSES.len() * LEDS
+    }
+
+    fn led_positions(&self) -> Vec<(f32, f32)> {
+        let n = (ADDRESSES.len() - 1) as f32;
+        let mut out = Vec::with_capacity(ADDRESSES.len() * LEDS);
+        for m in 0..ADDRESSES.len() {
+            let x = X_RAM.0 + (X_RAM.1 - X_RAM.0) * m as f32 / n;
+            for i in 0..LEDS {
+                out.push((x, i as f32 / (LEDS - 1) as f32));
+            }
+        }
+        out
+    }
+
+    fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
+        for (m, &addr) in ADDRESSES.iter().enumerate() {
+            let start = m * LEDS;
+            let end = (start + LEDS).min(colors.len());
+            let mut chunk = [(0, 0, 0); LEDS];
+            if start < end {
+                chunk[..end - start].copy_from_slice(&colors[start..end]);
+            }
+            self.set_direct(addr, &chunk)?;
+        }
+        Ok(())
+    }
+
     fn show(&mut self, fx: Fx, t: f32) -> Result<()> {
         let n = (ADDRESSES.len() - 1) as f32;
         for (m, &addr) in ADDRESSES.iter().enumerate() {

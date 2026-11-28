@@ -1,0 +1,354 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod engine;
+mod state;
+
+use engine::{DeviceMeta, Engine, PreviewPacket, TelemetrySnapshot};
+use state::{EffectConfig, Profile, ProfileStore};
+use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::ipc::Channel;
+use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+
+struct AppHandleState {
+    engine: Arc<Engine>,
+}
+
+#[tauri::command]
+fn get_devices(state: State<'_, AppHandleState>) -> Vec<DeviceMeta> {
+    state.engine.devices_meta.clone()
+}
+
+#[tauri::command]
+fn get_store(state: State<'_, AppHandleState>) -> ProfileStore {
+    state.engine.store.read().unwrap().clone()
+}
+
+#[tauri::command]
+fn get_telemetry(state: State<'_, AppHandleState>) -> TelemetrySnapshot {
+    state.engine.telemetry()
+}
+
+#[tauri::command]
+fn set_global_effect(state: State<'_, AppHandleState>, effect: EffectConfig) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.active_mut().global = effect;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_group_effect(state: State<'_, AppHandleState>, group: String, effect: EffectConfig) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.active_mut().groups.insert(group, effect);
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_device_settings(
+    state: State<'_, AppHandleState>,
+    device_id: String,
+    enabled: Option<bool>,
+    brightness: Option<u8>,
+    group: Option<String>,
+    override_effect: Option<Option<EffectConfig>>,
+    canvas_pos: Option<[f32; 2]>,
+) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let dev = st.active_mut().devices.entry(device_id).or_default();
+        if let Some(v) = enabled {
+            dev.enabled = v;
+        }
+        if let Some(v) = brightness {
+            dev.brightness = v;
+        }
+        if let Some(v) = group {
+            dev.group = v;
+        }
+        if let Some(v) = override_effect {
+            dev.override_effect = v;
+        }
+        if let Some(v) = canvas_pos {
+            dev.canvas_pos = Some(v);
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_led_colors(
+    state: State<'_, AppHandleState>,
+    device_id: String,
+    indices: Vec<usize>,
+    color: Option<String>,
+) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let dev = st.active_mut().devices.entry(device_id).or_default();
+        for idx in indices {
+            match &color {
+                Some(hex) => {
+                    dev.led_overrides.insert(idx, hex.clone());
+                }
+                None => {
+                    dev.led_overrides.remove(&idx);
+                }
+            }
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn clear_all_led_overrides(state: State<'_, AppHandleState>, device_id: Option<String>) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let active = st.active_mut();
+        if let Some(id) = device_id {
+            if let Some(d) = active.devices.get_mut(&id) {
+                d.led_overrides.clear();
+            }
+        } else {
+            for d in active.devices.values_mut() {
+                d.led_overrides.clear();
+            }
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_audio_settings(
+    state: State<'_, AppHandleState>,
+    auto_audio: bool,
+    player: String,
+    stop_delay: f32,
+) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let active = st.active_mut();
+        active.auto_audio = auto_audio;
+        active.player = player;
+        active.stop_delay = stop_delay;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn switch_profile(state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        if !st.profiles.iter().any(|p| p.name == name) {
+            return Err(format!("Profil '{name}' nicht gefunden"));
+        }
+        st.active_profile = name;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn save_profile_as(state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("Profilname darf nicht leer sein".into());
+    }
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let mut copy: Profile = st.active().clone();
+        copy.name = name.clone();
+        if let Some(existing) = st.profiles.iter_mut().find(|p| p.name == name) {
+            *existing = copy;
+        } else {
+            st.profiles.push(copy);
+        }
+        st.active_profile = name;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_swatches(state: State<'_, AppHandleState>, swatches: Vec<String>) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.active_mut().swatches = swatches;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn reset_canvas_layout(state: State<'_, AppHandleState>) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        for d in st.active_mut().devices.values_mut() {
+            d.canvas_pos = None;
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn start_preview_stream(state: State<'_, AppHandleState>, channel: Channel<PreviewPacket>) {
+    let eng = state.engine.clone();
+    std::thread::Builder::new()
+        .name("rgb-preview-stream".into())
+        .spawn(move || {
+            while !eng.stop.load(Ordering::Relaxed) {
+                if eng.ui_visible.load(Ordering::Relaxed) {
+                    let pkt = eng.preview_packet();
+                    if channel.send(pkt).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(33));
+                } else {
+                    // Streaming pausieren, solange Fenster versteckt/minimiert ist
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            }
+        })
+        .ok();
+}
+
+fn show_main_window(app: &AppHandle, eng: &Engine) {
+    eng.ui_visible.store(true, Ordering::Relaxed);
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
+    let profiles: Vec<String> = eng.store.read().unwrap().profiles.iter().map(|p| p.name.clone()).collect();
+    let mut id_map: BTreeMap<String, String> = BTreeMap::new();
+
+    let mut menu_builder = MenuBuilder::new(app);
+    let open_item = MenuItemBuilder::with_id("open", "Öffnen").build(app)?;
+    menu_builder = menu_builder.item(&open_item).separator();
+
+    for (i, pname) in profiles.iter().enumerate() {
+        let mid = format!("profile:{i}");
+        id_map.insert(mid.clone(), pname.clone());
+        let item = MenuItemBuilder::with_id(mid, format!("Profil: {pname}")).build(app)?;
+        menu_builder = menu_builder.item(&item);
+    }
+
+    let quit_item = MenuItemBuilder::with_id("quit", "Beenden").build(app)?;
+    let menu = menu_builder.separator().item(&quit_item).build()?;
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("RGB Steuerung");
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+
+    let eng_menu = eng.clone();
+    let eng_click = eng;
+    builder
+        .on_menu_event(move |app, ev| {
+            let id = ev.id().as_ref();
+            if id == "open" {
+                show_main_window(app, &eng_menu);
+            } else if id == "quit" {
+                eng_menu.shutdown();
+                app.exit(0);
+            } else if let Some(pname) = id_map.get(id) {
+                {
+                    let mut st = eng_menu.store.write().unwrap();
+                    st.active_profile = pname.clone();
+                }
+                let _ = eng_menu.persist();
+                let _ = app.emit("store-updated", ());
+            }
+        })
+        .on_tray_icon_event(move |tray, ev| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            }
+            | TrayIconEvent::DoubleClick {
+                button: MouseButton::Left,
+                ..
+            } = ev
+            {
+                show_main_window(tray.app_handle(), &eng_click);
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn main() {
+    let start_minimized = std::env::args().any(|a| a == "--minimized");
+    let engine = Engine::start();
+    if start_minimized {
+        engine.ui_visible.store(false, Ordering::Relaxed);
+    }
+    let eng_setup = engine.clone();
+    let eng_events = engine.clone();
+
+    tauri::Builder::default()
+        .manage(AppHandleState { engine })
+        .setup(move |app| {
+            build_tray(app.handle(), eng_setup.clone())?;
+            if start_minimized {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.hide();
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(move |window, event| {
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    eng_events.ui_visible.store(false, Ordering::Relaxed);
+                }
+                WindowEvent::Resized(_) => {
+                    if let Ok(min) = window.is_minimized() {
+                        eng_events.ui_visible.store(!min, Ordering::Relaxed);
+                    }
+                }
+                _ => {}
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_devices,
+            get_store,
+            get_telemetry,
+            set_global_effect,
+            set_group_effect,
+            set_device_settings,
+            set_led_colors,
+            clear_all_led_overrides,
+            set_audio_settings,
+            switch_profile,
+            save_profile_as,
+            set_swatches,
+            reset_canvas_layout,
+            start_preview_stream,
+        ])
+        .run(tauri::generate_context!())
+        .expect("Fehler beim Starten von Tauri");
+}

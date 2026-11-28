@@ -78,6 +78,18 @@ impl Device for NodeCore {
         30.0
     }
 
+    fn led_count(&self) -> usize {
+        LEDS
+    }
+
+    fn led_positions(&self) -> Vec<(f32, f32)> {
+        self.positions.clone()
+    }
+
+    fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
+        self.set_leds(colors)
+    }
+
     fn show(&mut self, fx: Fx, t: f32) -> Result<()> {
         let colors: Vec<Rgb> = self.positions.iter().map(|&(x, y)| fx(t, x, y, "fans")).collect();
         self.set_leds(&colors)

@@ -1,0 +1,178 @@
+{
+  "active_profile": "Standard",
+  "profiles": [
+    {
+      "name": "Standard",
+      "global": {
+        "effect": "aurora",
+        "color": "00E5FF",
+        "speed": 0.3,
+        "direction": "forward",
+        "brightness": 200
+      },
+      "groups": {},
+      "devices": {
+        "aio": {
+          "enabled": true,
+          "brightness": 255,
+          "group": "",
+          "override_effect": null,
+          "led_overrides": {},
+          "canvas_pos": [
+            0.38064516,
+            0.53536975
+          ]
+        },
+        "board": {
+          "enabled": true,
+          "brightness": 255,
+          "group": "",
+          "override_effect": null,
+          "led_overrides": {},
+          "canvas_pos": [
+            0.32096773,
+            0.08038585
+          ]
+        },
+        "fans": {
+          "enabled": true,
+          "brightness": 255,
+          "group": "",
+          "override_effect": null,
+          "led_overrides": {},
+          "canvas_pos": [
+            0.36935484,
+            0.27170417
+          ]
+        },
+        "gpu": {
+          "enabled": true,
+          "brightness": 255,
+          "group": "",
+          "override_effect": null,
+          "led_overrides": {},
+          "canvas_pos": [
+            0.36612904,
+            0.77813506
+          ]
+        },
+        "pad": {
+          "enabled": true,
+          "brightness": 255,
+          "group": "",
+          "override_effect": null,
+          "led_overrides": {},
+          "canvas_pos": [
+            0.7741935,
+            0.5385852
+          ]
+        },
+        "ram": {
+          "enabled": true,
+          "brightness": 255,
+          "group": "",
+          "override_effect": {
+            "effect": "tetris",
+            "color": "00E5FF",
+            "speed": 0.3,
+            "direction": "forward",
+            "brightness": 200
+          },
+          "led_overrides": {},
+          "canvas_pos": [
+            0.7951613,
+            0.18649517
+          ]
+        }
+      },
+      "auto_audio": false,
+      "player": "Spotify.exe",
+      "stop_delay": 8.0,
+      "swatches": [
+        "00E5FF",
+        "FF0080",
+        "FF3B30",
+        "FF9500",
+        "FFD60A",
+        "30D158",
+        "0A84FF",
+        "FFD8B0"
+      ]
+    },
+    {
+      "name": "Gaming",
+      "global": {
+        "effect": "rainbow",
+        "color": "00E5FF",
+        "speed": 0.45,
+        "direction": "forward",
+        "brightness": 230
+      },
+      "groups": {},
+      "devices": {},
+      "auto_audio": true,
+      "player": "Spotify.exe",
+      "stop_delay": 8.0,
+      "swatches": [
+        "00E5FF",
+        "FF0080",
+        "FF3B30",
+        "FF9500",
+        "FFD60A",
+        "30D158",
+        "0A84FF",
+        "FFD8B0"
+      ]
+    },
+    {
+      "name": "Arbeit / Warmweiß",
+      "global": {
+        "effect": "static",
+        "color": "FFD8B0",
+        "speed": 0.2,
+        "direction": "forward",
+        "brightness": 160
+      },
+      "groups": {},
+      "devices": {},
+      "auto_audio": false,
+      "player": "Spotify.exe",
+      "stop_delay": 8.0,
+      "swatches": [
+        "00E5FF",
+        "FF0080",
+        "FF3B30",
+        "FF9500",
+        "FFD60A",
+        "30D158",
+        "0A84FF",
+        "FFD8B0"
+      ]
+    },
+    {
+      "name": "Stealth / Aus",
+      "global": {
+        "effect": "off",
+        "color": "000000",
+        "speed": 0.2,
+        "direction": "forward",
+        "brightness": 0
+      },
+      "groups": {},
+      "devices": {},
+      "auto_audio": false,
+      "player": "Spotify.exe",
+      "stop_delay": 8.0,
+      "swatches": [
+        "00E5FF",
+        "FF0080",
+        "FF3B30",
+        "FF9500",
+        "FFD60A",
+        "30D158",
+        "0A84FF",
+        "FFD8B0"
+      ]
+    }
+  ]
+}
