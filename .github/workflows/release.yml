@@ -88,6 +88,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG_NAME="${TAG:-v0.1.0}"
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
