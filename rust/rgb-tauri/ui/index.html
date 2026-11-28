@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>RGB Steuerung</title>
+  <title>SpectraSync</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <span class="brand-title">RGB Steuerung</span>
+        <span class="brand-title">SpectraSync</span>
         <span class="brand-sub">Direct Hardware Control</span>
       </div>
 
@@ -26,6 +26,11 @@
         <label class="toggle-chip" title="Schaltet bei Musik automatisch auf Audio-Visualizer">
           <input type="checkbox" id="chk-auto-audio" />
           <span>Auto-Audio</span>
+        </label>
+
+        <label class="toggle-chip" title="SpectraSync beim Windows-Start minimiert im Tray ausführen">
+          <input type="checkbox" id="chk-autostart" />
+          <span>Autostart</span>
         </label>
 
         <button id="btn-reset-layout" class="btn btn-ghost" title="Canvas-Positionen zurücksetzen">Layout Reset</button>

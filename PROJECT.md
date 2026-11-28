@@ -170,19 +170,21 @@ Wir verfolgen einen zweistufigen Ansatz:
 * **Ziel:** Schnelle Ermittlung und Verifikation aller proprietären Byte-Pakete, Checksums, Initialisierungssequenzen und Register direkt an der realen Hardware.
 * **Vorteil:** Keine Compile-Zyklen, interaktive REPL/Tests, sofortiges Feedback bei Byte-Änderungen.
 
-### Phase 2: Portierung nach Rust (Stand: Kernfunktionen fertig und auf Hardware getestet)
-* Workspace `rust\` mit `rgb-core` (Treiber, Effekte, Metriken, Config, Player-Erkennung) und `rgb-cli` (Binary `rgb`).
-* Geräte: `board`, `fans`, `aio`, `ram` (PawnIO per FFI, Modul eingebettet), `gpu` (ADL per FFI), `pad`.
-* Effekte und Metriken (CPU/RAM per WinAPI, GPU-Last per PowerShell-Counter, Audio per WASAPI-Loopback via cpal + FFT).
-* Build: `cd rust; cargo build --release` -> `rust\target\release\rgb.exe` (als Administrator ausführen).
-* CLI: `rgb devices | set --color RRGGBB [--hold SEK] | off | effect NAME [--speed] [--color] [--duration SEK] | daemon`, global `--only a,b` und `--brightness`.
-* `rgb daemon` ersetzt `daemon.py` (gleiche `rgb_config.json`, live neu gelesen). Die Aufgabe "RGB Daemon" startet jetzt `rust\target\release\rgb.exe daemon`.
-* Die Python-Version bleibt als Referenz im Ordner (Rückfall: Aufgabe wieder auf `venv\Scripts\pythonw.exe daemon.py` stellen).
-* Noch nicht portiert: Tetris-Demos, Hardware-Tests/Scanner-Tools.
-* **Vorteile von Rust für dieses Projekt:**
-  * Keine Python-Installation und kein `venv` zur Laufzeit.
-  * Geringe CPU-Last und kleiner RAM-Verbrauch.
-  * Typsicherheit bei Paketen und Threads.
+### Phase 2: Portierung nach Rust (Stand: Produktivbetrieb mit Tauri-v2-App)
+* Workspace `rust\` mit:
+  * `rgb-core`: Treiber (`board`, `fans`, `aio`, `ram` via PawnIO, `gpu` via ADL, `pad` USB), Effekte (inkl. `gradient` und `tetris` für den RAM), Metriken (CPU/RAM via WinAPI, GPU-Last, Audio-FFT via `cpal` + `rustfft`), Config & Player-Erkennung.
+  * `rgb-cli`: `rgb.exe` (CLI) und `rgb-daemon.exe` (fensterloser Hintergrunddienst ohne UI).
+  * `rgb-tauri` (`SpectraSync`): Einheitliche Tauri-v2-Desktop-App (`rust\target\release\SpectraSync.exe`) mit eigenem Hardware-Render-Loop, Auto-Audio (`Spotify.exe`), DualSense-USB-Hotplug, Prisma-Icon und System-Tray (`--minimized` für Autostart; Schließen minimiert in den Tray, *Beenden* schaltet alle LEDs aus).
+* **Tauri-UI (`rust\rgb-tauri\ui\`):** Minimalistischer Dark Mode im 3-Spalten-Layout:
+  * Header: Profil-Switcher (`rgb_profiles.json` + Sync nach `rgb_config.json`), Auto-Audio-Toggle, Layout-Reset.
+  * Linke Sidebar: Geräte mit Status/An-Aus/Helligkeit, getrennte Lüfter-Karten (*Hecklüfter*, *Lüfter Oben 2×*, *Frontlüfter 3×*) und Gruppen/Zonen.
+  * Mitte: Interaktiver 2D-HTML5-Canvas (30-FPS-Channel-Streaming bei sichtbarem Fenster; Drag-&-Drop-Layout, Per-LED-Auswahl & Auswahlrechteck).
+  * Rechte Sidebar: Kontextabhängiger Effekt-Inspector (Global / Gruppe / Gerät / Einzelfarbe).
+  * Footer: Live-Render-FPS, Geräteanzahl und System-Sensoren.
+* Build: `cd rust; cargo build --release -p rgb-tauri` -> `rust\target\release\SpectraSync.exe` (als Administrator / über Aufgabenplanung ausführen).
+* Die Aufgabe **"RGB Daemon"** in der Aufgabenplanung startet `rust\target\release\SpectraSync.exe --minimized`.
+* **Vorlage für andere PCs:** `TEMPLATE_GUIDE.md` + `scripts\discover_hardware.py` (Read-Only Hardware-Scan) + `scripts\make_icons.py` (Multi-Size-Icon-Generator).
+* Die Python-Version bleibt als Referenz im Ordner.
 
 ---
 
@@ -190,6 +192,6 @@ Wir verfolgen einen zweistufigen Ansatz:
 
 1. ~~Gemeinsame CLI / Effekt-Loop~~ – fertig.
 2. ~~Rust-Portierung (Geräte, Effekte, Daemon)~~ – fertig.
-3. **Oberfläche:** Ruhe-Effekt und Auto-Audio an/aus einstellen, schreibt `rgb_config.json`.
+3. ~~Desktop-Oberfläche (Tauri v2 mit 2D-Live-Canvas, Profilen & Tray)~~ – fertig.
 4. **Slipstream-Headset** (pausiert, siehe Abschnitt D).
-5. Neue Effekte und Funktionen direkt in Rust (`rust\rgb-core\src\effects.rs`).
+5. **Lüfter-Tetris** (`tetris_fans.py` optional nach `rust\rgb-core\src\tetris.rs` portieren) und weitere Effekte direkt in `effects.rs`.

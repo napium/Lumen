@@ -14,7 +14,11 @@ pub struct DualSense {
 impl DualSense {
     pub fn open() -> Result<Self> {
         let api = HidApi::new()?;
-        let dev = api.open(VID, PID).map_err(|e| anyhow!("DualSense nicht gefunden (per USB verbinden): {e}"))?;
+        let info = api
+            .device_list()
+            .find(|d| d.vendor_id() == VID && d.product_id() == PID && matches!(d.bus_type(), hidapi::BusType::Usb))
+            .ok_or_else(|| anyhow!("DualSense nicht gefunden (per USB verbinden)"))?;
+        let dev = info.open_device(&api)?;
         Ok(Self { dev })
     }
 

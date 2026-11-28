@@ -1,4 +1,5 @@
 use crate::state::{load_store, save_store, DeviceConfig, EffectConfig, ProfileStore};
+use rgb_core::dualsense::DualSense;
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::{open_devices, parse_color, player, scale, Device, Rgb};
@@ -29,6 +30,7 @@ pub struct DeviceMeta {
 pub struct PreviewPacket {
     /// Flaches RGB-Array: pro verbundenem Gerät `led_count * 3` Bytes in Reihenfolge von `slot_index`.
     pub rgb: Vec<u8>,
+    pub connected_hw: Vec<String>,
     pub fps: f32,
     pub audio_active: bool,
     pub cpu: f32,
@@ -126,6 +128,7 @@ fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
 pub struct Engine {
     pub store: RwLock<ProfileStore>,
     pub devices_meta: Vec<DeviceMeta>,
+    pub connected_hw: RwLock<BTreeSet<String>>,
     pub audio_active: AtomicBool,
     pub ui_visible: AtomicBool,
     pub stop: AtomicBool,
@@ -137,7 +140,9 @@ pub struct Engine {
 impl Engine {
     pub fn start() -> Arc<Self> {
         let store = load_store();
-        let opened = open_devices(None);
+        // Feste Geräte beim Start öffnen; DualSense ("pad") läuft mit Hotplug im eigenen Thread
+        let fixed_names: Vec<String> = ["fans", "aio", "board", "ram", "gpu"].iter().map(|s| (*s).into()).collect();
+        let opened = open_devices(Some(&fixed_names));
 
         let mut by_name: HashMap<String, Box<dyn Device>> = HashMap::new();
         for d in opened {
@@ -148,23 +153,35 @@ impl Engine {
         let mut active_devs: Vec<(usize, Box<dyn Device>)> = Vec::new();
         let mut initial_slots = Vec::new();
         let mut hw_slots: HashMap<String, (usize, usize, f32)> = HashMap::new();
+        let mut connected_hw = BTreeSet::new();
 
         for (hw_id, dev) in by_name {
             let slot = initial_slots.len();
             let count = dev.led_count();
             let rate = dev.rate();
             initial_slots.push(vec![0u8; count * 3]);
-            hw_slots.insert(hw_id, (slot, count, rate));
+            hw_slots.insert(hw_id.clone(), (slot, count, rate));
+            connected_hw.insert(hw_id);
             active_devs.push((slot, dev));
         }
 
+        // DualSense bekommt immer einen eigenen Preview-Slot für Live-Hotplug
+        let pad_slot = initial_slots.len();
+        initial_slots.push(vec![0u8; 3]);
+        let initial_pad = DualSense::open().ok();
+        if initial_pad.is_some() {
+            connected_hw.insert("pad".into());
+        }
+        hw_slots.insert("pad".into(), (pad_slot, 1, 30.0));
+
         for spec in KNOWN_SPECS {
             let slot_info = hw_slots.get(spec.hw_id).copied();
+            let is_conn = connected_hw.contains(spec.hw_id);
             meta.push(DeviceMeta {
                 id: spec.id.into(),
                 hw_id: spec.hw_id.into(),
                 label: spec.label.into(),
-                connected: slot_info.is_some(),
+                connected: is_conn,
                 led_count: spec.default_leds,
                 rate_hz: slot_info.map(|s| s.2).unwrap_or(spec.default_rate),
                 local_leds: local_layout(spec.id, spec.default_leds),
@@ -177,6 +194,7 @@ impl Engine {
         let engine = Arc::new(Self {
             store: RwLock::new(store),
             devices_meta: meta,
+            connected_hw: RwLock::new(connected_hw),
             audio_active: AtomicBool::new(false),
             ui_visible: AtomicBool::new(true),
             stop: AtomicBool::new(false),
@@ -380,8 +398,133 @@ impl Engine {
             }
         }
 
+        // Dedizierter Hotplug-Worker für den DualSense-Controller ("pad")
+        {
+            let eng = engine.clone();
+            let spec = KNOWN_SPECS.iter().find(|s| s.id == "pad").unwrap();
+            if let Ok(h) = std::thread::Builder::new().name("rgb-pad".into()).spawn(move || {
+                let mut pad_dev = initial_pad;
+                let mut last_probe = Instant::now() - Duration::from_secs(5);
+                let mut cached_key = String::new();
+                let mut cached_fx: Option<Boxed> = None;
+                let period = Duration::from_secs_f32(1.0 / 30.0);
+
+                while !eng.stop.load(Ordering::Relaxed) {
+                    let frame_start = Instant::now();
+                    if pad_dev.is_none() {
+                        if last_probe.elapsed() >= Duration::from_millis(1500) {
+                            last_probe = Instant::now();
+                            if let Ok(d) = DualSense::open() {
+                                if d.set_color((0, 0, 0)).is_ok() {
+                                    pad_dev = Some(d);
+                                    eng.set_hw_connected("pad", true);
+                                }
+                            }
+                        }
+                        if pad_dev.is_none() {
+                            std::thread::sleep(Duration::from_millis(200));
+                            continue;
+                        }
+                    }
+
+                    let audio_on = eng.audio_active.load(Ordering::Relaxed);
+                    let (dev_cfg, eff_cfg): (DeviceConfig, EffectConfig) = {
+                        let st = eng.store.read().unwrap();
+                        let prof = st.active();
+                        let d_cfg = prof.devices.get("pad").cloned().unwrap_or_default();
+                        let mut eff = if let Some(ov) = &d_cfg.override_effect {
+                            ov.clone()
+                        } else if !d_cfg.group.is_empty() {
+                            prof.groups.get(&d_cfg.group).cloned().unwrap_or_else(|| prof.global.clone())
+                        } else {
+                            prof.global.clone()
+                        };
+                        if audio_on && d_cfg.enabled {
+                            eff.effect = "audio".into();
+                            eff.brightness = prof.global.brightness;
+                        }
+                        (d_cfg, eff)
+                    };
+
+                    let key = format!("{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed);
+                    if key != cached_key || cached_fx.is_none() {
+                        let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
+                        cached_fx = effects::make(&eff_cfg.effect, color, eff_cfg.speed, &METRICS);
+                        cached_key = key;
+                    }
+
+                    let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
+                    let cpos = dev_cfg.canvas_pos.unwrap_or(spec.default_pos);
+                    let t = t0.elapsed().as_secs_f32();
+                    let rgb: Rgb = if !dev_cfg.enabled {
+                        (0, 0, 0)
+                    } else if let Some(hex) = dev_cfg.led_overrides.get(&0) {
+                        scale(parse_color(hex).unwrap_or((0, 0, 0)), eff_br)
+                    } else if let Some(fx) = &cached_fx {
+                        let (x, y) = (cpos[0].clamp(0.0, 1.0), (1.0 - cpos[1]).clamp(0.0, 1.0));
+                        let (rx, ry) = match eff_cfg.direction.as_str() {
+                            "backward" => (1.0 - x, y),
+                            "vertical" => (y, x),
+                            _ => (x, y),
+                        };
+                        scale(fx(t, rx, ry, "pad"), eff_br)
+                    } else {
+                        (0, 0, 0)
+                    };
+
+                    if let Ok(mut slots) = eng.preview_slots.lock() {
+                        if let Some(s) = slots.get_mut(pad_slot) {
+                            *s = vec![rgb.0, rgb.1, rgb.2];
+                        }
+                    }
+
+                    if let Some(ref mut d) = pad_dev {
+                        if d.show_colors(&[rgb]).is_err() {
+                            pad_dev = None;
+                            eng.set_hw_connected("pad", false);
+                            last_probe = Instant::now();
+                            if let Ok(mut slots) = eng.preview_slots.lock() {
+                                if let Some(s) = slots.get_mut(pad_slot) {
+                                    *s = vec![0, 0, 0];
+                                }
+                            }
+                        }
+                    }
+
+                    std::thread::sleep(period.saturating_sub(frame_start.elapsed()));
+                }
+                if let Some(mut d) = pad_dev {
+                    let _ = d.close();
+                }
+            }) {
+                handles.push(h);
+            }
+        }
+
         *engine.handles.lock().unwrap() = handles;
         engine
+    }
+
+    pub fn set_hw_connected(&self, hw_id: &str, connected: bool) {
+        if let Ok(mut set) = self.connected_hw.write() {
+            if connected {
+                set.insert(hw_id.to_string());
+            } else {
+                set.remove(hw_id);
+            }
+        }
+    }
+
+    pub fn devices_snapshot(&self) -> Vec<DeviceMeta> {
+        let set = self.connected_hw.read().unwrap();
+        self.devices_meta
+            .iter()
+            .map(|d| {
+                let mut c = d.clone();
+                c.connected = set.contains(&d.hw_id);
+                c
+            })
+            .collect()
     }
 
     pub fn preview_packet(&self) -> PreviewPacket {
@@ -391,8 +534,10 @@ impl Engine {
                 rgb.extend_from_slice(s);
             }
         }
+        let connected_hw: Vec<String> = self.connected_hw.read().unwrap().iter().cloned().collect();
         PreviewPacket {
             rgb,
+            connected_hw,
             fps: self.fps_x10.load(Ordering::Relaxed) as f32 / 10.0,
             audio_active: self.audio_active.load(Ordering::Relaxed),
             cpu: METRICS.cpu(),
@@ -403,11 +548,12 @@ impl Engine {
     }
 
     pub fn telemetry(&self) -> TelemetrySnapshot {
-        let mut hw_seen = HashMap::new();
+        let set = self.connected_hw.read().unwrap();
+        let mut hw_seen = BTreeSet::new();
         for d in &self.devices_meta {
-            hw_seen.entry(d.hw_id.as_str()).or_insert(d.connected);
+            hw_seen.insert(d.hw_id.as_str());
         }
-        let connected = hw_seen.values().filter(|&&c| c).count();
+        let connected = hw_seen.iter().filter(|id| set.contains(**id)).count();
         TelemetrySnapshot {
             fps: self.fps_x10.load(Ordering::Relaxed) as f32 / 10.0,
             connected_count: connected,

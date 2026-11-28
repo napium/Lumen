@@ -127,8 +127,9 @@ function renderSidebarLeft() {
 
     const meta = document.createElement("div");
     meta.className = "dev-meta";
+    const statusTxt = dev.connected ? "Verbunden" : "Getrennt";
     const grpLabel = cfg.group ? `Gruppe: ${cfg.group}` : cfg.override_effect ? "Eigener Effekt" : "Global";
-    meta.innerHTML = `<span>${dev.led_count} LEDs · ${dev.rate_hz} Hz</span><span>${grpLabel}</span>`;
+    meta.innerHTML = `<span>${statusTxt} · ${dev.led_count} LEDs</span><span>${grpLabel}</span>`;
 
     const ctrl = document.createElement("div");
     ctrl.className = "dev-controls";
@@ -541,6 +542,11 @@ function drawCanvas() {
     ctx.fillStyle = dev.connected ? "#d5dae4" : "#676e7b";
     ctx.font = "600 11.5px 'Segoe UI', sans-serif";
     ctx.fillText(dev.label, bx + 10, by + 18);
+    if (!dev.connected) {
+      ctx.fillStyle = "#676e7b";
+      ctx.font = "10px 'Segoe UI', sans-serif";
+      ctx.fillText("Getrennt", bx + 10, by + bh - 8);
+    }
 
     const padTop = 26;
     const areaW = bw - 20;
@@ -765,6 +771,20 @@ document.getElementById("chk-auto-audio").onchange = async (e) => {
   });
 };
 
+document.getElementById("chk-autostart").onchange = async (e) => {
+  const target = e.target;
+  const want = target.checked;
+  target.disabled = true;
+  try {
+    target.checked = await invoke("set_autostart", { enabled: want });
+  } catch (err) {
+    target.checked = !want;
+    alert("Autostart konnte nicht geändert werden (Administratorrechte erforderlich):\n" + err);
+  } finally {
+    target.disabled = false;
+  }
+};
+
 document.getElementById("btn-reset-layout").onclick = async () => {
   store = await invoke("reset_canvas_layout");
   renderAll();
@@ -804,6 +824,7 @@ async function init() {
 
   devices = await invoke("get_devices");
   store = await invoke("get_store");
+  document.getElementById("chk-autostart").checked = await invoke("get_autostart");
   renderAll();
 
   const uniqueHw = new Map();
@@ -816,6 +837,24 @@ async function init() {
   const channel = new Channel();
   channel.onmessage = (pkt) => {
     latestPreview = pkt;
+    if (Array.isArray(pkt.connected_hw)) {
+      const connSet = new Set(pkt.connected_hw);
+      let changed = false;
+      const hwSeen = new Map();
+      for (const d of devices) {
+        const next = connSet.has(d.hw_id);
+        if (d.connected !== next) {
+          d.connected = next;
+          changed = true;
+        }
+        if (!hwSeen.has(d.hw_id)) hwSeen.set(d.hw_id, next);
+      }
+      if (changed) {
+        renderSidebarLeft();
+        const connCount = Array.from(hwSeen.values()).filter(Boolean).length;
+        document.getElementById("stat-devices").textContent = `${connCount} / ${hwSeen.size} Geräte`;
+      }
+    }
     document.getElementById("stat-fps").textContent = `${pkt.fps.toFixed(1)} FPS`;
     document.getElementById("stat-audio").textContent = pkt.audio_active ? "Audio: Aktiv" : "Audio: Bereit";
     document.getElementById("stat-sensors").textContent =

@@ -6,6 +6,8 @@ mod state;
 use engine::{DeviceMeta, Engine, PreviewPacket, TelemetrySnapshot};
 use state::{EffectConfig, Profile, ProfileStore};
 use std::collections::BTreeMap;
+use std::os::windows::process::CommandExt;
+use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +22,7 @@ struct AppHandleState {
 
 #[tauri::command]
 fn get_devices(state: State<'_, AppHandleState>) -> Vec<DeviceMeta> {
-    state.engine.devices_meta.clone()
+    state.engine.devices_snapshot()
 }
 
 #[tauri::command]
@@ -204,6 +206,64 @@ fn reset_canvas_layout(state: State<'_, AppHandleState>) -> Result<ProfileStore,
     Ok(state.engine.store.read().unwrap().clone())
 }
 
+const TASK_NAME: &str = "RGB Daemon";
+
+fn run_ps(script: &str) -> Result<String, String> {
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-Command", script])
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() { "PowerShell-Aufruf fehlgeschlagen".into() } else { err });
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+#[tauri::command]
+fn get_autostart() -> bool {
+    let script = format!(
+        "$t = Get-ScheduledTask -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue; if ($t -and $t.Settings.Enabled) {{ 'true' }} else {{ 'false' }}"
+    );
+    run_ps(&script).is_ok_and(|s| s.eq_ignore_ascii_case("true"))
+}
+
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<bool, String> {
+    if enabled {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe_str = exe.display().to_string().replace('\'', "''");
+        let work_dir = rgb_core::config::config_path()
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.to_path_buf())
+            .or_else(|| exe.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_default();
+        let dir_str = work_dir.display().to_string().replace('\'', "''");
+        let script = format!(
+            "$t = Get-ScheduledTask -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue; \
+             $a = New-ScheduledTaskAction -Execute '{exe_str}' -Argument '--minimized' -WorkingDirectory '{dir_str}'; \
+             if ($t) {{ \
+               Set-ScheduledTask -TaskName '{TASK_NAME}' -Action $a | Out-Null; \
+               Enable-ScheduledTask -TaskName '{TASK_NAME}' | Out-Null \
+             }} else {{ \
+               $tr = New-ScheduledTaskTrigger -AtLogOn; \
+               $pr = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest; \
+               Register-ScheduledTask -TaskName '{TASK_NAME}' -Action $a -Trigger $tr -Principal $pr -Force | Out-Null \
+             }}"
+        );
+        run_ps(&script)?;
+    } else {
+        let script = format!(
+            "$t = Get-ScheduledTask -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue; \
+             if ($t) {{ Disable-ScheduledTask -TaskName '{TASK_NAME}' | Out-Null }}"
+        );
+        run_ps(&script)?;
+    }
+    Ok(get_autostart())
+}
+
 #[tauri::command]
 fn start_preview_stream(state: State<'_, AppHandleState>, channel: Channel<PreviewPacket>) {
     let eng = state.engine.clone();
@@ -255,7 +315,7 @@ fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
 
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip("RGB Steuerung");
+        .tooltip("SpectraSync");
 
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
@@ -347,6 +407,8 @@ fn main() {
             save_profile_as,
             set_swatches,
             reset_canvas_layout,
+            get_autostart,
+            set_autostart,
             start_preview_stream,
         ])
         .run(tauri::generate_context!())
