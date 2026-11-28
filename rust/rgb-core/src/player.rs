@@ -1,13 +1,20 @@
 //! Erkennt, ob ein Player (z. B. Spotify.exe) gerade Ton ausgibt (WASAPI-Session-Peakmeter, wie pycaw).
 
 use anyhow::Result;
+#[cfg(windows)]
 use windows::core::{Interface, PWSTR};
+#[cfg(windows)]
 use windows::Win32::Foundation::CloseHandle;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{eMultimedia, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator};
+#[cfg(windows)]
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+#[cfg(windows)]
 use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 
+#[cfg(windows)]
 fn process_name(pid: u32) -> Option<String> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -21,6 +28,7 @@ fn process_name(pid: u32) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 pub fn player_active(name: &str) -> Result<bool> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED); // false, wenn der Thread schon initialisiert ist
@@ -40,4 +48,10 @@ pub fn player_active(name: &str) -> Result<bool> {
         }
     }
     Ok(false)
+}
+
+#[cfg(not(windows))]
+pub fn player_active(_name: &str) -> Result<bool> {
+    let out = std::process::Command::new("playerctl").arg("status").output();
+    Ok(out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("Playing")))
 }

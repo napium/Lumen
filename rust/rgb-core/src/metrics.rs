@@ -4,6 +4,7 @@ use anyhow::{anyhow, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rustfft::{num_complex::Complex, FftPlanner};
 use std::io::{BufRead, BufReader};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -42,6 +43,7 @@ fn put(a: &AtomicU32, v: f32) {
     a.store(v.to_bits(), Ordering::Relaxed)
 }
 
+#[cfg(windows)]
 #[repr(C)]
 struct MemoryStatus {
     length: u32,
@@ -49,6 +51,7 @@ struct MemoryStatus {
     rest: [u64; 7],
 }
 
+#[cfg(windows)]
 extern "system" {
     fn GetSystemTimes(idle: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
     fn GlobalMemoryStatusEx(s: *mut MemoryStatus) -> i32;
@@ -99,6 +102,7 @@ impl Metrics {
         }
     }
 
+    #[cfg(windows)]
     fn sys_loop(&self, g: u32) {
         let times = || unsafe {
             let (mut i, mut k, mut u) = (0u64, 0u64, 0u64);
@@ -121,6 +125,45 @@ impl Metrics {
         }
     }
 
+    #[cfg(not(windows))]
+    fn sys_loop(&self, g: u32) {
+        let read_cpu = || -> Option<(u64, u64)> {
+            let s = std::fs::read_to_string("/proc/stat").ok()?;
+            let line = s.lines().next()?;
+            let nums: Vec<u64> = line.split_whitespace().skip(1).filter_map(|v| v.parse().ok()).collect();
+            let total: u64 = nums.iter().sum();
+            let idle = nums.get(3).copied().unwrap_or(0) + nums.get(4).copied().unwrap_or(0);
+            Some((idle, total))
+        };
+        let mut prev = read_cpu();
+        while self.generation.load(Ordering::Relaxed) == g {
+            std::thread::sleep(Duration::from_millis(500));
+            if let (Some(p), Some(cur)) = (prev, read_cpu()) {
+                let total = cur.1.saturating_sub(p.1) as f32;
+                let idle = cur.0.saturating_sub(p.0) as f32;
+                if total > 0.0 {
+                    put(&self.cpu, (1.0 - idle / total).clamp(0.0, 1.0));
+                }
+                prev = Some(cur);
+            }
+            if let Ok(mem) = std::fs::read_to_string("/proc/meminfo") {
+                let mut total = 0f32;
+                let mut avail = 0f32;
+                for l in mem.lines() {
+                    if let Some(rest) = l.strip_prefix("MemTotal:") {
+                        total = rest.split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                    } else if let Some(rest) = l.strip_prefix("MemAvailable:") {
+                        avail = rest.split_whitespace().next().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                    }
+                }
+                if total > 0.0 {
+                    put(&self.ram, ((total - avail) / total).clamp(0.0, 1.0));
+                }
+            }
+        }
+    }
+
+    #[cfg(windows)]
     fn gpu_loop(&self, g: u32) {
         let child = Command::new("powershell")
             .args(["-NoProfile", "-Command", GPU_CMD])
@@ -139,6 +182,24 @@ impl Metrics {
             if let Ok(v) = line.trim().replace(',', ".").parse::<f32>() {
                 put(&self.gpu, (v / 100.0).min(1.0));
             }
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn gpu_loop(&self, g: u32) {
+        while self.generation.load(Ordering::Relaxed) == g {
+            if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+                for e in entries.flatten() {
+                    let p = e.path().join("device/gpu_busy_percent");
+                    if let Ok(txt) = std::fs::read_to_string(p) {
+                        if let Ok(v) = txt.trim().parse::<f32>() {
+                            put(&self.gpu, (v / 100.0).clamp(0.0, 1.0));
+                            break;
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(500));
         }
     }
 

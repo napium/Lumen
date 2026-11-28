@@ -6,7 +6,9 @@ mod state;
 use engine::{DeviceMeta, Engine, PreviewPacket, TelemetrySnapshot};
 use state::{EffectConfig, Profile, ProfileStore};
 use std::collections::BTreeMap;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
+#[cfg(windows)]
 use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -206,8 +208,10 @@ fn reset_canvas_layout(state: State<'_, AppHandleState>) -> Result<ProfileStore,
     Ok(state.engine.store.read().unwrap().clone())
 }
 
+#[cfg(windows)]
 const TASK_NAME: &str = "RGB Daemon";
 
+#[cfg(windows)]
 fn run_ps(script: &str) -> Result<String, String> {
     let out = Command::new("powershell")
         .args(["-NoProfile", "-Command", script])
@@ -221,6 +225,7 @@ fn run_ps(script: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+#[cfg(windows)]
 #[tauri::command]
 fn get_autostart() -> bool {
     let script = format!(
@@ -229,6 +234,7 @@ fn get_autostart() -> bool {
     run_ps(&script).is_ok_and(|s| s.eq_ignore_ascii_case("true"))
 }
 
+#[cfg(windows)]
 #[tauri::command]
 fn set_autostart(enabled: bool) -> Result<bool, String> {
     if enabled {
@@ -263,6 +269,47 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
     }
     Ok(get_autostart())
 }
+
+#[cfg(target_os = "linux")]
+fn linux_desktop_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config/autostart/spectrasync.desktop"))
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn get_autostart() -> bool {
+    linux_desktop_path().is_some_and(|p| p.exists())
+}
+
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<bool, String> {
+    let path = linux_desktop_path().ok_or_else(|| "HOME nicht gesetzt".to_string())?;
+    if enabled {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let exe = std::env::var("APPIMAGE")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default());
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=SpectraSync\nExec=\"{exe}\" --minimized\nX-GNOME-Autostart-enabled=true\n"
+        );
+        std::fs::write(&path, entry).map_err(|e| e.to_string())?;
+    } else if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(get_autostart())
+}
+
+#[cfg(all(not(windows), not(target_os = "linux")))]
+#[tauri::command]
+fn get_autostart() -> bool { false }
+
+#[cfg(all(not(windows), not(target_os = "linux")))]
+#[tauri::command]
+fn set_autostart(_enabled: bool) -> Result<bool, String> { Ok(false) }
 
 #[tauri::command]
 fn start_preview_stream(state: State<'_, AppHandleState>, channel: Channel<PreviewPacket>) {
