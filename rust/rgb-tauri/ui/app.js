@@ -442,9 +442,10 @@ function renderSidebarLeft() {
       const hwMembers = devices.filter((d) => (prof.devices[d.id]?.group || "") === gname).length;
       const roomMembers = allRoomNodes.filter((n) => (n.group || "") === gname).length;
       const members = hwMembers + roomMembers;
+      const audioExcl = (prof.audio_excluded_groups || []).includes(gname);
 
       const left = document.createElement("div");
-      left.innerHTML = `<div style="font-weight:500">${escHtml(gname)}</div><div style="color:var(--dim);font-size:10.5px">${members} Geräte</div>`;
+      left.innerHTML = `<div style="font-weight:500">${escHtml(gname)}</div><div style="color:var(--dim);font-size:10.5px">${members} Geräte${audioExcl ? " · Audio aus" : ""}</div>`;
 
       const acts = document.createElement("div");
       acts.className = "group-actions";
@@ -1206,6 +1207,18 @@ function renderInspector() {
     onSaveEffect = async (next) => {
       store = await invoke("set_group_effect", { group: scope.name, effect: next });
     };
+
+    const audioExclToggle = document.createElement("label");
+    audioExclToggle.className = "toggle-chip";
+    const audioExclChk = document.createElement("input");
+    audioExclChk.type = "checkbox";
+    audioExclChk.checked = (prof.audio_excluded_groups || []).includes(scope.name);
+    audioExclChk.onchange = async () => {
+      store = await invoke("set_group_audio_excluded", { group: scope.name, excluded: audioExclChk.checked });
+      renderSidebarLeft();
+    };
+    audioExclToggle.append(audioExclChk, document.createTextNode("Vom Audio-Visualizer ausklammern"));
+    body.appendChild(audioExclToggle);
   } else {
     const dev = devices.find((d) => d.id === scope.id);
     const dcfg = deviceConfig(dev.id);
@@ -1865,6 +1878,29 @@ function renderSettingsModal() {
         store = await invoke("set_audio_settings", { autoAudio: cur.auto_audio, player: cur.player, stopDelay: cur.stop_delay, audioGain: v });
       }, 1.0)
     );
+    const groupKeys = Object.keys(prof.groups || {});
+    if (groupKeys.length > 0) {
+      const exclField = document.createElement("div");
+      exclField.className = "field";
+      exclField.innerHTML = `<label><span>Gruppen vom Audio-Visualizer ausklammern</span></label>`;
+      const list = document.createElement("div");
+      list.className = "action-row";
+      for (const gk of groupKeys) {
+        const chip = document.createElement("label");
+        chip.className = "toggle-chip";
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.checked = (prof.audio_excluded_groups || []).includes(gk);
+        chk.onchange = async () => {
+          store = await invoke("set_group_audio_excluded", { group: gk, excluded: chk.checked });
+          renderAll();
+        };
+        chip.append(chk, document.createTextNode(gk));
+        list.appendChild(chip);
+      }
+      exclField.appendChild(list);
+      audioGroup.appendChild(exclField);
+    }
     body.appendChild(audioGroup);
 
     const viewGroup = document.createElement("div");

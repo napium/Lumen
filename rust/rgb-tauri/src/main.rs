@@ -380,6 +380,11 @@ fn rename_group(state: State<'_, AppHandleState>, old_name: String, new_name: St
                 d.group = new_name.clone();
             }
         }
+        for g in &mut active.audio_excluded_groups {
+            if g == &old_name {
+                *g = new_name.clone();
+            }
+        }
         for e in &mut st.smarthome.ha_entities {
             if e.group == old_name {
                 e.group = new_name.clone();
@@ -416,6 +421,7 @@ fn delete_group(state: State<'_, AppHandleState>, name: String) -> Result<Profil
                 d.group.clear();
             }
         }
+        active.audio_excluded_groups.retain(|g| g != &name);
         for e in &mut st.smarthome.ha_entities {
             if e.group == name {
                 e.group.clear();
@@ -435,6 +441,24 @@ fn delete_group(state: State<'_, AppHandleState>, name: String) -> Result<Profil
             if n.group == name {
                 n.group.clear();
             }
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_group_audio_excluded(
+    state: State<'_, AppHandleState>,
+    group: String,
+    excluded: bool,
+) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let active = st.active_mut();
+        active.audio_excluded_groups.retain(|g| g != &group);
+        if excluded && !group.trim().is_empty() {
+            active.audio_excluded_groups.push(group);
         }
     }
     state.engine.persist().map_err(|e| e.to_string())?;
@@ -1359,6 +1383,7 @@ fn main() {
             import_profile_json,
             rename_group,
             delete_group,
+            set_group_audio_excluded,
             flash_led,
             trigger_notify,
             export_hardware_layout,

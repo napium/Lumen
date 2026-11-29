@@ -754,7 +754,8 @@ impl Engine {
                             } else {
                                 prof.global.clone()
                             };
-                            if audio_on && d_cfg.enabled {
+                            let group_audio_ok = d_cfg.group.is_empty() || !prof.audio_excluded_groups.contains(&d_cfg.group);
+                            if audio_on && d_cfg.enabled && group_audio_ok {
                                 eff.effect = prof.audio_mode.clone();
                                 eff.brightness = prof.global.brightness;
                                 eff.overlay = None;
@@ -1032,7 +1033,8 @@ impl Engine {
                         } else {
                             prof.global.clone()
                         };
-                        if audio_on && d_cfg.enabled {
+                        let group_audio_ok = d_cfg.group.is_empty() || !prof.audio_excluded_groups.contains(&d_cfg.group);
+                        if audio_on && d_cfg.enabled && group_audio_ok {
                             eff.effect = prof.audio_mode.clone();
                             eff.brightness = prof.global.brightness;
                         }
@@ -1225,7 +1227,8 @@ impl Engine {
                         } else {
                             prof.global.clone()
                         };
-                        if audio_on && d_cfg.enabled {
+                        let group_audio_ok = d_cfg.group.is_empty() || !prof.audio_excluded_groups.contains(&d_cfg.group);
+                        if audio_on && d_cfg.enabled && group_audio_ok {
                             eff.effect = prof.audio_mode.clone();
                             eff.brightness = prof.global.brightness;
                         }

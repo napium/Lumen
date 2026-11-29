@@ -158,7 +158,7 @@ pub fn start_worker(eng: Arc<Engine>) {
             let t0 = Instant::now();
 
             while !eng.stop.load(Ordering::Relaxed) {
-                let (enabled, stealth, audio_on, devs, global_eff, groups_eff, audio_mode) = {
+                let (enabled, stealth, audio_on, devs, global_eff, groups_eff, audio_mode, audio_excl) = {
                     let st = eng.store.read().unwrap();
                     let p = st.active();
                     (
@@ -169,6 +169,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         p.global.clone(),
                         p.groups.clone(),
                         p.audio_mode.clone(),
+                        p.audio_excluded_groups.clone(),
                     )
                 };
 
@@ -191,7 +192,8 @@ pub fn start_worker(eng: Arc<Engine>) {
                     } else {
                         global_eff.clone()
                     };
-                    if audio_on {
+                    let group_audio_ok = nd.group.is_empty() || !audio_excl.contains(&nd.group);
+                    if audio_on && group_audio_ok {
                         eff_cfg.effect = audio_mode.clone();
                         eff_cfg.brightness = global_eff.brightness;
                     }

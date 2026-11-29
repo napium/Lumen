@@ -173,6 +173,7 @@ pub struct Profile {
     pub groups: BTreeMap<String, EffectConfig>,
     pub devices: BTreeMap<String, DeviceConfig>,
     pub auto_audio: bool,
+    pub audio_excluded_groups: Vec<String>,
     /// "audio" | "audio_pulse" | "audio_vu"
     pub audio_mode: String,
     pub audio_gain: f32,
@@ -189,6 +190,7 @@ impl Default for Profile {
             groups: BTreeMap::new(),
             devices: BTreeMap::new(),
             auto_audio: true,
+            audio_excluded_groups: Vec::new(),
             audio_mode: "audio".into(),
             audio_gain: 1.0,
             player: "Spotify.exe".into(),
