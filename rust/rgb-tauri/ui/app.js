@@ -35,7 +35,7 @@ const I18N = {
     chassis: "Chassis",
     snap: "Snap",
     hoverTest: "Hover Test",
-    hint: "Drag cards · Scroll to zoom · Right-click device for menu · Click LED for color",
+    hint: "Drag cards · Space + drag to pan · Scroll to zoom · Right-click for menu · Click LED for color",
     settingsTitle: "Settings & Modules",
     close: "Close",
     scenes: "Scenes (1-Click)",
@@ -55,7 +55,7 @@ const I18N = {
     chassis: "Gehäuse",
     snap: "Snap",
     hoverTest: "Hover-Test",
-    hint: "Karten ziehen · Mausrad zoomt · Rechtsklick für Menü · Klick auf LED wählt Farbe",
+    hint: "Karten ziehen · Leertaste + Ziehen verschiebt · Mausrad zoomt · Rechtsklick für Menü · Klick auf LED wählt Farbe",
     settingsTitle: "Einstellungen & Module",
     close: "Schließen",
     scenes: "Szenen (1-Klick)",
@@ -160,6 +160,10 @@ let forgePlan = null;
 
 let cam = { zoom: 1.0, panX: 0, panY: 0 };
 let snapGuides = { x: null, y: null };
+let spacePanActive = false;
+let listDrag = null;
+let suppressNextListClick = false;
+const DRAG_GRIP_SVG = `<svg viewBox="0 0 10 14" width="10" height="14" fill="currentColor" aria-hidden="true"><circle cx="2.5" cy="2.5" r="1.1"/><circle cx="7.5" cy="2.5" r="1.1"/><circle cx="2.5" cy="7" r="1.1"/><circle cx="7.5" cy="7" r="1.1"/><circle cx="2.5" cy="11.5" r="1.1"/><circle cx="7.5" cy="11.5" r="1.1"/></svg>`;
 
 const undoStack = [];
 const redoStack = [];
@@ -271,6 +275,20 @@ function getBoxSize(dev) {
   return [138, 78];
 }
 
+function sortByOrder(items, order, keyFn) {
+  if (!Array.isArray(order) || order.length === 0) return items.slice();
+  const rank = new Map();
+  order.forEach((k, idx) => rank.set(k, idx));
+  return items
+    .map((item, idx) => ({ item, idx, r: rank.has(keyFn(item)) ? rank.get(keyFn(item)) : Infinity }))
+    .sort((a, b) => (a.r !== b.r ? a.r - b.r : a.idx - b.idx))
+    .map((x) => x.item);
+}
+
+function getOrderedDevices() {
+  return sortByOrder(devices, store?.device_order, (d) => d.id);
+}
+
 function getCanvasPos(dev) {
   const cfg = deviceConfig(dev.id);
   return cfg.canvas_pos || dev.default_canvas_pos;
@@ -344,7 +362,7 @@ function getRoomNodes() {
       });
     });
   }
-  return nodes;
+  return sortByOrder(nodes, store?.device_order, (n) => n.previewKey);
 }
 
 function nextRoomSamplePos(sh) {
@@ -460,18 +478,20 @@ function renderSidebarLeft() {
 
   const devList = document.getElementById("device-list");
   devList.innerHTML = "";
-  for (const dev of devices) {
+  for (const dev of getOrderedDevices()) {
     const cfg = deviceConfig(dev.id);
     const isSel = (scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id;
     const card = document.createElement("div");
     card.className = "dev-card" + (isSel ? " selected" : "");
+    card.dataset.orderGroup = "hardware";
+    card.dataset.orderKey = dev.id;
 
     const row = document.createElement("div");
     row.className = "dev-row";
     const title = document.createElement("div");
     title.className = "dev-title";
     const iconSvg = DEV_ICONS[dev.hw_id] || DEV_ICONS.board;
-    title.innerHTML = `<span class="dev-icon">${iconSvg}</span><span class="status-dot ${dev.connected ? "online" : ""}" data-hw-dot="${escHtml(dev.id)}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(dev.label)}</span>`;
+    title.innerHTML = `<span class="drag-handle" title="Ziehen zum Sortieren">${DRAG_GRIP_SVG}</span><span class="dev-icon">${iconSvg}</span><span class="status-dot ${dev.connected ? "online" : ""}" data-hw-dot="${escHtml(dev.id)}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(dev.label)}</span>`;
 
     const sw = document.createElement("label");
     sw.className = "switch";
@@ -545,12 +565,14 @@ function renderSidebarLeft() {
       const isSel = scope.kind === "smarthome" && scope.nodeType === node.nodeType && scope.index === node.index;
       const card = document.createElement("div");
       card.className = "dev-card" + (isSel ? " selected" : "");
+      card.dataset.orderGroup = "room";
+      card.dataset.orderKey = node.previewKey;
 
       const row = document.createElement("div");
       row.className = "dev-row";
       const title = document.createElement("div");
       title.className = "dev-title";
-      title.innerHTML = `<span class="dev-icon">${DEV_ICONS.smarthome}</span><span class="status-dot ${node.enabled ? "online" : ""}" data-room-dot="${escHtml(node.previewKey)}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(node.label)}</span>`;
+      title.innerHTML = `<span class="drag-handle" title="Ziehen zum Sortieren">${DRAG_GRIP_SVG}</span><span class="dev-icon">${DEV_ICONS.smarthome}</span><span class="status-dot ${node.enabled ? "online" : ""}" data-room-dot="${escHtml(node.previewKey)}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(node.label)}</span>`;
 
       const sw = document.createElement("label");
       sw.className = "switch";
@@ -2470,6 +2492,11 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel) {
   ctx.restore();
 }
 
+function getPcBounds(W, H, hasRoom) {
+  if (!hasRoom) return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84, hasRoom: false };
+  return { x: W * 0.13, y: H * 0.13, w: W * 0.74, h: H * 0.74, hasRoom: true };
+}
+
 function drawCanvas() {
   const W = wrap.clientWidth;
   const H = wrap.clientHeight;
@@ -2487,18 +2514,44 @@ function drawCanvas() {
     }
   }
 
+  const roomNodes = store ? getRoomNodes() : [];
+  const hasRoom = roomNodes.length > 0;
+  const pc = getPcBounds(W, H, hasRoom);
+
+  // Kleiner Raum um das PC-Chassis (nur wenn SmartHome- oder Nanoleaf-Geräte vorhanden sind)
+  if (hasRoom) {
+    ctx.save();
+    ctx.fillStyle = "rgba(22, 26, 34, 0.42)";
+    ctx.strokeStyle = "#2b3140";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([7, 5]);
+    roundRect(ctx, 10, 10, W - 20, H - 20, 16);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#485164";
+    ctx.font = "600 10px 'Segoe UI', sans-serif";
+    ctx.fillText(uiLang === "en" ? "ROOM · SMARTHOME & NANOLEAF" : "RAUM · SMARTHOME & NANOLEAF", 22, 26);
+    ctx.restore();
+  }
+
   // Optionale PC-Gehäuse-Kontur im Hintergrund
   if (showChassis) {
     ctx.save();
-    ctx.strokeStyle = "#20242d";
+    if (hasRoom) {
+      ctx.fillStyle = "rgba(14, 16, 20, 0.55)";
+      roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 14);
+      ctx.fill();
+    }
+    ctx.strokeStyle = hasRoom ? "#2a303c" : "#20242d";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 5]);
-    roundRect(ctx, W * 0.08, H * 0.06, W * 0.84, H * 0.84, 14);
+    roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 14);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = "#2b303c";
     ctx.font = "600 10px 'Segoe UI', sans-serif";
-    ctx.fillText("PC CHASSIS (SEITENANSICHT)", W * 0.09 + 6, H * 0.06 + 16);
+    ctx.fillText(uiLang === "en" ? "PC CHASSIS (SIDE VIEW)" : "PC CHASSIS (SEITENANSICHT)", pc.x + 12, pc.y + 16);
     ctx.restore();
   }
 
@@ -2510,22 +2563,24 @@ function drawCanvas() {
 
   // Snap-Hilfslinien beim Ziehen
   if (snapGuides.x !== null) {
+    const sx = hasRoom ? pc.x + snapGuides.x * pc.w : snapGuides.x * W;
     ctx.save();
     ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(snapGuides.x * W, 0);
-    ctx.lineTo(snapGuides.x * W, H);
+    ctx.moveTo(sx, 0);
+    ctx.lineTo(sx, H);
     ctx.stroke();
     ctx.restore();
   }
   if (snapGuides.y !== null) {
+    const sy = hasRoom ? pc.y + snapGuides.y * pc.h : snapGuides.y * H;
     ctx.save();
     ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(0, snapGuides.y * H);
-    ctx.lineTo(W, snapGuides.y * H);
+    ctx.moveTo(0, sy);
+    ctx.lineTo(W, sy);
     ctx.stroke();
     ctx.restore();
   }
@@ -2552,8 +2607,14 @@ function drawCanvas() {
   for (const dev of devices) {
     const [bw, bh] = getBoxSize(dev);
     const pos = getCanvasPos(dev);
-    const bx = Math.round(Math.max(12, Math.min(W - bw - 12, pos[0] * W - bw / 2)));
-    const by = Math.round(Math.max(12, Math.min(H - bh - 12, pos[1] * H - bh / 2)));
+    const cxTarget = hasRoom ? pc.x + pos[0] * pc.w : pos[0] * W;
+    const cyTarget = hasRoom ? pc.y + pos[1] * pc.h : pos[1] * H;
+    const minX = hasRoom ? pc.x + 6 : 12;
+    const maxX = hasRoom ? pc.x + pc.w - bw - 6 : W - bw - 12;
+    const minY = hasRoom ? pc.y + 18 : 12;
+    const maxY = hasRoom ? pc.y + pc.h - bh - 6 : H - bh - 12;
+    const bx = Math.round(Math.max(minX, Math.min(maxX, cxTarget - bw / 2)));
+    const by = Math.round(Math.max(minY, Math.min(maxY, cyTarget - bh / 2)));
     const isSel = (scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id;
 
     drawSilhouette(dev, bx, by, bw, bh, isSel);
@@ -2825,10 +2886,30 @@ canvas.addEventListener("wheel", (e) => {
   document.getElementById("btn-zoom-reset").textContent = `${Math.round(cam.zoom * 100)}%`;
 }, { passive: false });
 
+function updateCanvasCursor() {
+  const isPanning = Boolean(dragState && dragState.type === "pan");
+  canvas.classList.toggle("pan-ready", spacePanActive && !isPanning);
+  canvas.classList.toggle("panning", isPanning);
+  document.body.classList.toggle("canvas-panning", isPanning);
+}
+
+function isEditableTarget(el) {
+  if (!el) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName || "";
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag === "INPUT") {
+    const t = (el.type || "text").toLowerCase();
+    return !["range", "checkbox", "radio", "color", "button", "submit", "reset"].includes(t);
+  }
+  return false;
+}
+
 canvas.addEventListener("mousedown", (e) => {
-  if (e.button === 1) {
+  if (e.button === 1 || (e.button === 0 && spacePanActive)) {
     e.preventDefault();
     dragState = { type: "pan", sx: e.clientX - cam.panX, sy: e.clientY - cam.panY };
+    updateCanvasCursor();
     return;
   }
   const [mx, my] = canvasCoords(e);
@@ -2990,7 +3071,83 @@ canvas.addEventListener("contextmenu", (e) => {
   ctxMenu.classList.remove("hidden");
 });
 
+const deviceListEl = document.getElementById("device-list");
+
+function clearListDragUi() {
+  document.body.classList.remove("list-reordering");
+  deviceListEl.querySelectorAll(".reordering, .drag-over-top, .drag-over-bottom").forEach((el) => {
+    el.classList.remove("reordering", "drag-over-top", "drag-over-bottom");
+  });
+}
+
+deviceListEl.addEventListener("mousedown", (e) => {
+  if (e.button !== 0) return;
+  if (e.target.closest("input, label.switch, button, select, textarea")) return;
+  const card = e.target.closest(".dev-card[data-order-key]");
+  if (!card) return;
+  listDrag = {
+    card,
+    key: card.dataset.orderKey,
+    group: card.dataset.orderGroup,
+    startX: e.clientX,
+    startY: e.clientY,
+    active: false,
+    targetCard: null,
+    placeAfter: false,
+  };
+});
+
+deviceListEl.addEventListener("click", (e) => {
+  if (suppressNextListClick) {
+    e.stopPropagation();
+    e.preventDefault();
+    suppressNextListClick = false;
+  }
+}, true);
+
 window.addEventListener("mousemove", (e) => {
+  if (listDrag) {
+    if (!listDrag.active) {
+      if (Math.hypot(e.clientX - listDrag.startX, e.clientY - listDrag.startY) < 5) return;
+      listDrag.active = true;
+      listDrag.card.classList.add("reordering");
+      document.body.classList.add("list-reordering");
+    }
+
+    const scrollBox = deviceListEl.closest(".section.flex-fill");
+    if (scrollBox) {
+      const sb = scrollBox.getBoundingClientRect();
+      if (e.clientY < sb.top + 28) scrollBox.scrollTop -= 8;
+      else if (e.clientY > sb.bottom - 28) scrollBox.scrollTop += 8;
+    }
+
+    const cards = Array.from(deviceListEl.querySelectorAll(`.dev-card[data-order-group="${listDrag.group}"]`));
+    cards.forEach((c) => c.classList.remove("drag-over-top", "drag-over-bottom"));
+    listDrag.targetCard = null;
+
+    if (cards.length > 1) {
+      let target = cards[cards.length - 1];
+      let placeAfter = true;
+      for (const c of cards) {
+        const r = c.getBoundingClientRect();
+        if (e.clientY < r.top + r.height / 2) {
+          target = c;
+          placeAfter = false;
+          break;
+        }
+      }
+      const dragIdx = cards.indexOf(listDrag.card);
+      const targetIdx = cards.indexOf(target);
+      const isNoOp = target === listDrag.card || (!placeAfter && targetIdx === dragIdx + 1) || (placeAfter && targetIdx === dragIdx - 1);
+      if (!isNoOp) {
+        target.classList.add(placeAfter ? "drag-over-bottom" : "drag-over-top");
+        listDrag.targetCard = target;
+        listDrag.placeAfter = placeAfter;
+      }
+    }
+    return;
+  }
+
   if (dragState && dragState.type === "pan") {
     cam.panX = e.clientX - dragState.sx;
     cam.panY = e.clientY - dragState.sy;
@@ -3000,7 +3157,7 @@ window.addEventListener("mousemove", (e) => {
   const [mx, my] = canvasCoords(e);
 
   if (!dragState) {
-    if (hoverTestEnabled) {
+    if (hoverTestEnabled && !spacePanActive) {
       for (let di = deviceRects.length - 1; di >= 0; di--) {
         const dr = deviceRects[di];
         for (const led of dr.leds) {
@@ -3023,8 +3180,12 @@ window.addEventListener("mousemove", (e) => {
   if (dragState.type === "card") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
-    let nx = Math.max(0.05, Math.min(0.95, (mx - dragState.ox + dragState.w / 2) / W));
-    let ny = Math.max(0.05, Math.min(0.95, (my - dragState.oy + dragState.h / 2) / H));
+    const hasRoom = getRoomNodes().length > 0;
+    const pc = getPcBounds(W, H, hasRoom);
+    const cx = mx - dragState.ox + dragState.w / 2;
+    const cy = my - dragState.oy + dragState.h / 2;
+    let nx = Math.max(0.05, Math.min(0.95, hasRoom ? (cx - pc.x) / pc.w : cx / W));
+    let ny = Math.max(0.05, Math.min(0.95, hasRoom ? (cy - pc.y) / pc.h : cy / H));
     snapGuides = { x: null, y: null };
     if (snapEnabled) {
       for (const dev of devices) {
@@ -3085,10 +3246,48 @@ window.addEventListener("mousemove", (e) => {
 });
 
 window.addEventListener("mouseup", async () => {
+  if (listDrag) {
+    const st = listDrag;
+    listDrag = null;
+    if (st.active) {
+      suppressNextListClick = true;
+      setTimeout(() => { suppressNextListClick = false; }, 50);
+      clearListDragUi();
+      if (st.targetCard && st.targetCard !== st.card && store) {
+        const visibleKeys = st.group === "hardware"
+          ? getOrderedDevices().map((d) => d.id)
+          : getRoomNodes().map((n) => n.previewKey);
+        const fromIdx = visibleKeys.indexOf(st.key);
+        if (fromIdx !== -1) {
+          visibleKeys.splice(fromIdx, 1);
+          const tIdx = visibleKeys.indexOf(st.targetCard.dataset.orderKey);
+          if (tIdx !== -1) {
+            visibleKeys.splice(st.placeAfter ? tIdx + 1 : tIdx, 0, st.key);
+            const visibleSet = new Set(visibleKeys);
+            const rest = (store.device_order || []).filter((k) => !visibleSet.has(k));
+            const nextOrder = st.group === "hardware" ? [...visibleKeys, ...rest] : [...rest, ...visibleKeys];
+            store.device_order = nextOrder;
+            renderSidebarLeft();
+            try {
+              store = await invoke("set_device_order", { deviceOrder: nextOrder });
+            } catch (err) {
+              toast(String(err), "err");
+            }
+          }
+        }
+      }
+    }
+    return;
+  }
+
   if (!dragState) return;
   const st = dragState;
   dragState = null;
   snapGuides = { x: null, y: null };
+  if (st.type === "pan") {
+    updateCanvasCursor();
+    return;
+  }
 
   if (st.type === "card") {
     const pos = deviceConfig(st.id).canvas_pos;
@@ -3542,6 +3741,15 @@ document.getElementById("discovery-modal").onclick = (e) => {
 
 // Globale Tastenkürzel
 window.addEventListener("keydown", async (e) => {
+  if (e.code === "Space" || e.key === " ") {
+    if (isEditableTarget(e.target) || document.querySelector(".modal:not(.hidden)")) return;
+    e.preventDefault();
+    if (!spacePanActive) {
+      spacePanActive = true;
+      updateCanvasCursor();
+    }
+    return;
+  }
   const tag = (e.target && e.target.tagName) || "";
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
   if (e.ctrlKey && e.key.toLowerCase() === "z") {
@@ -3564,6 +3772,27 @@ window.addEventListener("keydown", async (e) => {
     document.getElementById("settings-modal").classList.add("hidden");
     document.getElementById("diag-modal").classList.add("hidden");
     document.getElementById("discovery-modal").classList.add("hidden");
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  if ((e.code === "Space" || e.key === " ") && spacePanActive) {
+    e.preventDefault();
+    spacePanActive = false;
+    updateCanvasCursor();
+  }
+});
+
+window.addEventListener("blur", () => {
+  if (listDrag) {
+    const wasActive = listDrag.active;
+    listDrag = null;
+    if (wasActive) clearListDragUi();
+  }
+  if (spacePanActive || (dragState && dragState.type === "pan")) {
+    spacePanActive = false;
+    if (dragState && dragState.type === "pan") dragState = null;
+    updateCanvasCursor();
   }
 });
 
