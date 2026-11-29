@@ -1,6 +1,14 @@
 const { invoke, Channel } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
+const escHtml = (s) =>
+  String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
 const EFFECTS = [
   { id: "system", label: "System", sub: "Sensoren", color: false, speed: false, grad: "linear-gradient(135deg,#3b82f6,#10b981,#f59e0b)" },
   { id: "static", label: "Statisch", sub: "Einzelfarbe", color: true, speed: false, grad: "#00e5ff" },
@@ -226,7 +234,7 @@ function renderSidebarLeft() {
       const members = devices.filter((d) => (prof.devices[d.id]?.group || "") === gname).length;
 
       const left = document.createElement("div");
-      left.innerHTML = `<div style="font-weight:500">${gname}</div><div style="color:var(--dim);font-size:10.5px">${members} Geräte</div>`;
+      left.innerHTML = `<div style="font-weight:500">${escHtml(gname)}</div><div style="color:var(--dim);font-size:10.5px">${members} Geräte</div>`;
 
       const acts = document.createElement("div");
       acts.className = "group-actions";
@@ -282,7 +290,7 @@ function renderSidebarLeft() {
     const title = document.createElement("div");
     title.className = "dev-title";
     const iconSvg = DEV_ICONS[dev.hw_id] || DEV_ICONS.board;
-    title.innerHTML = `<span class="dev-icon">${iconSvg}</span><span class="status-dot ${dev.connected ? "online" : ""}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${dev.label}</span>`;
+    title.innerHTML = `<span class="dev-icon">${iconSvg}</span><span class="status-dot ${dev.connected ? "online" : ""}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(dev.label)}</span>`;
 
     const sw = document.createElement("label");
     sw.className = "switch";
@@ -305,7 +313,7 @@ function renderSidebarLeft() {
     meta.className = "dev-meta";
     const statusTxt = dev.connected ? "Verbunden" : "Getrennt";
     const grpLabel = cfg.group ? `Gruppe: ${cfg.group}` : cfg.override_effect ? "Eigener Effekt" : "Global";
-    meta.innerHTML = `<span>${statusTxt} · ${dev.led_count} LEDs</span><span>${grpLabel}</span>`;
+    meta.innerHTML = `<span>${statusTxt} · ${dev.led_count} LEDs</span><span>${escHtml(grpLabel)}</span>`;
 
     const ctrl = document.createElement("div");
     ctrl.className = "dev-controls";
@@ -1177,7 +1185,7 @@ function renderSettingsModal() {
 
     const audioGroup = document.createElement("div");
     audioGroup.className = "settings-group";
-    audioGroup.innerHTML = `<div class="settings-group-title">Auto-Audio (aktives Profil: ${prof.name})</div>`;
+    audioGroup.innerHTML = `<div class="settings-group-title">Auto-Audio (aktives Profil: ${escHtml(prof.name)})</div>`;
     audioGroup.appendChild(
       mkToggle("Auto-Audio aktivieren", "Schaltet bei Musikwiedergabe automatisch auf den Audio-Visualizer", prof.auto_audio, async (chk) => {
         const cur = activeProfile();
@@ -1523,7 +1531,7 @@ function renderSettingsModal() {
       if (!knownIds.has(d.entity_id)) {
         const row = document.createElement("label");
         row.className = "settings-row";
-        row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${d.name}</span><span class="settings-row-desc mono">${d.entity_id} (${d.state})</span></div>`;
+        row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${escHtml(d.name)}</span><span class="settings-row-desc mono">${escHtml(d.entity_id)} (${escHtml(d.state)})</span></div>`;
         const addBtn = document.createElement("button"); addBtn.className = "btn btn-xs"; addBtn.textContent = "+ Einbinden";
         addBtn.onclick = async () => {
           sh.ha_entities.push({ entity_id: d.entity_id, label: d.name, enabled: true, sample_pos: [0.5, 0.5] });
@@ -1566,14 +1574,14 @@ function renderSettingsModal() {
     lanGrp.appendChild(lanActs);
     sh.yeelights.forEach((y, idx) => {
       const row = document.createElement("div"); row.className = "hw-override-head";
-      row.innerHTML = `<span class="mono">Yeelight: ${y.ip}</span>`;
+      row.innerHTML = `<span class="mono">Yeelight: ${escHtml(y.ip)}</span>`;
       const del = document.createElement("button"); del.className = "btn btn-xs"; del.textContent = "✕";
       del.onclick = async () => { sh.yeelights.splice(idx, 1); await saveSh(); renderSettingsModal(); };
       row.appendChild(del); lanGrp.appendChild(row);
     });
     sh.wleds.forEach((w, idx) => {
       const row = document.createElement("div"); row.className = "hw-override-head";
-      row.innerHTML = `<span class="mono">WLED DDP: ${w.host} (${w.led_count} LEDs)</span>`;
+      row.innerHTML = `<span class="mono">WLED DDP: ${escHtml(w.host)} (${Number(w.led_count)} LEDs)</span>`;
       const del = document.createElement("button"); del.className = "btn btn-xs"; del.textContent = "✕";
       del.onclick = async () => { sh.wleds.splice(idx, 1); await saveSh(); renderSettingsModal(); };
       row.appendChild(del); lanGrp.appendChild(row);
@@ -1677,7 +1685,7 @@ function renderSettingsModal() {
       } else {
         for (const pl of pluginsList) {
           const row = document.createElement("label"); row.className = "settings-row";
-          row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${pl.label}</span><span class="settings-row-desc">${pl.status}</span></div>`;
+          row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${escHtml(pl.label)}</span><span class="settings-row-desc">${escHtml(pl.status)}</span></div>`;
           const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = pl.enabled;
           chk.onchange = async () => {
             if (chk.checked) pCfg.disabled_plugins = pCfg.disabled_plugins.filter((x) => x !== pl.id);
@@ -2393,7 +2401,7 @@ async function renderDiagnosticsModal() {
   const tb = document.createElement("tbody");
   for (const h of diag.hardware) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td class="mono">${h.hw_id}</td><td>${h.connected ? "Verbunden" : "Getrennt"}</td><td class="mono">${h.write_latency_ms.toFixed(1)} ms</td><td class="mono">${h.frames}</td><td class="mono">${h.reconnects}</td><td style="color:var(--err)">${h.last_error || "–"}</td>`;
+    tr.innerHTML = `<td class="mono">${escHtml(h.hw_id)}</td><td>${h.connected ? "Verbunden" : "Getrennt"}</td><td class="mono">${h.write_latency_ms.toFixed(1)} ms</td><td class="mono">${h.frames}</td><td class="mono">${h.reconnects}</td><td style="color:var(--err)">${escHtml(h.last_error || "–")}</td>`;
     tb.appendChild(tr);
   }
   tbl.appendChild(tb);
@@ -2450,7 +2458,7 @@ function renderDiscoveryBody() {
     head.className = "disc-head";
     const title = document.createElement("div");
     title.className = "disc-title";
-    title.innerHTML = `<span class="status-dot ${c.connected ? "online" : ""}"></span><span>${c.label}</span>`;
+    title.innerHTML = `<span class="status-dot ${c.connected ? "online" : ""}"></span><span>${escHtml(c.label)}</span>`;
 
     const badges = document.createElement("div");
     badges.className = "disc-badges";
@@ -2485,10 +2493,10 @@ function renderDiscoveryBody() {
     meta.className = "disc-meta";
     if (c.connected) {
       meta.innerHTML =
-        `<span><b>${c.product_name}</b></span>` +
-        (c.bus_info ? `<span class="mono">${c.bus_info}</span>` : "") +
+        `<span><b>${escHtml(c.product_name)}</b></span>` +
+        (c.bus_info ? `<span class="mono">${escHtml(c.bus_info)}</span>` : "") +
         `<span>${c.led_count} LEDs</span>` +
-        (c.protocol ? `<span>${c.protocol}</span>` : "");
+        (c.protocol ? `<span>${escHtml(c.protocol)}</span>` : "");
     } else {
       meta.textContent = c.last_error ? `Info: ${c.last_error}` : "Gerät aktuell nicht angeschlossen oder nicht aktiv.";
     }
@@ -2583,8 +2591,8 @@ function renderDiscoveryBody() {
       const row = document.createElement("div");
       row.className = "disc-card";
       row.innerHTML =
-        `<div class="disc-head"><div class="disc-title">${u.product}</div><span class="disc-badge">${u.vendor}</span></div>` +
-        `<div class="disc-meta"><span class="mono">${u.vid}:${u.pid}</span><span>Interface #${u.interface}</span>` +
+        `<div class="disc-head"><div class="disc-title">${escHtml(u.product)}</div><span class="disc-badge">${escHtml(u.vendor)}</span></div>` +
+        `<div class="disc-meta"><span class="mono">${escHtml(u.vid)}:${escHtml(u.pid)}</span><span>Interface #${u.interface}</span>` +
         `<span>${u.via_raw_hid ? "VIA Raw-HID (ohne VialRGB)" : "Hersteller-Protokoll nicht integriert"}</span></div>`;
       unkList.appendChild(row);
     }

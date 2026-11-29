@@ -5,7 +5,21 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+
+#[cfg(test)]
+mod tests {
+    use super::is_browser_cross_site;
+
+    #[test]
+    fn api_blocks_cross_site_origins() {
+        assert!(is_browser_cross_site("POST /off HTTP/1.1\r\nOrigin: https://evil.example"));
+        assert!(is_browser_cross_site("GET /off HTTP/1.1\r\nSec-Fetch-Site: cross-site"));
+        assert!(!is_browser_cross_site("POST /off HTTP/1.1\r\nHost: 127.0.0.1:27182"));
+        assert!(!is_browser_cross_site("POST /off HTTP/1.1\r\nOrigin: http://localhost:1420"));
+    }
+}
 
 fn query_param(query: &str, key: &str) -> Option<String> {
     for pair in query.split('&') {
@@ -39,26 +53,61 @@ fn url_decode(s: &str) -> String {
 
 fn send_json(stream: &mut TcpStream, status: &str, body: &str) {
     let resp = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
         body
     );
     let _ = stream.write_all(resp.as_bytes());
 }
 
+fn is_browser_cross_site(headers: &str) -> bool {
+    for line in headers.lines().skip(1) {
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim();
+            let val = v.trim();
+            if key.eq_ignore_ascii_case("sec-fetch-site") {
+                if val.eq_ignore_ascii_case("cross-site") {
+                    return true;
+                }
+            } else if key.eq_ignore_ascii_case("origin") {
+                let lower = val.to_ascii_lowercase();
+                let allowed = lower == "null"
+                    || lower.starts_with("http://127.0.0.1")
+                    || lower.starts_with("http://localhost")
+                    || lower.starts_with("https://127.0.0.1")
+                    || lower.starts_with("https://localhost")
+                    || lower.starts_with("tauri://")
+                    || lower.starts_with("https://tauri.localhost");
+                if !allowed {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
-    let mut buf = [0u8; 4096];
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
+    let mut buf = [0u8; 8192];
     let n = match stream.read(&mut buf) {
         Ok(n) if n > 0 => n,
         _ => return,
     };
     let req = String::from_utf8_lossy(&buf[..n]);
-    let first = req.lines().next().unwrap_or("");
+    let (head, body) = req.split_once("\r\n\r\n").unwrap_or((req.as_ref(), ""));
+    let body = body.trim();
+    let first = head.lines().next().unwrap_or("");
     let mut parts = first.split_whitespace();
     let method = parts.next().unwrap_or("GET");
     let target = parts.next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let body = req.split_once("\r\n\r\n").map(|(_, b)| b.trim()).unwrap_or("");
+
+    if is_browser_cross_site(head) {
+        send_json(&mut stream, "403 Forbidden", r#"{"error":"Cross-Origin-Zugriff abgelehnt"}"#);
+        return;
+    }
 
     if method == "OPTIONS" {
         send_json(&mut stream, "204 No Content", "");

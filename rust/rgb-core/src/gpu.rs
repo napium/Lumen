@@ -73,12 +73,15 @@ mod imp {
                 let info_fn: Symbol<unsafe extern "system" fn(*mut c_void, *mut u8, c_int) -> c_int> = self.lib.get(b"ADL2_Adapter_AdapterInfo_Get")?;
                 let mut n: c_int = 0;
                 count_fn(self.ctx, &mut n);
-                let mut buf = vec![0u8; ADAPTER_INFO_SIZE * n.max(0) as usize];
+                if n <= 0 {
+                    bail!("Keine ADL-Adapter gefunden");
+                }
+                let mut buf = vec![0u8; ADAPTER_INFO_SIZE * n as usize];
                 if info_fn(self.ctx, buf.as_mut_ptr(), buf.len() as c_int) != 0 {
                     bail!("ADL2_Adapter_AdapterInfo_Get fehlgeschlagen");
                 }
                 let mut candidates = Vec::new();
-                for raw in buf.chunks(ADAPTER_INFO_SIZE) {
+                for raw in buf.chunks_exact(ADAPTER_INFO_SIZE) {
                     let idx = i32::from_le_bytes(raw[4..8].try_into().unwrap());
                     let name_raw = &raw[280..536];
                     let nend = name_raw.iter().position(|&b| b == 0).unwrap_or(name_raw.len());

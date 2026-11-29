@@ -67,14 +67,28 @@ pub fn scan_local_hid() -> Result<Vec<DiscoveredHid>, String> {
 }
 
 /// Analysiert entweder einen lokalen HID-Scan oder ein hochgeladenes `discover_hardware.py --json`.
+fn sanitize_app_slug(s: &str) -> String {
+    let cleaned: String = s
+        .trim()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let trimmed = cleaned.trim_matches('_');
+    if trimmed.is_empty() {
+        "spectrasync_custom".into()
+    } else {
+        trimmed.chars().take(48).collect()
+    }
+}
+
 pub fn generate_plan(
     app_name: &str,
     scan_json: Option<&str>,
     fan_leds_per_fan: usize,
     fan_count: usize,
 ) -> Result<ForgePlan, String> {
-    let clean_name = app_name.trim();
-    let app_name = if clean_name.is_empty() { "SpectraSync" } else { clean_name };
+    let safe_name = sanitize_app_slug(app_name);
+    let app_name = safe_name.as_str();
 
     let hid_list: Vec<DiscoveredHid> = if let Some(raw) = scan_json {
         let val: serde_json::Value = serde_json::from_str(raw).map_err(|e| format!("Ungültiges Scan-JSON: {e}"))?;
@@ -249,7 +263,8 @@ pub fn generate_plan(
 }
 
 pub fn export_bundle(plan: &ForgePlan) -> Result<String, String> {
-    let dir = profiles_path().with_file_name(format!("forge_{}", plan.app_name.to_lowercase().replace(' ', "_")));
+    let slug = sanitize_app_slug(&plan.app_name).to_ascii_lowercase();
+    let dir = profiles_path().with_file_name(format!("forge_{slug}"));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     std::fs::write(
         dir.join("hardware.json"),

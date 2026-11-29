@@ -89,11 +89,22 @@ struct WasmLoaded {
     func: wasmi::TypedFunc<(i32, i32, i32), i32>,
 }
 
+const MAX_WASM_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_JSON_BYTES: u64 = 256 * 1024;
+const WASM_FUEL_PER_CALL: u64 = 50_000;
+
 fn load_wasm_plugin(path: &std::path::Path) -> Result<WasmLoaded, String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_WASM_BYTES {
+        return Err("WASM-Datei zu groß (max. 2 MiB)".into());
+    }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let engine = wasmi::Engine::default();
+    let mut cfg = wasmi::Config::default();
+    cfg.consume_fuel(true);
+    let engine = wasmi::Engine::new(&cfg);
     let module = wasmi::Module::new(&engine, &bytes).map_err(|e| format!("WASM ungültig: {e}"))?;
     let mut store = wasmi::Store::new(&engine, ());
+    store.set_fuel(WASM_FUEL_PER_CALL).map_err(|e| e.to_string())?;
     let linker = wasmi::Linker::<()>::new(&engine);
     let instance = linker
         .instantiate(&mut store, &module)
@@ -104,6 +115,19 @@ fn load_wasm_plugin(path: &std::path::Path) -> Result<WasmLoaded, String> {
         .map_err(|e| format!("Export `render(i32, i32, i32) -> i32` fehlt: {e}"))?;
     let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("wasm").to_string();
     Ok(WasmLoaded { id, store, func })
+}
+
+fn read_hid_spec(path: &std::path::Path) -> Result<HidPluginSpec, String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if meta.len() > MAX_JSON_BYTES {
+        return Err("JSON-Plugin zu groß (max. 256 KiB)".into());
+    }
+    let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut spec: HidPluginSpec = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    spec.packet_len = spec.packet_len.clamp(8, 1024);
+    spec.led_count = spec.led_count.clamp(1, 512);
+    spec.stride = spec.stride.clamp(1, 64);
+    Ok(spec)
 }
 
 pub fn list_plugins(disabled: &[String]) -> Vec<PluginInfo> {
@@ -130,8 +154,8 @@ pub fn list_plugins(disabled: &[String]) -> Vec<PluginInfo> {
                 status,
             });
         } else if fname.ends_with(".rgbplugin.json") {
-            match std::fs::read_to_string(&p).and_then(|s| Ok(serde_json::from_str::<HidPluginSpec>(&s))) {
-                Ok(Ok(spec)) => {
+            match read_hid_spec(&p) {
+                Ok(spec) => {
                     out.push(PluginInfo {
                         enabled: !disabled.contains(&spec.id),
                         id: spec.id,
@@ -141,7 +165,7 @@ pub fn list_plugins(disabled: &[String]) -> Vec<PluginInfo> {
                         status: format!("HID {}:{}", spec.vid, spec.pid),
                     });
                 }
-                Ok(Err(err)) => out.push(PluginInfo {
+                Err(err) => out.push(PluginInfo {
                     enabled: false,
                     id: fname.into(),
                     kind: "hid-json".into(),
@@ -149,7 +173,6 @@ pub fn list_plugins(disabled: &[String]) -> Vec<PluginInfo> {
                     path: p.display().to_string(),
                     status: format!("JSON-Fehler: {err}"),
                 }),
-                Err(_) => {}
             }
         }
     }
@@ -267,7 +290,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                             let p = e.path();
                             let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
                             if fname.ends_with(".rgbplugin.json") {
-                                if let Ok(Ok(spec)) = std::fs::read_to_string(&p).map(|s| serde_json::from_str::<HidPluginSpec>(&s)) {
+                                if let Ok(spec) = read_hid_spec(&p) {
                                     if !disabled.contains(&spec.id) && !open_hid.contains_key(&spec.id) {
                                         if let Some(ref a) = api {
                                             if let Some(dev) = open_hid_spec(a, &spec) {
@@ -326,6 +349,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         let rgb = if stealth {
                             (0, 0, 0)
                         } else if let Some(ref mut w) = wasm_opt {
+                            let _ = w.store.set_fuel(WASM_FUEL_PER_CALL);
                             let packed = w.func.call(&mut w.store, (t_ms, (x * 1000.0) as i32, 500)).unwrap_or(0) as u32;
                             scale((((packed >> 16) & 0xFF) as u8, ((packed >> 8) & 0xFF) as u8, (packed & 0xFF) as u8), eff_cfg.brightness)
                         } else if let Some(fx) = &cached_fx {

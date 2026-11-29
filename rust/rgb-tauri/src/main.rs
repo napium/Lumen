@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow, Wry, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent, State, WebviewWindow, Wry, WindowEvent};
 
 struct AppHandleState {
     engine: Arc<Engine>,
@@ -760,12 +760,18 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+        let exe_xml = exe
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&apos;");
         let plist = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
              <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
              <plist version=\"1.0\"><dict>\n\
              <key>Label</key><string>de.rene.spectrasync</string>\n\
-             <key>ProgramArguments</key><array><string>{exe}</string><string>--minimized</string></array>\n\
+             <key>ProgramArguments</key><array><string>{exe_xml}</string><string>--minimized</string></array>\n\
              <key>RunAtLoad</key><true/>\n\
              </dict></plist>\n"
         );
@@ -1055,6 +1061,7 @@ fn main() {
     let eng_events = engine.clone();
     let eng_wake = engine.clone();
     let eng_win_save = engine.clone();
+    let eng_exit = engine.clone();
     let win_ready = Arc::new(AtomicBool::new(false));
     let win_ready_setup = win_ready.clone();
     let win_save_seq = Arc::new(AtomicU64::new(0));
@@ -1114,6 +1121,8 @@ fn main() {
                 .name("rgb-single-instance".into())
                 .spawn(move || {
                     for mut stream in listener.incoming().flatten() {
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                        let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
                         let mut buf = [0u8; 32];
                         let n = stream.read(&mut buf).unwrap_or(0);
                         let msg = String::from_utf8_lossy(&buf[..n]);
@@ -1216,6 +1225,12 @@ fn main() {
             set_autostart,
             start_preview_stream,
         ])
-        .run(tauri::generate_context!())
-        .expect("Fehler beim Starten von Tauri");
+        .build(tauri::generate_context!())
+        .expect("Fehler beim Starten von Tauri")
+        .run(move |_app, event| {
+            if let RunEvent::Exit = event {
+                let _ = eng_exit.persist();
+                eng_exit.shutdown();
+            }
+        });
 }

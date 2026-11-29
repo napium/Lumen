@@ -10,11 +10,16 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub fn pair_device(ip: &str) -> Result<String, String> {
+fn clean_host(ip: &str) -> Result<String, String> {
     let ip = ip.trim();
-    if ip.is_empty() {
-        return Err("IP-Adresse fehlt".into());
+    if ip.is_empty() || ip.contains(['/', '\\', '@', '?', '#', ' ']) {
+        return Err("Ungültige Nanoleaf IP/Host-Angabe".into());
     }
+    Ok(ip.to_string())
+}
+
+pub fn pair_device(ip: &str) -> Result<String, String> {
+    let ip = clean_host(ip)?;
     let url = format!("http://{ip}:16021/api/v1/new");
     let resp = ureq::post(&url)
         .timeout(Duration::from_secs(4))
@@ -28,8 +33,11 @@ pub fn pair_device(ip: &str) -> Result<String, String> {
 }
 
 pub fn fetch_layout(ip: &str, token: &str) -> Result<(String, Vec<NanoleafPanel>), String> {
-    let ip = ip.trim();
+    let ip = clean_host(ip)?;
     let token = token.trim();
+    if token.is_empty() || token.contains(['/', '\\', '?', '#', ' ']) {
+        return Err("Ungültiges Nanoleaf-Token".into());
+    }
     let url = format!("http://{ip}:16021/api/v1/{token}/");
     let resp = ureq::get(&url)
         .timeout(Duration::from_secs(4))
@@ -83,7 +91,12 @@ pub fn fetch_layout(ip: &str, token: &str) -> Result<(String, Vec<NanoleafPanel>
 }
 
 fn enable_ext_control(ip: &str, token: &str) -> Result<(), String> {
-    let url = format!("http://{}/api/v1/{}/effects", ip.trim(), token.trim());
+    let ip = clean_host(ip)?;
+    let token = token.trim();
+    if token.is_empty() || token.contains(['/', '\\', '?', '#', ' ']) {
+        return Err("Ungültiges Nanoleaf-Token".into());
+    }
+    let url = format!("http://{ip}/api/v1/{token}/effects");
     ureq::put(&url)
         .timeout(Duration::from_secs(3))
         .send_json(serde_json::json!({
@@ -101,6 +114,7 @@ fn send_udp_v2(sock: &UdpSocket, ip: &str, panels: &[(u16, Rgb)]) {
     if panels.is_empty() {
         return;
     }
+    let panels = &panels[..panels.len().min(500)];
     let n = panels.len() as u16;
     let mut pkt = Vec::with_capacity(2 + panels.len() * 8);
     pkt.extend_from_slice(&n.to_be_bytes());

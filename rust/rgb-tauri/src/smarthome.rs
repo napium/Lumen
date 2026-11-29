@@ -19,7 +19,11 @@ pub struct HaLightInfo {
 }
 
 pub fn discover_ha_lights(base_url: &str, token: &str) -> Result<Vec<HaLightInfo>, String> {
-    let url = format!("{}/api/states", base_url.trim_end_matches('/'));
+    let base = base_url.trim().trim_end_matches('/');
+    if !base.starts_with("http://") && !base.starts_with("https://") {
+        return Err("Home Assistant URL muss mit http:// oder https:// beginnen".into());
+    }
+    let url = format!("{base}/api/states");
     if token.trim().is_empty() {
         return Err("Home Assistant Token fehlt".into());
     }
@@ -54,7 +58,10 @@ pub fn discover_ha_lights(base_url: &str, token: &str) -> Result<Vec<HaLightInfo
 }
 
 fn send_ha_rgb(base_url: &str, token: &str, entity_id: &str, rgb: Rgb) -> Result<(), String> {
-    let base = base_url.trim_end_matches('/');
+    let base = base_url.trim().trim_end_matches('/');
+    if !base.starts_with("http://") && !base.starts_with("https://") {
+        return Err("Ungültige HA-URL".into());
+    }
     let max_c = rgb.0.max(rgb.1).max(rgb.2);
     if max_c < 4 {
         let url = format!("{base}/api/services/light/turn_off");
@@ -92,6 +99,7 @@ fn send_yeelight_tcp(pool: &mut HashMap<String, TcpStream>, ip: &str, rgb: Rgb) 
         )
         .map_err(|e| format!("Yeelight {ip}: {e}"))?;
         let _ = s.set_write_timeout(Some(Duration::from_millis(400)));
+        let _ = s.set_read_timeout(Some(Duration::from_millis(400)));
         pool.insert(ip.to_string(), s);
     }
 
@@ -170,9 +178,11 @@ pub fn start_worker(eng: Arc<Engine>) {
                 let _ = audio_on;
 
                 if !enabled || (cfg.ha_entities.is_empty() && cfg.yeelights.is_empty() && cfg.wleds.is_empty()) {
+                    yee_pool.clear();
                     std::thread::sleep(Duration::from_millis(350));
                     continue;
                 }
+                yee_pool.retain(|ip, _| cfg.yeelights.iter().any(|y| y.enabled && y.ip.trim() == ip));
 
                 let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
                 if key != cached_key || cached_fx.is_none() {

@@ -39,6 +39,7 @@ mod imp {
         fn CreateMutexW(attrs: *mut c_void, initial: i32, name: *const u16) -> *mut c_void;
         fn WaitForSingleObject(h: *mut c_void, ms: u32) -> u32;
         fn ReleaseMutex(h: *mut c_void) -> i32;
+        fn CloseHandle(h: *mut c_void) -> i32;
     }
 
     type OpenFn = unsafe extern "system" fn(*mut *mut c_void) -> i32;
@@ -106,6 +107,11 @@ mod imp {
             }
         }
 
+        fn lock_mutex(mutex: *mut c_void) -> bool {
+            let r = unsafe { WaitForSingleObject(mutex, 2000) };
+            r == 0 || r == 0x80 // WAIT_OBJECT_0 | WAIT_ABANDONED
+        }
+
         fn smbus_block_write(&self, addr: u64, reg: u64, cells: &[u64]) -> Result<()> {
             let mut input = vec![addr, I2C_WRITE, reg, PROTO_BLOCK_DATA];
             input.extend_from_slice(cells);
@@ -113,9 +119,11 @@ mod imp {
             let mut ret = 0usize;
             unsafe {
                 let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
-                WaitForSingleObject(self.mutex, 2000);
+                let locked = Self::lock_mutex(self.mutex);
                 let hr = exec(self.handle, b"ioctl_smbus_xfer\0".as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), 0, &mut ret);
-                ReleaseMutex(self.mutex);
+                if locked {
+                    ReleaseMutex(self.mutex);
+                }
                 if hr < 0 {
                     bail!("Direct-Write 0x{addr:02X}: 0x{:08X}", hr as u32);
                 }
@@ -129,9 +137,11 @@ mod imp {
             let mut ret = 0usize;
             unsafe {
                 let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
-                WaitForSingleObject(self.mutex, 2000);
+                let locked = Self::lock_mutex(self.mutex);
                 let hr = exec(self.handle, b"ioctl_smbus_xfer\0".as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), 0, &mut ret);
-                ReleaseMutex(self.mutex);
+                if locked {
+                    ReleaseMutex(self.mutex);
+                }
                 if hr < 0 {
                     bail!("Byte-Write 0x{addr:02X} Reg 0x{reg:02X}: 0x{:08X}", hr as u32);
                 }
@@ -145,9 +155,11 @@ mod imp {
             let mut ret = 0usize;
             unsafe {
                 let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
-                WaitForSingleObject(self.mutex, 2000);
+                let locked = Self::lock_mutex(self.mutex);
                 let hr = exec(self.handle, b"ioctl_smbus_xfer\0".as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), 1, &mut ret);
-                ReleaseMutex(self.mutex);
+                if locked {
+                    ReleaseMutex(self.mutex);
+                }
                 if hr < 0 || ret == 0 {
                     bail!("Byte-Read 0x{addr:02X} Reg 0x{reg:02X}: 0x{:08X}", hr as u32);
                 }
@@ -161,6 +173,9 @@ mod imp {
             unsafe {
                 if let Ok(close) = self.lib.get::<CloseFn>(b"pawnio_close") {
                     close(self.handle);
+                }
+                if !self.mutex.is_null() {
+                    CloseHandle(self.mutex);
                 }
             }
         }

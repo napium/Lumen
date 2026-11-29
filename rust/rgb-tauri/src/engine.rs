@@ -1430,7 +1430,11 @@ impl Engine {
             return;
         }
 
-        let procs = running_processes();
+        let procs = if rules.iter().any(|r| r.enabled && r.kind == "process") {
+            running_processes()
+        } else {
+            BTreeSet::new()
+        };
         let mins = local_minutes_of_day();
         let liq = METRICS.liquid();
 
