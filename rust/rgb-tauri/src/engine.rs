@@ -511,6 +511,11 @@ impl Engine {
                         let st = eng.store.read().unwrap();
                         let p = st.active();
                         let mut needs = BTreeSet::new();
+                        // System-Telemetrie (CPU/RAM) immer aktiv halten, GPU solange das Fenster sichtbar ist
+                        needs.insert("sys".to_string());
+                        if eng.ui_visible.load(Ordering::Relaxed) {
+                            needs.insert("gpu".to_string());
+                        }
                         if p.auto_audio {
                             for n in effects::needs(&p.audio_mode) {
                                 needs.insert((*n).to_string());
@@ -572,9 +577,8 @@ impl Engine {
                     eng.audio_active.store(music, Ordering::Relaxed);
 
                     if needed != active_needs {
-                        METRICS.stop();
                         let refs: Vec<&str> = needed.iter().map(String::as_str).collect();
-                        METRICS.start(&refs);
+                        METRICS.restart_keeping_gpu(&refs);
                         active_needs = needed;
                     }
                     std::thread::sleep(Duration::from_millis(300));

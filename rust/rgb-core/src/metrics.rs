@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -26,6 +26,8 @@ pub struct Metrics {
     bands: Mutex<[f32; BANDS]>,
     screen_grid: Mutex<[[Rgb; 8]; 4]>,
     generation: AtomicU32,
+    gpu_gen: AtomicU32,
+    gpu_running: AtomicBool,
     gpu_child: Mutex<Option<Child>>,
 }
 
@@ -39,6 +41,8 @@ pub static METRICS: Metrics = Metrics {
     bands: Mutex::new([0.0; BANDS]),
     screen_grid: Mutex::new([[(0, 0, 0); 8]; 4]),
     generation: AtomicU32::new(0),
+    gpu_gen: AtomicU32::new(0),
+    gpu_running: AtomicBool::new(false),
     gpu_child: Mutex::new(None),
 };
 
@@ -110,6 +114,7 @@ extern "system" {
 }
 
 #[cfg(windows)]
+#[link(name = "kernel32")]
 extern "system" {
     fn GetSystemTimes(idle: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
     fn GlobalMemoryStatusEx(s: *mut MemoryStatus) -> i32;
@@ -156,7 +161,9 @@ impl Metrics {
             std::thread::spawn(move || self.sys_loop(g));
         }
         if need.contains(&"gpu") {
-            std::thread::spawn(move || self.gpu_loop(g));
+            let gg = self.gpu_gen.fetch_add(1, Ordering::Relaxed) + 1;
+            self.gpu_running.store(true, Ordering::Relaxed);
+            std::thread::spawn(move || self.gpu_loop(gg));
         }
         if need.contains(&"audio") {
             std::thread::spawn(move || {
@@ -175,8 +182,46 @@ impl Metrics {
 
     pub fn stop(&self) {
         self.generation.fetch_add(1, Ordering::Relaxed);
-        if let Some(c) = self.gpu_child.lock().unwrap().as_mut() {
+        self.gpu_gen.fetch_add(1, Ordering::Relaxed);
+        self.gpu_running.store(false, Ordering::Relaxed);
+        if let Some(c) = self.gpu_child.lock().unwrap().take().as_mut() {
             let _ = c.kill();
+        }
+    }
+
+    /// Stoppt alles außer `gpu_loop` (nützlich, wenn GPU-Telemetrie für die UI weiterlaufen soll).
+    pub fn restart_keeping_gpu(&'static self, need: &[&str]) {
+        let want_gpu = need.contains(&"gpu");
+        let gpu_alive = self.gpu_running.load(Ordering::Relaxed);
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        if !want_gpu {
+            self.gpu_gen.fetch_add(1, Ordering::Relaxed);
+            self.gpu_running.store(false, Ordering::Relaxed);
+            if let Some(c) = self.gpu_child.lock().unwrap().take().as_mut() {
+                let _ = c.kill();
+            }
+        }
+        let g = self.generation.load(Ordering::Relaxed);
+        if need.contains(&"sys") {
+            std::thread::spawn(move || self.sys_loop(g));
+        }
+        if want_gpu && !gpu_alive {
+            let gg = self.gpu_gen.fetch_add(1, Ordering::Relaxed) + 1;
+            self.gpu_running.store(true, Ordering::Relaxed);
+            std::thread::spawn(move || self.gpu_loop(gg));
+        }
+        if need.contains(&"audio") {
+            std::thread::spawn(move || {
+                if let Err(e) = self.audio_loop(g) {
+                    eprintln!("[-] Audio: {e}");
+                }
+            });
+        }
+        if need.contains(&"screen") {
+            std::thread::spawn(move || self.screen_loop(g));
+        }
+        if need.contains(&"input") {
+            std::thread::spawn(move || self.input_loop(g));
         }
     }
 
@@ -187,6 +232,10 @@ impl Metrics {
             GetSystemTimes(&mut i, &mut k, &mut u);
             (i, k + u) // Kernel-Zeit enthält die Idle-Zeit
         };
+        let mut s = MemoryStatus { length: std::mem::size_of::<MemoryStatus>() as u32, memory_load: 0, rest: [0; 7] };
+        unsafe { GlobalMemoryStatusEx(&mut s) };
+        put(&self.ram, s.memory_load as f32 / 100.0);
+
         let mut prev = times();
         while self.generation.load(Ordering::Relaxed) == g {
             std::thread::sleep(Duration::from_millis(500));
@@ -249,23 +298,39 @@ impl Metrics {
             .stderr(Stdio::null())
             .creation_flags(0x0800_0000)
             .spawn();
-        let Ok(mut child) = child else { return };
+        let Ok(mut child) = child else {
+            if self.gpu_gen.load(Ordering::Relaxed) == g {
+                self.gpu_running.store(false, Ordering::Relaxed);
+            }
+            return;
+        };
+        if self.gpu_gen.load(Ordering::Relaxed) != g {
+            let _ = child.kill();
+            return;
+        }
         let out = child.stdout.take();
         *self.gpu_child.lock().unwrap() = Some(child);
-        let Some(out) = out else { return };
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            if self.generation.load(Ordering::Relaxed) != g {
-                break;
+        if let Some(out) = out {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if self.gpu_gen.load(Ordering::Relaxed) != g {
+                    break;
+                }
+                if let Ok(v) = line.trim().replace(',', ".").parse::<f32>() {
+                    put(&self.gpu, (v / 100.0).min(1.0));
+                }
             }
-            if let Ok(v) = line.trim().replace(',', ".").parse::<f32>() {
-                put(&self.gpu, (v / 100.0).min(1.0));
+        }
+        if self.gpu_gen.load(Ordering::Relaxed) == g {
+            self.gpu_running.store(false, Ordering::Relaxed);
+            if let Some(mut c) = self.gpu_child.lock().unwrap().take() {
+                let _ = c.kill();
             }
         }
     }
 
     #[cfg(not(windows))]
     fn gpu_loop(&self, g: u32) {
-        while self.generation.load(Ordering::Relaxed) == g {
+        while self.gpu_gen.load(Ordering::Relaxed) == g {
             if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
                 for e in entries.flatten() {
                     let p = e.path().join("device/gpu_busy_percent");
