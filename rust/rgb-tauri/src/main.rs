@@ -534,6 +534,78 @@ fn forge_export(plan: ForgePlan) -> Result<String, String> {
     forge::export_bundle(&plan)
 }
 
+#[derive(serde::Serialize)]
+struct UpdateCheckInfo {
+    current: String,
+    latest: String,
+    has_update: bool,
+    url: String,
+}
+
+fn parse_semver(tag: &str) -> Option<(u32, u32, u32)> {
+    let clean = tag.trim().trim_start_matches('v').split('-').next()?;
+    let mut it = clean.split('.');
+    let maj = it.next()?.parse().ok()?;
+    let min = it.next().unwrap_or("0").parse().ok()?;
+    let pat = it.next().unwrap_or("0").parse().ok()?;
+    Some((maj, min, pat))
+}
+
+#[tauri::command]
+async fn check_for_update() -> Result<UpdateCheckInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let resp = ureq::get("https://api.github.com/repos/napium/SpectraSync/releases/latest")
+            .timeout(Duration::from_secs(4))
+            .set("User-Agent", "SpectraSync")
+            .set("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(|e| format!("Update-Prüfung fehlgeschlagen: {e}"))?;
+        let val: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
+        let tag = val.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let url = val
+            .get("html_url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("https://github.com/napium/SpectraSync/releases/latest")
+            .to_string();
+        let cur_v = parse_semver(&current).unwrap_or((0, 0, 0));
+        let lat_v = parse_semver(&tag).unwrap_or((0, 0, 0));
+        Ok(UpdateCheckInfo {
+            current,
+            latest: tag,
+            has_update: lat_v > cur_v,
+            url,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let u = url.trim();
+    if !u.starts_with("https://") && !u.starts_with("http://") {
+        return Err("Nur http/https URLs erlaubt".into());
+    }
+    #[cfg(windows)]
+    {
+        Command::new("cmd")
+            .args(["/C", "start", "", u])
+            .creation_flags(0x0800_0000)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open").arg(u).spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(u).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn get_diagnostics(state: State<'_, AppHandleState>) -> DiagnosticsReport {
     state.engine.diagnostics()
@@ -1224,6 +1296,8 @@ fn main() {
             get_autostart,
             set_autostart,
             start_preview_stream,
+            check_for_update,
+            open_external_url,
         ])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten von Tauri")

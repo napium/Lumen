@@ -51,6 +51,8 @@
 
         <div class="divider"></div>
 
+        <button id="btn-update" class="btn btn-xs update-badge hidden" title="Neues Update verfügbar"></button>
+
         <button id="btn-settings" class="btn btn-icon btn-sm" title="Allgemeine Einstellungen" aria-label="Allgemeine Einstellungen">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
@@ -189,6 +191,25 @@
         <button id="disc-test-all" class="btn btn-ghost">Alle verbundenen testen</button>
         <button id="disc-rescan" class="btn btn-primary">Erneut scannen</button>
         <button id="disc-close" class="btn">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="context-menu" class="context-menu hidden" role="menu"></div>
+
+  <div id="onboard-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-card-wide">
+      <div class="settings-header">
+        <div class="modal-title" id="onboard-title">Willkommen bei SpectraSync</div>
+        <button id="onboard-skip" class="btn btn-icon btn-ghost btn-sm" aria-label="Überspringen">✕</button>
+      </div>
+      <div id="onboard-body" class="onboard-body"></div>
+      <div class="modal-actions" style="justify-content:space-between;align-items:center">
+        <div id="onboard-dots" class="onboard-dots"></div>
+        <div class="action-row">
+          <button id="onboard-prev" class="btn btn-ghost">Zurück</button>
+          <button id="onboard-next" class="btn btn-primary">Weiter</button>
+        </div>
       </div>
     </div>
   </div>

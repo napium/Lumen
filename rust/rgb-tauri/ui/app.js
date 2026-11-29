@@ -9,6 +9,82 @@ const escHtml = (s) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 
+const SCENES = [
+  { id: "cyberpunk", label: "Cyberpunk", grad: "linear-gradient(90deg,#00f0ff,#ff007f,#7b2cbf)", cfg: { effect: "gradient", color: "00F0FF", gradient_stops: ["00F0FF", "FF007F", "7B2CBF"], speed: 0.45, brightness: 235 } },
+  { id: "sunset", label: "Sunset", grad: "linear-gradient(90deg,#ff5e1a,#ff006e,#8338ec)", cfg: { effect: "gradient", color: "FF5E1A", gradient_stops: ["FF5E1A", "FF006E", "8338EC"], speed: 0.25, brightness: 220 } },
+  { id: "arctic", label: "Arctic Ice", grad: "linear-gradient(90deg,#e0f2fe,#38bdf8,#1d4ed8)", cfg: { effect: "gradient", color: "38BDF8", gradient_stops: ["E0F2FE", "38BDF8", "1D4ED8"], speed: 0.3, brightness: 215 } },
+  { id: "matrix", label: "Matrix", grad: "linear-gradient(90deg,#052e16,#10b981,#a3e635)", cfg: { effect: "aurora", color: "10B981", gradient_stops: ["052E16", "10B981", "A3E635"], speed: 0.4, brightness: 210 } },
+  { id: "studio", label: "Warm Studio", grad: "linear-gradient(90deg,#fed7aa,#fbbf24)", cfg: { effect: "static", color: "FFD8B0", gradient_stops: ["FFD8B0", "FBBF24"], speed: 0.2, brightness: 165 } },
+  { id: "stealth", label: "Stealth", grad: "#14161b", cfg: { effect: "off", color: "000000", gradient_stops: ["000000", "000000"], speed: 0.2, brightness: 0 } },
+];
+
+let uiLang = localStorage.getItem("spectrasync.lang") || "de";
+const I18N = {
+  en: {
+    profile: "Profile",
+    saveAs: "Save as…",
+    hwZones: "Hardware & Zones",
+    global: "Global",
+    offline: "Offline",
+    groups: "Zones / Groups",
+    addGroup: "+ Group",
+    devices: "Devices",
+    scan: "↻ Scan",
+    move: "Move",
+    selectLeds: "Select LEDs",
+    chassis: "Chassis",
+    snap: "Snap",
+    hoverTest: "Hover Test",
+    hint: "Drag cards · Scroll to zoom · Right-click device for menu · Click LED for color",
+    settingsTitle: "Settings & Modules",
+    close: "Close",
+    scenes: "Scenes (1-Click)",
+  },
+  de: {
+    profile: "Profil",
+    saveAs: "Speichern als…",
+    hwZones: "Hardware & Zonen",
+    global: "Global",
+    offline: "Offline",
+    groups: "Zonen / Gruppen",
+    addGroup: "+ Gruppe",
+    devices: "Geräte",
+    scan: "↻ Erkennen",
+    move: "Verschieben",
+    selectLeds: "LEDs auswählen",
+    chassis: "Gehäuse",
+    snap: "Snap",
+    hoverTest: "Hover-Test",
+    hint: "Karten ziehen · Mausrad zoomt · Rechtsklick für Menü · Klick auf LED wählt Farbe",
+    settingsTitle: "Einstellungen & Module",
+    close: "Schließen",
+    scenes: "Szenen (1-Klick)",
+  },
+};
+const tr = (k) => (I18N[uiLang] && I18N[uiLang][k]) || I18N.de[k] || k;
+
+function applyLanguage() {
+  const setTxt = (sel, txt) => {
+    const el = document.querySelector(sel);
+    if (el) el.textContent = txt;
+  };
+  setTxt(".toolbar-lbl", tr("profile"));
+  setTxt("#btn-save-profile", tr("saveAs"));
+  setTxt(".sidebar-left .panel-header span", tr("hwZones"));
+  setTxt("#btn-global-scope", tr("global"));
+  setTxt("#btn-hardware-scope", tr("offline"));
+  setTxt("#btn-add-group", tr("addGroup"));
+  setTxt("#btn-scan-hardware", tr("scan"));
+  setTxt("#mode-move", tr("move"));
+  setTxt("#mode-select", tr("selectLeds"));
+  setTxt("#btn-toggle-chassis", tr("chassis"));
+  setTxt("#btn-toggle-snap", tr("snap"));
+  setTxt("#btn-toggle-test", tr("hoverTest"));
+  setTxt("#viewport-hint", tr("hint"));
+  setTxt("#settings-modal-title", tr("settingsTitle"));
+  setTxt("#settings-close", tr("close"));
+}
+
 const EFFECTS = [
   { id: "system", label: "System", sub: "Sensoren", color: false, speed: false, grad: "linear-gradient(135deg,#3b82f6,#10b981,#f59e0b)" },
   { id: "static", label: "Statisch", sub: "Einzelfarbe", color: true, speed: false, grad: "#00e5ff" },
@@ -290,7 +366,7 @@ function renderSidebarLeft() {
     const title = document.createElement("div");
     title.className = "dev-title";
     const iconSvg = DEV_ICONS[dev.hw_id] || DEV_ICONS.board;
-    title.innerHTML = `<span class="dev-icon">${iconSvg}</span><span class="status-dot ${dev.connected ? "online" : ""}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(dev.label)}</span>`;
+    title.innerHTML = `<span class="dev-icon">${iconSvg}</span><span class="status-dot ${dev.connected ? "online" : ""}" data-hw-dot="${escHtml(dev.id)}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(dev.label)}</span>`;
 
     const sw = document.createElement("label");
     sw.className = "switch";
@@ -782,6 +858,31 @@ function renderInspector() {
     };
   }
 
+  // 1-Klick Szenen-Galerie (für Global & Gruppen)
+  if (scope.kind === "global" || scope.kind === "group") {
+    const scField = document.createElement("div");
+    scField.className = "field";
+    scField.innerHTML = `<label><span>${escHtml(tr("scenes"))}</span></label>`;
+    const scGrid = document.createElement("div");
+    scGrid.className = "scene-grid";
+    for (const sc of SCENES) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "scene-card";
+      card.innerHTML = `<span class="scene-swatch" style="background:${sc.grad}"></span><span class="scene-name">${escHtml(sc.label)}</span>`;
+      card.onclick = async () => {
+        pushUndoSnapshot(activeProfile());
+        Object.assign(eff, structuredClone(sc.cfg));
+        await onSaveEffect(eff);
+        renderInspector();
+        toast(`Szene "${sc.label}" aktiviert`);
+      };
+      scGrid.appendChild(card);
+    }
+    scField.appendChild(scGrid);
+    body.appendChild(scField);
+  }
+
   // Effekt-Karten Grid
   const effMeta = EFFECTS.find((e) => e.id === eff.effect) || EFFECTS[0];
   const effField = document.createElement("div");
@@ -1259,9 +1360,29 @@ function renderSettingsModal() {
       mkBtn("Hardware erkennen & testen", () => { closeSettingsModal(); openDiscoveryModal(); }),
       mkBtn("hardware.json exportieren", async () => {
         try { toast(`Gespeichert: ${await invoke("export_hardware_layout")}`); } catch (e) { toast(String(e), "err"); }
-      })
+      }),
+      mkBtn("Einführungstour starten", () => { closeSettingsModal(); openOnboarding(0); }),
+      mkBtn("Nach Updates suchen", () => checkUpdates(true))
     );
-    viewGroup.appendChild(actions);
+    const langWrap = document.createElement("label");
+    langWrap.className = "field-inline";
+    langWrap.style.marginTop = "6px";
+    langWrap.innerHTML = `<span style="font-size:12px;color:var(--muted)">Sprache / Language</span>`;
+    const langSel = document.createElement("select");
+    for (const [lv, ll] of [["de", "Deutsch"], ["en", "English"]]) {
+      const o = document.createElement("option");
+      o.value = lv; o.textContent = ll;
+      if (uiLang === lv) o.selected = true;
+      langSel.appendChild(o);
+    }
+    langSel.onchange = () => {
+      uiLang = langSel.value;
+      localStorage.setItem("spectrasync.lang", uiLang);
+      applyLanguage();
+      renderSettingsModal();
+    };
+    langWrap.appendChild(langSel);
+    viewGroup.append(actions, langWrap);
     body.appendChild(viewGroup);
   } else if (settingsTab === "modules") {
     const grp = document.createElement("div");
@@ -1472,25 +1593,151 @@ function renderSettingsModal() {
           saveCool();
         }, 50));
       } else {
+        for (let pi = 0; pi < 7; pi++) {
+          if (!fc.points[pi]) fc.points[pi] = [25 + pi * 5, 30 + pi * 10];
+        }
+        const waterC = tel ? tel.liquid_temp_c : (latestPreview?.liquid ?? 30);
+
+        const presetsRow = document.createElement("div");
+        presetsRow.className = "action-row";
+        for (const [pLbl, pts] of [
+          ["Leise", [[25,20],[30,28],[35,38],[40,52],[45,70],[50,88],[60,100]]],
+          ["Balanciert", [[25,30],[30,40],[35,55],[40,75],[45,90],[50,100],[60,100]]],
+          ["Leistung", [[25,45],[30,60],[35,75],[40,88],[45,100],[50,100],[60,100]]],
+        ]) {
+          const pb = document.createElement("button");
+          pb.className = "btn btn-xs";
+          pb.textContent = pLbl;
+          pb.onclick = async () => {
+            fc.points = pts.map((p) => [...p]);
+            await saveCool();
+            renderSettingsModal();
+          };
+          presetsRow.appendChild(pb);
+        }
+        fg.appendChild(presetsRow);
+
+        const svgWrap = document.createElement("div");
+        svgWrap.className = "curve-svg-wrap";
+        const svgNS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(svgNS, "svg");
+        svg.setAttribute("viewBox", "0 0 420 140");
+        svg.classList.add("curve-svg");
+        const padL = 28, padR = 12, padT = 10, padB = 20;
+        const cw = 420 - padL - padR;
+        const ch = 140 - padT - padB;
+        const toX = (t) => padL + ((t - 15) / 45) * cw;
+        const toY = (d) => padT + (1 - d / 100) * ch;
+        const fromX = (px) => Math.round(Math.max(15, Math.min(60, 15 + ((px - padL) / cw) * 45)));
+        const fromY = (py) => Math.round(Math.max(0, Math.min(100, (1 - (py - padT) / ch) * 100)));
+
+        const drawSvg = () => {
+          svg.innerHTML = "";
+          for (const d of [0, 25, 50, 75, 100]) {
+            const y = toY(d);
+            const ln = document.createElementNS(svgNS, "line");
+            ln.setAttribute("x1", padL); ln.setAttribute("x2", 420 - padR);
+            ln.setAttribute("y1", y); ln.setAttribute("y2", y);
+            ln.setAttribute("stroke", "#232732"); ln.setAttribute("stroke-width", "1");
+            svg.appendChild(ln);
+            const tx = document.createElementNS(svgNS, "text");
+            tx.setAttribute("x", 4); tx.setAttribute("y", y + 3);
+            tx.setAttribute("fill", "#6c7382"); tx.setAttribute("font-size", "9");
+            tx.textContent = `${d}%`;
+            svg.appendChild(tx);
+          }
+          for (const tVal of [20, 30, 40, 50, 60]) {
+            const x = toX(tVal);
+            const ln = document.createElementNS(svgNS, "line");
+            ln.setAttribute("x1", x); ln.setAttribute("x2", x);
+            ln.setAttribute("y1", padT); ln.setAttribute("y2", 140 - padB);
+            ln.setAttribute("stroke", "#1e222b"); ln.setAttribute("stroke-width", "1");
+            svg.appendChild(ln);
+            const tx = document.createElementNS(svgNS, "text");
+            tx.setAttribute("x", x - 9); tx.setAttribute("y", 135);
+            tx.setAttribute("fill", "#6c7382"); tx.setAttribute("font-size", "9");
+            tx.textContent = `${tVal}°`;
+            svg.appendChild(tx);
+          }
+
+          // Live Wassertemperatur-Linie
+          const wx = toX(Math.max(15, Math.min(60, waterC)));
+          const wLn = document.createElementNS(svgNS, "line");
+          wLn.setAttribute("x1", wx); wLn.setAttribute("x2", wx);
+          wLn.setAttribute("y1", padT); wLn.setAttribute("y2", 140 - padB);
+          wLn.setAttribute("stroke", "#38bdf8"); wLn.setAttribute("stroke-dasharray", "3 3");
+          wLn.setAttribute("stroke-width", "1.2");
+          svg.appendChild(wLn);
+
+          const sorted = [...fc.points].sort((a, b) => a[0] - b[0]);
+          const pathD = sorted.map((p, idx) => `${idx === 0 ? "M" : "L"}${toX(p[0]).toFixed(1)},${toY(p[1]).toFixed(1)}`).join(" ");
+          const areaD = `${pathD} L${toX(sorted[sorted.length - 1][0]).toFixed(1)},${toY(0)} L${toX(sorted[0][0]).toFixed(1)},${toY(0)} Z`;
+          const area = document.createElementNS(svgNS, "path");
+          area.setAttribute("d", areaD);
+          area.setAttribute("fill", "rgba(56, 189, 248, 0.12)");
+          svg.appendChild(area);
+
+          const line = document.createElementNS(svgNS, "path");
+          line.setAttribute("d", pathD);
+          line.setAttribute("fill", "none");
+          line.setAttribute("stroke", "#38bdf8");
+          line.setAttribute("stroke-width", "2");
+          svg.appendChild(line);
+
+          fc.points.forEach((pt, pi) => {
+            const c = document.createElementNS(svgNS, "circle");
+            c.setAttribute("cx", toX(pt[0]));
+            c.setAttribute("cy", toY(pt[1]));
+            c.setAttribute("r", "5");
+            c.setAttribute("fill", "#e2e8f0");
+            c.setAttribute("stroke", "#0ea5e9");
+            c.setAttribute("stroke-width", "2");
+            c.classList.add("curve-node");
+            c.onmousedown = (ev) => {
+              ev.preventDefault();
+              const onMove = (mv) => {
+                const rect = svg.getBoundingClientRect();
+                const sx = ((mv.clientX - rect.left) / rect.width) * 420;
+                const sy = ((mv.clientY - rect.top) / rect.height) * 140;
+                pt[0] = fromX(sx);
+                pt[1] = fromY(sy);
+                drawSvg();
+                const inputs = grid.querySelectorAll("input");
+                if (inputs[pi * 2]) inputs[pi * 2].value = pt[0];
+                if (inputs[pi * 2 + 1]) inputs[pi * 2 + 1].value = pt[1];
+              };
+              const onUp = () => {
+                window.removeEventListener("mousemove", onMove);
+                window.removeEventListener("mouseup", onUp);
+                saveCool();
+              };
+              window.addEventListener("mousemove", onMove);
+              window.addEventListener("mouseup", onUp);
+            };
+            svg.appendChild(c);
+          });
+        };
+
         const grid = document.createElement("div");
         grid.className = "curve-pts";
         for (let pi = 0; pi < 7; pi++) {
-          const pt = fc.points[pi] || [25 + pi * 5, 30 + pi * 10];
-          fc.points[pi] = pt;
+          const pt = fc.points[pi];
           const cell = document.createElement("div");
           cell.className = "curve-pt";
           cell.innerHTML = `<span>°C</span>`;
           const tInp = document.createElement("input");
           tInp.type = "number"; tInp.min = 15; tInp.max = 60; tInp.value = pt[0];
-          tInp.onchange = () => { pt[0] = Math.max(15, Math.min(60, Number(tInp.value) || 30)); saveCool(); };
+          tInp.onchange = () => { pt[0] = Math.max(15, Math.min(60, Number(tInp.value) || 30)); drawSvg(); saveCool(); };
           const dLbl = document.createElement("span"); dLbl.textContent = "%";
           const dInp = document.createElement("input");
           dInp.type = "number"; dInp.min = 0; dInp.max = 100; dInp.value = pt[1];
-          dInp.onchange = () => { pt[1] = Math.max(0, Math.min(100, Number(dInp.value) || 50)); saveCool(); };
+          dInp.onchange = () => { pt[1] = Math.max(0, Math.min(100, Number(dInp.value) || 50)); drawSvg(); saveCool(); };
           cell.append(tInp, dLbl, dInp);
           grid.appendChild(cell);
         }
-        fg.appendChild(grid);
+        drawSvg();
+        svgWrap.appendChild(svg);
+        fg.append(svgWrap, grid);
       }
       body.appendChild(fg);
     }
@@ -2153,6 +2400,66 @@ canvas.addEventListener("mousedown", (e) => {
   }
 
   dragState = { type: "marquee", x0: mx, y0: my, x1: mx, y1: my, additive: e.shiftKey || e.ctrlKey };
+});
+
+// Canvas-Kontextmenü (Rechtsklick auf Geräte-Karten)
+const ctxMenu = document.getElementById("context-menu");
+window.addEventListener("click", () => ctxMenu.classList.add("hidden"));
+canvas.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  const [mx, my] = canvasCoords(e);
+  let hit = null;
+  for (let di = deviceRects.length - 1; di >= 0; di--) {
+    const dr = deviceRects[di];
+    if (mx >= dr.x && mx <= dr.x + dr.w && my >= dr.y && my <= dr.y + dr.h) {
+      hit = devices.find((d) => d.id === dr.id);
+      break;
+    }
+  }
+  if (!hit) {
+    ctxMenu.classList.add("hidden");
+    return;
+  }
+  const dcfg = deviceConfig(hit.id);
+  ctxMenu.innerHTML = `<div class="ctx-head">${escHtml(hit.label)}</div>`;
+  const addItem = (label, fn) => {
+    const b = document.createElement("button");
+    b.className = "ctx-item";
+    b.textContent = label;
+    b.onclick = async () => {
+      ctxMenu.classList.add("hidden");
+      await fn();
+    };
+    ctxMenu.appendChild(b);
+  };
+  addItem(dcfg.enabled ? "Gerät ausschalten" : "Gerät einschalten", async () => {
+    pushUndoSnapshot(activeProfile());
+    store = await invoke("set_device_settings", { deviceId: hit.id, enabled: !dcfg.enabled });
+    renderAll();
+  });
+  addItem("Identifizieren (LED-Blitz)", async () => {
+    for (let i = 0; i < Math.min(hit.led_count, 8); i++) {
+      invoke("flash_led", { deviceId: hit.id, ledIndex: i });
+    }
+    toast(`${hit.label} blinkt kurz auf`);
+  });
+  if (dcfg.override_effect) {
+    addItem("Global-Effekt übernehmen", async () => {
+      pushUndoSnapshot(activeProfile());
+      store = await invoke("set_device_settings", { deviceId: hit.id, overrideEffect: null });
+      renderAll();
+    });
+    addItem("Effekt auf Global anwenden", async () => {
+      pushUndoSnapshot(activeProfile());
+      store = await invoke("set_global_effect", { effect: dcfg.override_effect });
+      store = await invoke("set_device_settings", { deviceId: hit.id, overrideEffect: null });
+      renderAll();
+      toast("Effekt global übernommen");
+    });
+  }
+  ctxMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 200)}px`;
+  ctxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 160)}px`;
+  ctxMenu.classList.remove("hidden");
 });
 
 window.addEventListener("mousemove", (e) => {
@@ -2824,6 +3131,58 @@ async function init() {
     document.getElementById("bar-ram").style.width = `${ramPct}%`;
     document.getElementById("val-water").textContent = `${pkt.liquid.toFixed(1)} °C`;
 
+    // Live-RGB-Farb-Dots in der linken Geräteliste aktualisieren
+    if (Array.isArray(pkt.rgb) && devices.length) {
+      const slotOffsets = [];
+      let off = 0;
+      const seenSlots = new Set();
+      const sortedSlots = devices
+        .filter((d) => d.slot_index !== null && d.slot_index !== undefined && d.connected)
+        .map((d) => ({ slot: d.slot_index, leds: d.led_count + d.led_offset }))
+        .sort((a, b) => a.slot - b.slot);
+      for (const s of sortedSlots) {
+        if (!seenSlots.has(s.slot)) {
+          seenSlots.add(s.slot);
+          slotOffsets[s.slot] = off;
+          off += s.leds * 3;
+        } else {
+          const prevEnd = slotOffsets[s.slot] + s.leds * 3;
+          if (prevEnd > off) off = prevEnd;
+        }
+      }
+      for (const dev of devices) {
+        const dot = document.querySelector(`[data-hw-dot="${CSS.escape(dev.id)}"]`);
+        if (!dot) continue;
+        if (!dev.connected || dev.slot_index === null || dev.slot_index === undefined) {
+          dot.style.background = "";
+          dot.style.boxShadow = "";
+          continue;
+        }
+        const base = (slotOffsets[dev.slot_index] || 0) + dev.led_offset * 3;
+        if (base + 2 < pkt.rgb.length) {
+          let sr = 0, sg = 0, sb = 0, cnt = Math.min(dev.led_count, 8);
+          const step = Math.max(1, Math.floor(dev.led_count / cnt));
+          let n = 0;
+          for (let li = 0; li < dev.led_count && base + li * 3 + 2 < pkt.rgb.length; li += step) {
+            sr += pkt.rgb[base + li * 3];
+            sg += pkt.rgb[base + li * 3 + 1];
+            sb += pkt.rgb[base + li * 3 + 2];
+            n++;
+          }
+          if (n > 0) {
+            const r = Math.round(sr / n), g = Math.round(sg / n), b = Math.round(sb / n);
+            if (r + g + b > 18) {
+              dot.style.background = `rgb(${r},${g},${b})`;
+              dot.style.boxShadow = `0 0 6px rgb(${r},${g},${b})`;
+            } else {
+              dot.style.background = "";
+              dot.style.boxShadow = "";
+            }
+          }
+        }
+      }
+    }
+
     // 16-Band Mini-Equalizer bei aktivem Audio
     const showEq = pkt.audio_active && Array.isArray(pkt.bands);
     eqCanvas.classList.toggle("hidden", !showEq);
@@ -2844,7 +3203,78 @@ async function init() {
     renderAll();
   });
 
+  applyLanguage();
+  setTimeout(() => checkUpdates(false), 2500);
+  if (!localStorage.getItem("spectrasync.onboarded")) {
+    setTimeout(() => openOnboarding(0), 2100);
+  }
+
   requestAnimationFrame(drawCanvas);
 }
+
+// --- In-App Update-Check ---
+async function checkUpdates(manual) {
+  try {
+    const info = await invoke("check_for_update");
+    const badge = document.getElementById("btn-update");
+    if (info && info.has_update) {
+      badge.textContent = `Update ${info.latest}`;
+      badge.classList.remove("hidden");
+      badge.onclick = () => invoke("open_external_url", { url: info.url });
+      if (manual) toast(`Neue Version ${info.latest} verfügbar!`, "ok");
+    } else if (manual) {
+      toast(`Du nutzt bereits die aktuelle Version v${info.current}`);
+    }
+  } catch (e) {
+    if (manual) toast(String(e), "err");
+  }
+}
+
+// --- Erststart-Onboarding-Assistent ---
+const ONBOARD_STEPS = [
+  {
+    title: "1/3 · Hardware direkt ohne Bloatware",
+    text: "SpectraSync erkennt Mainboard, GPU, Lüfter, AIO, RAM, Controller und Makropads automatisch. Oben links unter „↻ Erkennen“ kannst du neue Geräte jederzeit scannen und per RGBW-Test prüfen.",
+  },
+  {
+    title: "2/3 · 2D-Studio-Canvas & 1-Klick-Szenen",
+    text: "Verschiebe deine Komponenten im 2D-Layout exakt wie in deinem PC. Per Rechtsklick öffnest du das Geräte-Menü; rechts im Inspector warten 1-Klick-Szenen, Multi-Stop-Verläufe und Einzel-LED-Auswahl.",
+  },
+  {
+    title: "3/3 · Modulare Power-Features",
+    text: "Unter Einstellungen → Module aktivierst du nach Bedarf H150i-Lüfterkurven, Home Assistant / Yeelight / WLED, Nanoleaf, OpenRGB-Bridge, WASM-Plugins oder den Forge-Generator für Freunde.",
+  },
+];
+let onboardIdx = 0;
+
+function openOnboarding(idx = 0) {
+  onboardIdx = idx;
+  renderOnboarding();
+  document.getElementById("onboard-modal").classList.remove("hidden");
+}
+
+function renderOnboarding() {
+  const step = ONBOARD_STEPS[onboardIdx];
+  document.getElementById("onboard-body").innerHTML =
+    `<div class="onboard-step"><h3>${escHtml(step.title)}</h3><p>${escHtml(step.text)}</p></div>`;
+  const dots = document.getElementById("onboard-dots");
+  dots.innerHTML = ONBOARD_STEPS.map((_, i) => `<span class="onboard-dot ${i === onboardIdx ? "active" : ""}"></span>`).join("");
+  document.getElementById("onboard-prev").disabled = onboardIdx === 0;
+  document.getElementById("onboard-next").textContent = onboardIdx === ONBOARD_STEPS.length - 1 ? "Los geht's" : "Weiter";
+}
+
+function finishOnboarding() {
+  localStorage.setItem("spectrasync.onboarded", "1");
+  document.getElementById("onboard-modal").classList.add("hidden");
+}
+
+document.getElementById("onboard-skip").onclick = finishOnboarding;
+document.getElementById("onboard-prev").onclick = () => {
+  if (onboardIdx > 0) { onboardIdx--; renderOnboarding(); }
+};
+document.getElementById("onboard-next").onclick = () => {
+  if (onboardIdx < ONBOARD_STEPS.length - 1) { onboardIdx++; renderOnboarding(); }
+  else finishOnboarding();
+};
 
 init();
