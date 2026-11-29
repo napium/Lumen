@@ -5,6 +5,8 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 
 > **Ausführliches Benutzerhandbuch:** Alle Einstellungen, Smart-Home-Anleitungen, API-Endpunkte und Fehlerbehebung findest du in **[DOKUMENTATION.md](DOKUMENTATION.md)**.
 
+![SpectraSync – 2D-Canvas mit Raum, PC-Gehäuse und Monitor-Zone für Screen-Sync](screenshots/05-screenshot-ambilight.png)
+
 ---
 
 ## Features
@@ -24,6 +26,24 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 - **Sicherheit:** Lokale API nur auf `127.0.0.1` mit Cross-Origin-/CSRF-Schutz, Host-Prüfungen für Smart-Home-Ziele und Größenlimits für Plugins.
 - **Profile, Tray & Diagnose:** JSON-Profile mit Duplizieren/Umbenennen/Export/Import, System-Tray mit Schnellschaltern, Einzelinstanz-Schutz und integriertes Diagnose-/Log-Fenster (`SpectraSync.log`).
 - **Modulare Architektur:** Jedes optionale Modul (Smart Home, Cooling, Nanoleaf, OpenRGB, Plugins, Forge, HTTP-API) lässt sich im Einstellungs-Menü (`⚙`) einzeln deaktivieren.
+
+---
+
+## Screenshots
+
+**Szenen, Effekte und Live-Canvas** – Geräte frei im Gehäuse anordnen, Effekte per Klick wählen:
+
+![Hauptansicht mit Szenen, Effekten und 2D-Canvas](screenshots/01-screenshot-main.png)
+
+**Eigener Geräte-Effekt, Kalibrierung und Tetris auf dem RAM** – jedes Gerät lässt sich einzeln überschreiben (hier: *Tetris (RAM)* auf den Vengeance-Riegeln):
+
+![Geräte-Override mit Tetris (RAM) und Farbkalibrierung](screenshots/04-screenshot-tetris-ram.png)
+
+**Einstellungen & Module** – Autostart, Auto-Audio und Werkzeuge sowie einzeln abschaltbare Module:
+
+| Allgemein | Module |
+| :---: | :---: |
+| ![Einstellungen: Allgemein](screenshots/02-screenshot-options-1.png) | ![Einstellungen: Module](screenshots/03-screenshot-options-2.png) |
 
 ---
 

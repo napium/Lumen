@@ -27,6 +27,8 @@ Diese Dokumentation beschreibt alle Funktionen und Einstellungsmöglichkeiten vo
 
 SpectraSync ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
 
+![Gesamtansicht: Geräteliste links, 2D-Canvas in der Mitte, Inspector rechts](screenshots/01-screenshot-main.png)
+
 - **Kopfzeile (Topbar):**
   - **Profil-Auswahl & „Speichern als…“:** Schneller Wechsel zwischen gespeicherten Profilen (z. B. *Standard*, *Gaming*, *Arbeit / Warmweiß*, *Stealth / Aus*).
   - **Profil-Menü (`•••`):** *Duplizieren*, *Umbenennen*, *JSON exportieren* (Text zum Kopieren/Teilen), *JSON importieren* und *Profil löschen*.
@@ -50,6 +52,10 @@ SpectraSync ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
   - Schließen (`✕`) minimiert SpectraSync in den Tray (Fenstergröße & Position werden gemerkt).
   - Rechtsklick auf das Tray-Icon bietet *Öffnen*, *Auto-Audio* (Checkmark), *Alle LEDs aus (Stealth)*, Profil-Schnellwechsel und *Beenden*.
 
+  Beispiel mit Raum, Gruppen (*Gehäuse*, *Monitor*) und Monitor-Zone für Screen-Sync:
+
+  ![Raum mit PC-Gehäuse, Gruppen und Monitor-Zone für Screen-Sync](screenshots/05-screenshot-ambilight.png)
+
 ---
 
 ## 2. Effekte, Ebenen (Compositor) & Farbkalibrierung
@@ -59,10 +65,13 @@ Jede LED ermittelt ihren Zustand in dieser Reihenfolge (höchste Priorität zuer
 1. **System-Stealth / Schutz** (Windows-Sperre, Monitor-Standby, Temperaturwarnung, Benachrichtigungs-Puls)
 2. **Auto-Audio** (sofern im Profil aktiv und der konfigurierte Player Ton ausgibt)
 3. **Einzel-LED-Override** (per Klick/Rechteck gesetzte statische LED-Farbe)
-4. **Geräte-Override** (*Eigener Geräte-Effekt* im Geräte-Inspector)
+  4. **Geräte-Override** (*Eigener Geräte-Effekt* im Geräte-Inspector)
 5. **Gruppen-Effekt** (wenn das Gerät einer Zone/Gruppe zugeordnet ist)
 6. **Globaler Profil-Effekt**
 
+  Beispiel für einen Geräte-Override: *Tetris (RAM)* nur auf den RAM-Riegeln, inklusive Farbkalibrierung im Geräte-Inspector:
+
+  ![Geräte-Inspector mit Override, Farbkalibrierung und Effekt-Auswahl](screenshots/04-screenshot-tetris-ram.png)
 ### Verfügbare Effekte
 | Effekt | Beschreibung |
 | :--- | :--- |
@@ -116,6 +125,8 @@ Klicke links oben auf **Offline**, um festzulegen, was beim Booten oder nach dem
 Im Einstellungs-Fenster (`⚙` oben rechts) stehen je nach aktivierten Modulen verschiedene Tabs bereit:
 
 ### Tab „Allgemein“
+![Einstellungen: Tab Allgemein](screenshots/02-screenshot-options-1.png)
+
 - **Autostart:** Richtet unter Windows eine Aufgabenplanungs-Aufgabe (`RGB Daemon`) mit `--minimized` und höchsten Rechten ein (Adminrechte erforderlich; unter Linux eine `.desktop`-Datei unter `~/.config/autostart/`, unter macOS ein LaunchAgent).
 - **Hardware-Beleuchtung beim Beenden:** Steuert das Exit-Verhalten (Offline-Beleuchtung vs. alles aus).
 - **Neue Hardware automatisch testen:** Führt beim Scan für neu erkannte Geräte automatisch den RGBW-Test aus.
@@ -128,6 +139,8 @@ Im Einstellungs-Fenster (`⚙` oben rechts) stehen je nach aktivierten Modulen v
 - **Werkzeuge:** *Canvas-Layout zurücksetzen*, *Alle Einzel-LEDs löschen*, *Benachrichtigungs-Puls testen*, *Hardware erkennen & testen* und *`hardware.json` exportieren* (erzeugt eine bearbeitbare Layout-Datei für eigene Karten/Offsets).
 
 ### Tab „Module“
+![Einstellungen: Tab Module](screenshots/03-screenshot-options-2.png)
+
 Hier lassen sich optionale Subsysteme komplett abschalten (deaktivierte Module starten keine Threads und blenden ihre Tabs aus):
 - *Smart Home & Raumlicht*
 - *H150i Cooling & Lüfterkurven*
