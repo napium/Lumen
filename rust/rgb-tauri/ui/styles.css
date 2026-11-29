@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #101114;
   --panel: #16181d;
   --panel-2: #1d2027;
@@ -249,6 +250,35 @@ html, body {
   font-family: inherit;
   outline: none;
   transition: border-color 0.14s ease, background 0.14s ease, opacity 0.14s ease;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.labeled-row {
+  display: grid;
+  grid-template-columns: 1fr 110px 120px;
+  gap: 8px;
+  align-items: end;
+}
+
+.labeled-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.labeled-col span {
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .btn {

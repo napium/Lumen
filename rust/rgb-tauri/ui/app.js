@@ -1733,7 +1733,7 @@ function renderSettingsModal() {
   if (mods.h150i_cooling) availTabs.push(["cooling", "Cooling (H150i)"]);
   if (mods.smarthome) availTabs.push(["smarthome", "Smart Home"]);
   if (mods.nanoleaf) availTabs.push(["nanoleaf", "Nanoleaf"]);
-  if (mods.openrgb_bridge || mods.wasm_plugins || mods.forge) availTabs.push(["plugins", "Plugins & Forge"]);
+  if (mods.openrgb_bridge || mods.wasm_plugins || mods.forge) availTabs.push(["plugins", "Plugins & Build-Generator"]);
 
   if (!availTabs.some(([id]) => id === settingsTab)) settingsTab = "general";
 
@@ -1920,7 +1920,7 @@ function renderSettingsModal() {
       ["nanoleaf", "Nanoleaf Direktsteuerung", "Steuerung von Nanoleaf Panels ohne Home Assistant per WLAN (OpenAPI + UDP v2)"],
       ["openrgb_bridge", "OpenRGB SDK Bridge", "Bindet Drittanbieter-Hardware über einen laufenden OpenRGB SDK-Server ein"],
       ["wasm_plugins", "WASM & HID-JSON Plugins", "Lädt eigene Effekte (.wasm) und Geräte (.rgbplugin.json) aus plugins/"],
-      ["forge", "SpectraSync Forge", "Hardware-Scanner und Generator für maßgeschneiderte Freunde-Builds"],
+      ["forge", "Custom-Build-Generator", "Hardware-Scanner und Export für eigene, vorkonfigurierte SpectraSync-Builds"],
       ["local_api", "Lokale HTTP-API (Port 27182)", "Steuerung per Stream Deck, Home Assistant oder Skript über 127.0.0.1"],
     ];
     for (const [key, title, desc] of items) {
@@ -2523,12 +2523,38 @@ function renderSettingsModal() {
 
     if (mods.forge) {
       const fg = document.createElement("div"); fg.className = "settings-group";
-      fg.innerHTML = `<div class="settings-group-title">SpectraSync Forge (Generator für Freunde)</div>`;
-      const fRow = document.createElement("div"); fRow.className = "action-row";
-      const fName = document.createElement("input"); fName.className = "input"; fName.style.flex = "1"; fName.placeholder = "App-Name (z. B. LukasRGB)"; fName.value = forgePlan?.app_name || "FreundRGB";
-      const fCnt = document.createElement("input"); fCnt.className = "input"; fCnt.type = "number"; fCnt.style.width = "64px"; fCnt.title = "Anzahl Lüfter"; fCnt.value = 3;
-      const fLeds = document.createElement("input"); fLeds.className = "input"; fLeds.type = "number"; fLeds.style.width = "64px"; fLeds.title = "LEDs pro Lüfter"; fLeds.value = 8;
-      fRow.append(fName, fCnt, fLeds);
+      fg.innerHTML =
+        `<div class="settings-group-title">Custom-Build-Generator</div>` +
+        `<div class="settings-row-desc">Analysiert deine verbaute Hardware (oder eine <code>discover.json</code>) und erzeugt eine vorkonfigurierte <code>hardware.json</code> inklusive GitHub-Actions-Befehl für einen eigenen, schlanken Build.</div>`;
+
+      const fRow = document.createElement("div"); fRow.className = "labeled-row";
+      const mkLabeled = (lblText, inp) => {
+        const col = document.createElement("label");
+        col.className = "labeled-col";
+        col.innerHTML = `<span>${lblText}</span>`;
+        col.appendChild(inp);
+        return col;
+      };
+      const fName = document.createElement("input");
+      fName.className = "input";
+      fName.placeholder = "z. B. MeinSetupRGB";
+      fName.value = forgePlan?.app_name || "SpectraSync-Custom";
+
+      const fCnt = document.createElement("input");
+      fCnt.className = "input mono";
+      fCnt.type = "number"; fCnt.min = 1; fCnt.max = 12;
+      fCnt.value = 3;
+
+      const fLeds = document.createElement("input");
+      fLeds.className = "input mono";
+      fLeds.type = "number"; fLeds.min = 1; fLeds.max = 64;
+      fLeds.value = 8;
+
+      fRow.append(
+        mkLabeled("App-Name", fName),
+        mkLabeled("Lüfter-Anzahl", fCnt),
+        mkLabeled("LEDs pro Lüfter", fLeds)
+      );
       fg.appendChild(fRow);
 
       const fActs = document.createElement("div"); fActs.className = "action-row";
@@ -2551,7 +2577,7 @@ function renderSettingsModal() {
       };
       fActs.append(bLocal, bUpload);
       if (forgePlan) {
-        const bExp = document.createElement("button"); bExp.className = "btn btn-sm"; bExp.textContent = "Forge-Paket exportieren";
+        const bExp = document.createElement("button"); bExp.className = "btn btn-sm"; bExp.textContent = "Konfiguration exportieren";
         bExp.onclick = async () => {
           try { toast(`Exportiert nach ${await invoke("forge_export", { plan: forgePlan })}`); } catch (e) { toast(String(e), "err"); }
         };
@@ -2566,7 +2592,7 @@ function renderSettingsModal() {
           `Erkannte Treiber: ${forgePlan.detected_drivers.join(", ") || "keine"}\n` +
           `Weitere RGB-HID (OpenRGB): ${forgePlan.unknown_rgb_hid.length}\n` +
           `Karten in hardware.json: ${forgePlan.hardware_json.length}\n` +
-          `GitHub Forge-Build:\n${forgePlan.gh_command}`;
+          `GitHub Build-Befehl:\n${forgePlan.gh_command}`;
         fg.appendChild(pre);
       }
       body.appendChild(fg);
@@ -4587,7 +4613,7 @@ const ONBOARD_STEPS = [
   },
   {
     title: "3/3 · Modulare Power-Features",
-    text: "Unter Einstellungen → Module aktivierst du nach Bedarf H150i-Lüfterkurven, Home Assistant / Yeelight / WLED, Nanoleaf, OpenRGB-Bridge, WASM-Plugins oder den Forge-Generator für Freunde.",
+    text: "Unter Einstellungen → Module aktivierst du nach Bedarf H150i-Lüfterkurven, Home Assistant / Yeelight / WLED, Nanoleaf, OpenRGB-Bridge, WASM-Plugins oder den Custom-Build-Generator.",
   },
 ];
 let onboardIdx = 0;
