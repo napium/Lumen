@@ -71,6 +71,33 @@ impl HardwareSettings {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
+pub struct OverlayLayer {
+    pub enabled: bool,
+    pub effect: String,
+    pub color: String,
+    pub speed: f32,
+    pub direction: String,
+    /// "add" | "alpha" | "normal" | "mask"
+    pub blend_mode: String,
+    pub opacity: f32,
+}
+
+impl Default for OverlayLayer {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            effect: "comet".into(),
+            color: "FFFFFF".into(),
+            speed: 0.35,
+            direction: "forward".into(),
+            blend_mode: "add".into(),
+            opacity: 0.6,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
 pub struct EffectConfig {
     pub effect: String,
     pub color: String,
@@ -78,6 +105,8 @@ pub struct EffectConfig {
     /// "forward" | "backward" | "vertical"
     pub direction: String,
     pub brightness: u8,
+    pub gradient_stops: Vec<String>,
+    pub overlay: Option<OverlayLayer>,
 }
 
 impl Default for EffectConfig {
@@ -88,6 +117,8 @@ impl Default for EffectConfig {
             speed: 0.3,
             direction: "forward".into(),
             brightness: 200,
+            gradient_stops: vec!["00E5FF".into(), "7B2CBF".into(), "FF0080".into()],
+            overlay: None,
         }
     }
 }
@@ -101,6 +132,8 @@ pub struct DeviceConfig {
     pub override_effect: Option<EffectConfig>,
     pub led_overrides: BTreeMap<usize, String>,
     pub canvas_pos: Option<[f32; 2]>,
+    pub gamma: f32,
+    pub white_balance: [u8; 3],
 }
 
 impl Default for DeviceConfig {
@@ -112,6 +145,8 @@ impl Default for DeviceConfig {
             override_effect: None,
             led_overrides: BTreeMap::new(),
             canvas_pos: None,
+            gamma: 1.0,
+            white_balance: [255, 255, 255],
         }
     }
 }
@@ -124,6 +159,9 @@ pub struct Profile {
     pub groups: BTreeMap<String, EffectConfig>,
     pub devices: BTreeMap<String, DeviceConfig>,
     pub auto_audio: bool,
+    /// "audio" | "audio_pulse" | "audio_vu"
+    pub audio_mode: String,
+    pub audio_gain: f32,
     pub player: String,
     pub stop_delay: f32,
     pub swatches: Vec<String>,
@@ -137,6 +175,8 @@ impl Default for Profile {
             groups: BTreeMap::new(),
             devices: BTreeMap::new(),
             auto_audio: true,
+            audio_mode: "audio".into(),
+            audio_gain: 1.0,
             player: "Spotify.exe".into(),
             stop_delay: 8.0,
             swatches: vec![
@@ -155,10 +195,123 @@ impl Default for Profile {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
+pub struct AutoRule {
+    pub id: String,
+    pub enabled: bool,
+    pub name: String,
+    /// "process" | "time" | "temp"
+    pub kind: String,
+    pub match_value: String,
+    pub profile_name: String,
+}
+
+impl Default for AutoRule {
+    fn default() -> Self {
+        Self {
+            id: "rule-1".into(),
+            enabled: false,
+            name: "Spiel erkannt".into(),
+            kind: "process".into(),
+            match_value: "cs2.exe, Cyberpunk2077.exe".into(),
+            profile_name: "Gaming".into(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct HardwareCardSpec {
+    pub id: String,
+    pub hw_id: String,
+    pub label: String,
+    pub default_leds: usize,
+    pub led_offset: usize,
+    pub default_rate: f32,
+    pub default_pos: [f32; 2],
+    pub canvas_span: [f32; 2],
+}
+
+impl Default for HardwareCardSpec {
+    fn default() -> Self {
+        Self {
+            id: "custom".into(),
+            hw_id: "board".into(),
+            label: "Custom".into(),
+            default_leds: 1,
+            led_offset: 0,
+            default_rate: 20.0,
+            default_pos: [0.5, 0.5],
+            canvas_span: [0.15, 0.15],
+        }
+    }
+}
+
+pub fn default_card_specs() -> Vec<HardwareCardSpec> {
+    vec![
+        HardwareCardSpec { id: "fans_rear".into(), hw_id: "fans".into(), label: "Hecklüfter".into(), default_leds: 8, led_offset: 24, default_rate: 30.0, default_pos: [0.16, 0.44], canvas_span: [0.10, 0.14] },
+        HardwareCardSpec { id: "fans_top".into(), hw_id: "fans".into(), label: "Lüfter Oben (2x)".into(), default_leds: 16, led_offset: 32, default_rate: 30.0, default_pos: [0.47, 0.17], canvas_span: [0.28, 0.12] },
+        HardwareCardSpec { id: "fans_front".into(), hw_id: "fans".into(), label: "Frontlüfter (3x)".into(), default_leds: 24, led_offset: 0, default_rate: 30.0, default_pos: [0.83, 0.48], canvas_span: [0.10, 0.44] },
+        HardwareCardSpec { id: "board".into(), hw_id: "board".into(), label: "Mainboard (IT5702)".into(), default_leds: 7, led_offset: 0, default_rate: 8.0, default_pos: [0.32, 0.44], canvas_span: [0.14, 0.18] },
+        HardwareCardSpec { id: "aio".into(), hw_id: "aio".into(), label: "Pumpenkopf (H150i)".into(), default_leds: 16, led_offset: 0, default_rate: 20.0, default_pos: [0.47, 0.44], canvas_span: [0.12, 0.16] },
+        HardwareCardSpec { id: "ram".into(), hw_id: "ram".into(), label: "RAM (4x Vengeance)".into(), default_leds: 40, led_offset: 0, default_rate: 20.0, default_pos: [0.63, 0.44], canvas_span: [0.14, 0.24] },
+        HardwareCardSpec { id: "gpu".into(), hw_id: "gpu".into(), label: "GPU (RX 7800 XT)".into(), default_leds: 5, led_offset: 0, default_rate: 4.0, default_pos: [0.47, 0.76], canvas_span: [0.24, 0.08] },
+        HardwareCardSpec { id: "pad".into(), hw_id: "pad".into(), label: "Controller (DualSense)".into(), default_leds: 1, led_offset: 0, default_rate: 30.0, default_pos: [0.16, 0.78], canvas_span: [0.10, 0.10] },
+        HardwareCardSpec { id: "macropad".into(), hw_id: "macropad".into(), label: "0xCB 1337 (Makropad)".into(), default_leds: 12, led_offset: 0, default_rate: 25.0, default_pos: [0.80, 0.78], canvas_span: [0.14, 0.12] },
+    ]
+}
+
+pub fn hardware_layout_path() -> PathBuf {
+    config::config_path().with_file_name("hardware.json")
+}
+
+pub fn load_card_specs() -> Vec<HardwareCardSpec> {
+    let path = hardware_layout_path();
+    if let Ok(s) = std::fs::read_to_string(&path) {
+        if let Ok(parsed) = serde_json::from_str::<Vec<HardwareCardSpec>>(&s) {
+            if !parsed.is_empty() {
+                return parsed;
+            }
+        }
+    }
+    default_card_specs()
+}
+
+pub fn export_card_specs() -> anyhow::Result<PathBuf> {
+    let path = hardware_layout_path();
+    let specs = load_card_specs();
+    std::fs::write(&path, serde_json::to_string_pretty(&specs)?)?;
+    Ok(path)
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct AutomationSettings {
+    pub lock_stealth: bool,
+    pub temp_warning_c: f32,
+    pub api_enabled: bool,
+    pub api_port: u16,
+    pub rules: Vec<AutoRule>,
+}
+
+impl Default for AutomationSettings {
+    fn default() -> Self {
+        Self {
+            lock_stealth: true,
+            temp_warning_c: 45.0,
+            api_enabled: true,
+            api_port: 27182,
+            rules: Vec::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
 pub struct ProfileStore {
     pub active_profile: String,
     pub profiles: Vec<Profile>,
     pub hardware: HardwareSettings,
+    pub automation: AutomationSettings,
 }
 
 impl Default for ProfileStore {
@@ -172,6 +325,7 @@ impl Default for ProfileStore {
                 speed: base.idle_speed,
                 direction: "forward".into(),
                 brightness: base.brightness,
+                ..Default::default()
             },
             auto_audio: base.auto_audio,
             player: base.player,
@@ -186,6 +340,7 @@ impl Default for ProfileStore {
                 speed: 0.45,
                 direction: "forward".into(),
                 brightness: 230,
+                ..Default::default()
             },
             auto_audio: true,
             ..Default::default()
@@ -198,6 +353,7 @@ impl Default for ProfileStore {
                 speed: 0.2,
                 direction: "forward".into(),
                 brightness: 160,
+                ..Default::default()
             },
             auto_audio: false,
             ..Default::default()
@@ -210,6 +366,7 @@ impl Default for ProfileStore {
                 speed: 0.2,
                 direction: "forward".into(),
                 brightness: 0,
+                ..Default::default()
             },
             auto_audio: false,
             ..Default::default()
@@ -233,6 +390,7 @@ impl Default for ProfileStore {
             active_profile: "Standard".into(),
             profiles: vec![std_profile, gaming, work, stealth],
             hardware,
+            automation: AutomationSettings::default(),
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Hintergrund-Sampler für systemreaktive Effekte (siehe metrics.py): CPU, RAM, GPU-Last, Audio-Spektrum, Wassertemperatur.
 
+use crate::Rgb;
 use anyhow::{anyhow, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rustfft::{num_complex::Complex, FftPlanner};
@@ -20,7 +21,10 @@ pub struct Metrics {
     ram: AtomicU32,
     gpu: AtomicU32,
     liquid: AtomicU32,
+    input_pulse: AtomicU32,
+    audio_gain: AtomicU32,
     bands: Mutex<[f32; BANDS]>,
+    screen_grid: Mutex<[[Rgb; 8]; 4]>,
     generation: AtomicU32,
     gpu_child: Mutex<Option<Child>>,
 }
@@ -30,7 +34,10 @@ pub static METRICS: Metrics = Metrics {
     ram: AtomicU32::new(0),
     gpu: AtomicU32::new(0),
     liquid: AtomicU32::new(0x41F0_0000), // 30.0
+    input_pulse: AtomicU32::new(0),
+    audio_gain: AtomicU32::new(0x3F80_0000), // 1.0
     bands: Mutex::new([0.0; BANDS]),
+    screen_grid: Mutex::new([[(0, 0, 0); 8]; 4]),
     generation: AtomicU32::new(0),
     gpu_child: Mutex::new(None),
 };
@@ -49,6 +56,57 @@ struct MemoryStatus {
     length: u32,
     memory_load: u32,
     rest: [u64; 7],
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct LastInputInfo {
+    cb_size: u32,
+    dw_time: u32,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct BitmapInfoHeader {
+    bi_size: u32,
+    bi_width: i32,
+    bi_height: i32,
+    bi_planes: u16,
+    bi_bit_count: u16,
+    bi_compression: u32,
+    bi_size_image: u32,
+    bi_x_pels_per_meter: i32,
+    bi_y_pels_per_meter: i32,
+    bi_clr_used: u32,
+    bi_clr_important: u32,
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn GetDC(hwnd: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    fn ReleaseDC(hwnd: *mut core::ffi::c_void, hdc: *mut core::ffi::c_void) -> i32;
+    fn GetSystemMetrics(index: i32) -> i32;
+    fn GetLastInputInfo(plii: *mut LastInputInfo) -> i32;
+}
+
+#[cfg(windows)]
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateCompatibleDC(hdc: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    fn DeleteDC(hdc: *mut core::ffi::c_void) -> i32;
+    fn SelectObject(hdc: *mut core::ffi::c_void, h: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    fn DeleteObject(ho: *mut core::ffi::c_void) -> i32;
+    fn SetStretchBltMode(hdc: *mut core::ffi::c_void, mode: i32) -> i32;
+    fn StretchBlt(
+        hdc_dest: *mut core::ffi::c_void, x_dest: i32, y_dest: i32, w_dest: i32, h_dest: i32,
+        hdc_src: *mut core::ffi::c_void, x_src: i32, y_src: i32, w_src: i32, h_src: i32,
+        rop: u32,
+    ) -> i32;
+    fn CreateDIBSection(
+        hdc: *mut core::ffi::c_void, pbmi: *const BitmapInfoHeader, usage: u32,
+        ppv_bits: *mut *mut u8, h_section: *mut core::ffi::c_void, offset: u32,
+    ) -> *mut core::ffi::c_void;
 }
 
 #[cfg(windows)]
@@ -73,11 +131,25 @@ impl Metrics {
     pub fn set_liquid(&self, v: f32) {
         put(&self.liquid, v)
     }
+    pub fn input_pulse(&self) -> f32 {
+        get(&self.input_pulse)
+    }
+    pub fn audio_gain(&self) -> f32 {
+        get(&self.audio_gain)
+    }
+    pub fn set_audio_gain(&self, g: f32) {
+        put(&self.audio_gain, g.clamp(0.25, 3.0));
+    }
+    pub fn screen_sample(&self, x: f32, y: f32) -> Rgb {
+        let col = ((x.clamp(0.0, 0.999) * 8.0) as usize).min(7);
+        let row = (((1.0 - y.clamp(0.0, 0.999)) * 4.0) as usize).min(3);
+        self.screen_grid.lock().map(|g| g[row][col]).unwrap_or((0, 0, 0))
+    }
     pub fn bands(&self) -> [f32; BANDS] {
         *self.bands.lock().unwrap()
     }
 
-    /// Startet nur die Quellen, die der Effekt braucht ("sys", "gpu", "audio").
+    /// Startet nur die Quellen, die der Effekt braucht ("sys", "gpu", "audio", "screen", "input").
     pub fn start(&'static self, need: &[&str]) {
         let g = self.generation.load(Ordering::Relaxed);
         if need.contains(&"sys") {
@@ -92,6 +164,12 @@ impl Metrics {
                     eprintln!("[-] Audio: {e}");
                 }
             });
+        }
+        if need.contains(&"screen") {
+            std::thread::spawn(move || self.screen_loop(g));
+        }
+        if need.contains(&"input") {
+            std::thread::spawn(move || self.input_loop(g));
         }
     }
 
@@ -216,8 +294,9 @@ impl Metrics {
         let stream = dev.build_input_stream(
             &cfg.into(),
             move |data: &[f32], _| {
+                let gain = me.audio_gain();
                 for frame in data.chunks(channels) {
-                    an.push(frame.iter().sum::<f32>() / channels as f32);
+                    an.push(frame.iter().sum::<f32>() / channels as f32, gain);
                     if let Some(bands) = an.take() {
                         *me.bands.lock().unwrap() = bands;
                     }
@@ -231,6 +310,101 @@ impl Metrics {
             std::thread::sleep(Duration::from_millis(100));
         }
         Ok(())
+    }
+
+    #[cfg(windows)]
+    fn screen_loop(&self, g: u32) {
+        const SRCCOPY: u32 = 0x00CC_0020;
+        const HALFTONE: i32 = 4;
+        unsafe {
+            let bmi = BitmapInfoHeader {
+                bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
+                bi_width: 8,
+                bi_height: -4, // top-down
+                bi_planes: 1,
+                bi_bit_count: 32,
+                bi_compression: 0,
+                bi_size_image: 0,
+                bi_x_pels_per_meter: 0,
+                bi_y_pels_per_meter: 0,
+                bi_clr_used: 0,
+                bi_clr_important: 0,
+            };
+            let hdc_screen = GetDC(std::ptr::null_mut());
+            if hdc_screen.is_null() {
+                return;
+            }
+            let hdc_mem = CreateCompatibleDC(hdc_screen);
+            let mut bits: *mut u8 = std::ptr::null_mut();
+            let hbm = CreateDIBSection(hdc_mem, &bmi, 0, &mut bits, std::ptr::null_mut(), 0);
+            if hdc_mem.is_null() || hbm.is_null() || bits.is_null() {
+                if !hbm.is_null() { DeleteObject(hbm); }
+                if !hdc_mem.is_null() { DeleteDC(hdc_mem); }
+                ReleaseDC(std::ptr::null_mut(), hdc_screen);
+                return;
+            }
+            let old = SelectObject(hdc_mem, hbm);
+            SetStretchBltMode(hdc_mem, HALFTONE);
+            while self.generation.load(Ordering::Relaxed) == g {
+                let sw = GetSystemMetrics(0).max(1);
+                let sh = GetSystemMetrics(1).max(1);
+                if StretchBlt(hdc_mem, 0, 0, 8, 4, hdc_screen, 0, 0, sw, sh, SRCCOPY) != 0 {
+                    let px = std::slice::from_raw_parts(bits, 8 * 4 * 4);
+                    let mut grid = [[(0u8, 0u8, 0u8); 8]; 4];
+                    for row in 0..4 {
+                        for col in 0..8 {
+                            let idx = (row * 8 + col) * 4;
+                            grid[row][col] = (px[idx + 2], px[idx + 1], px[idx]);
+                        }
+                    }
+                    if let Ok(mut sg) = self.screen_grid.lock() {
+                        *sg = grid;
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(55));
+            }
+            SelectObject(hdc_mem, old);
+            DeleteObject(hbm);
+            DeleteDC(hdc_mem);
+            ReleaseDC(std::ptr::null_mut(), hdc_screen);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn screen_loop(&self, g: u32) {
+        while self.generation.load(Ordering::Relaxed) == g {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    #[cfg(windows)]
+    fn input_loop(&self, g: u32) {
+        let mut last_tick = 0u32;
+        let mut level = 0.0f32;
+        while self.generation.load(Ordering::Relaxed) == g {
+            let mut lii = LastInputInfo {
+                cb_size: std::mem::size_of::<LastInputInfo>() as u32,
+                dw_time: 0,
+            };
+            let ok = unsafe { GetLastInputInfo(&mut lii) } != 0;
+            if ok && lii.dw_time != last_tick {
+                if last_tick != 0 {
+                    level = 1.0;
+                }
+                last_tick = lii.dw_time;
+            } else {
+                level *= 0.84;
+            }
+            put(&self.input_pulse, level.clamp(0.0, 1.0));
+            std::thread::sleep(Duration::from_millis(28));
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn input_loop(&self, g: u32) {
+        while self.generation.load(Ordering::Relaxed) == g {
+            std::thread::sleep(Duration::from_millis(200));
+        }
     }
 }
 
@@ -266,14 +440,14 @@ impl Analyzer {
         }
     }
 
-    fn push(&mut self, s: f32) {
+    fn push(&mut self, s: f32, gain: f32) {
         self.buf.push(s);
         if self.buf.len() == FRAMES {
             let mut data: Vec<Complex<f32>> = self.buf.iter().zip(&self.window).map(|(s, w)| Complex::new(s * w, 0.0)).collect();
             self.buf.clear();
             self.fft.process(&mut data);
             for (i, &(a, b)) in self.ranges.iter().enumerate() {
-                let raw = if b > a { (1.0 + data[a..b].iter().map(|c| c.norm()).sum::<f32>() / (b - a) as f32 * 50.0).ln() } else { 0.0 };
+                let raw = if b > a { (1.0 + data[a..b].iter().map(|c| c.norm()).sum::<f32>() / (b - a) as f32 * 50.0 * gain).ln() } else { 0.0 };
                 self.peak[i] = (self.peak[i] * 0.995).max(raw.max(0.3));
                 let new = (raw / self.peak[i]).clamp(0.0, 1.0).powi(3);
                 let old = self.bands[i];

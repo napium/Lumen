@@ -114,15 +114,30 @@ impl Device for Board {
     }
 
     fn led_count(&self) -> usize {
-        1
+        ZONES.len()
     }
 
     fn led_positions(&self) -> Vec<(f32, f32)> {
-        vec![(X_BOARD, 0.5)]
+        vec![
+            (0.24, 0.72), // io (Back I/O Shield links oben)
+            (0.32, 0.80), // cpu_led (oben mitte)
+            (0.40, 0.30), // pch (Chipset rechts unten)
+            (0.28, 0.36), // pcie (Mitte links)
+            (0.26, 0.20), // led_c1 (Header unten)
+            (0.34, 0.18), // d_led1 (ARGB unten)
+            (0.38, 0.78), // d_led2 (ARGB oben)
+        ]
     }
 
     fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
-        self.set_all(colors.first().copied().unwrap_or((0, 0, 0)))
+        if colors.len() <= 1 {
+            return self.set_all(colors.first().copied().unwrap_or((0, 0, 0)));
+        }
+        for (i, &z) in ZONES.iter().enumerate() {
+            let c = colors.get(i).copied().or_else(|| colors.first().copied()).unwrap_or((0, 0, 0));
+            self.set_zone(z, c)?;
+        }
+        self.apply()
     }
 
     fn show(&mut self, fx: Fx, t: f32) -> Result<()> {

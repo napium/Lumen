@@ -1,12 +1,16 @@
 //! Effekte (siehe effects.py): `fx(t, x, y, dev)`; x = 0 (Front, links) .. 1 (hinten, rechts), y = 0 (unten) .. 1 (oben).
 
 use crate::metrics::{Metrics, BANDS};
-use crate::tetris::TetrisGame;
+use crate::tetris::{front_fan_ring_sample, FanTetrisGame, TetrisGame};
 use crate::Rgb;
 use std::f32::consts::PI;
 use std::sync::Mutex;
 
-pub const NAMES: &[&str] = &["static", "gradient", "rainbow", "breathe", "comet", "fire", "aurora", "tetris", "cpu", "gpu", "ram", "temp", "system", "audio", "off"];
+pub const NAMES: &[&str] = &[
+    "static", "gradient", "rainbow", "breathe", "comet", "fire", "aurora",
+    "tetris", "tetris_fans", "ambilight", "reactive",
+    "cpu", "gpu", "ram", "temp", "system", "audio", "audio_pulse", "audio_vu", "off",
+];
 
 pub type Boxed = Box<dyn Fn(f32, f32, f32, &str) -> Rgb + Sync + Send>;
 
@@ -53,6 +57,10 @@ fn level(v: f32, dev: &str, y: f32, color: Rgb) -> Rgb {
 }
 
 pub fn make(name: &str, color: Option<Rgb>, speed: f32, m: &'static Metrics) -> Option<Boxed> {
+    make_with_stops(name, color, &[], speed, m)
+}
+
+pub fn make_with_stops(name: &str, color: Option<Rgb>, stops: &[Rgb], speed: f32, m: &'static Metrics) -> Option<Boxed> {
     Some(match name {
         "static" => {
             let c = color.unwrap_or((255, 255, 255));
@@ -60,12 +68,24 @@ pub fn make(name: &str, color: Option<Rgb>, speed: f32, m: &'static Metrics) -> 
         }
         "off" => Box::new(|_, _, _, _| (0, 0, 0)),
         "gradient" => {
-            let c1 = color.unwrap_or((0, 229, 255));
-            let c2 = ((255 - c1.0).max(40), (c1.2 / 2).max(20), (255 - c1.2).max(80));
+            let palette: Vec<Rgb> = if stops.len() >= 2 {
+                stops.to_vec()
+            } else {
+                let c1 = color.unwrap_or((0, 229, 255));
+                let c2 = ((255 - c1.0).max(40), (c1.2 / 2).max(20), (255 - c1.2).max(80));
+                vec![c1, c2]
+            };
             Box::new(move |t, x, _, _| {
-                let k = 0.5 + 0.5 * ((x - t * speed) * 2.0 * PI).sin();
-                let mix = |a: u8, b: u8| ((a as f32 * k) + (b as f32 * (1.0 - k))) as u8;
-                (mix(c1.0, c2.0), mix(c1.1, c2.1), mix(c1.2, c2.2))
+                let pos = (x - t * speed).rem_euclid(1.0);
+                let n = palette.len();
+                let scaled = pos * n as f32;
+                let i0 = (scaled.floor() as usize) % n;
+                let i1 = (i0 + 1) % n;
+                let frac = scaled - scaled.floor();
+                let a = palette[i0];
+                let b = palette[i1];
+                let mix = |u: u8, v: u8| ((u as f32) * (1.0 - frac) + (v as f32) * frac).round() as u8;
+                (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
             })
         }
         "rainbow" => Box::new(move |t, x, _, _| hsv(x - t * speed, 1.0, 1.0)),
@@ -94,18 +114,44 @@ pub fn make(name: &str, color: Option<Rgb>, speed: f32, m: &'static Metrics) -> 
             hsv(hue, v.powf(1.5), 1.0)
         }),
         "tetris" => {
-            let game = Mutex::new(TetrisGame::new());
+            let ram_game = Mutex::new(TetrisGame::new());
             Box::new(move |_, x, y, dev| {
-                let mut g = game.lock().unwrap();
+                let mut g = ram_game.lock().unwrap();
                 g.tick_if_due(speed);
                 if dev == "ram" {
-                    // RAM x = 0.62..0.78 (4 Module), y = 0.0 (unten) .. 1.0 (oben)
                     let col = (((x - 0.62) / (0.78 - 0.62)) * 3.0).round().clamp(0.0, 3.0) as usize;
                     let row = ((1.0 - y) * 9.0).round().clamp(0.0, 9.0) as usize;
                     g.sample(col, row)
                 } else {
                     mul(g.active_color(), 0.25)
                 }
+            })
+        }
+        "tetris_fans" => {
+            let fan_game = Mutex::new(FanTetrisGame::new());
+            Box::new(move |_, x, y, dev| {
+                let mut g = fan_game.lock().unwrap();
+                g.tick_if_due(speed);
+                if (dev == "fans" || dev == "fans_front") && x < 0.20 {
+                    let fan_from_top = if y > 0.70 { 0 } else if y > 0.30 { 1 } else { 2 };
+                    let cy = [0.90f32, 0.50, 0.10][fan_from_top];
+                    let dx = (x - 0.04) / 0.03;
+                    let dy = (y - cy) / 0.08;
+                    let a = dy.atan2(dx).rem_euclid(2.0 * PI);
+                    let led_idx = ((a / (2.0 * PI)) * 8.0).round() as usize % 8;
+                    front_fan_ring_sample(&g, fan_from_top, led_idx)
+                } else {
+                    mul(g.active_color(), 0.25)
+                }
+            })
+        }
+        "ambilight" => Box::new(move |_, x, y, _| m.screen_sample(x, y)),
+        "reactive" => {
+            let base = color.unwrap_or((0, 229, 255));
+            Box::new(move |t, x, _, _| {
+                let p = m.input_pulse();
+                let wave = 0.5 + 0.5 * ((x - t * speed) * 2.0 * PI).sin();
+                mul(base, (0.06 + 0.94 * p * (0.45 + 0.55 * wave)).clamp(0.0, 1.0))
             })
         }
         "cpu" => Box::new(move |_, _, y, dev| {
@@ -146,6 +192,21 @@ pub fn make(name: &str, color: Option<Rgb>, speed: f32, m: &'static Metrics) -> 
             }
             mul(color, 0.04 + 0.96 * v)
         }),
+        "audio_pulse" => {
+            let base = color;
+            Box::new(move |_, x, _, _| {
+                let b = m.bands();
+                let bass = b[..4].iter().sum::<f32>() / 4.0;
+                let col = base.unwrap_or_else(|| hsv(0.62 - 0.55 * bass + x * 0.12, 1.0, 1.0));
+                mul(col, 0.04 + 0.96 * bass.clamp(0.0, 1.0))
+            })
+        }
+        "audio_vu" => Box::new(move |_, _, y, _| {
+            let b = m.bands();
+            let avg = (b.iter().sum::<f32>() / BANDS as f32).clamp(0.0, 1.0);
+            let col = heat_color(y);
+            if y <= avg { col } else { mul(col, 0.03) }
+        }),
         _ => return None,
     })
 }
@@ -156,7 +217,9 @@ pub fn needs(name: &str) -> &'static [&'static str] {
         "cpu" | "ram" => &["sys"],
         "gpu" => &["gpu"],
         "system" => &["sys", "gpu"],
-        "audio" => &["audio"],
+        "audio" | "audio_pulse" | "audio_vu" => &["audio"],
+        "ambilight" => &["screen"],
+        "reactive" => &["input"],
         _ => &[],
     }
 }

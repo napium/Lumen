@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["rgb-core", "rgb-cli", "rgb-gui", "rgb-tauri"]
+members = ["rgb-core", "rgb-cli", "rgb-tauri"]
 
 [workspace.package]
 version = "0.1.0"

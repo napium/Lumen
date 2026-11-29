@@ -29,7 +29,18 @@ fn process_name(pid: u32) -> Option<String> {
 }
 
 #[cfg(windows)]
-pub fn player_active(name: &str) -> Result<bool> {
+pub fn player_active(spec: &str) -> Result<bool> {
+    let spec = spec.trim();
+    if spec.is_empty() {
+        return Ok(false);
+    }
+    let any_mode = spec == "*" || spec.eq_ignore_ascii_case("all") || spec.eq_ignore_ascii_case("jede");
+    let targets: Vec<String> = spec
+        .split([',', ';'])
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED); // false, wenn der Thread schon initialisiert ist
         let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -39,8 +50,15 @@ pub fn player_active(name: &str) -> Result<bool> {
         for i in 0..sessions.GetCount()? {
             let ctl = sessions.GetSession(i)?;
             let pid = ctl.cast::<IAudioSessionControl2>()?.GetProcessId()?;
-            if pid == 0 || !process_name(pid).is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            if pid == 0 {
                 continue;
+            }
+            if !any_mode {
+                let Some(pname) = process_name(pid) else { continue };
+                let lower = pname.to_ascii_lowercase();
+                if !targets.iter().any(|t| t == &lower) {
+                    continue;
+                }
             }
             if ctl.cast::<IAudioMeterInformation>()?.GetPeakValue()? > 0.001 {
                 return Ok(true);

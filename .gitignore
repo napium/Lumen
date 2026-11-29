@@ -5,3 +5,4 @@ __pycache__/
 rust/target/
 .antigravity/
 pawnio/
+SpectraSync.log*

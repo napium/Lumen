@@ -3,9 +3,6 @@
 use crate::Rgb;
 use std::time::Instant;
 
-const W: usize = 4;
-const H: usize = 10;
-
 type Cells = Vec<(i32, i32)>;
 
 const SHAPES: [&[(i32, i32)]; 7] = [
@@ -36,12 +33,12 @@ fn normalize(cells: &[(i32, i32)]) -> Cells {
     out
 }
 
-fn rotations(kind: usize) -> Vec<Cells> {
+fn rotations(kind: usize, w: i32) -> Vec<Cells> {
     let mut out = Vec::new();
     let mut cur = normalize(SHAPES[kind]);
     for _ in 0..4 {
         let max_x = cur.iter().map(|c| c.0).max().unwrap_or(0);
-        if max_x < W as i32 && !out.contains(&cur) {
+        if max_x < w && !out.contains(&cur) {
             out.push(cur.clone());
         }
         let rot: Cells = cur.iter().map(|&(x, y)| (-y, x)).collect();
@@ -50,7 +47,7 @@ fn rotations(kind: usize) -> Vec<Cells> {
     out
 }
 
-fn fits(board: &[[Option<u8>; W]; H], cells: &[(i32, i32)], ox: i32, oy: i32) -> bool {
+fn fits<const W: usize, const H: usize>(board: &[[Option<u8>; W]; H], cells: &[(i32, i32)], ox: i32, oy: i32) -> bool {
     cells.iter().all(|&(cx, cy)| {
         let x = ox + cx;
         let y = oy + cy;
@@ -58,7 +55,7 @@ fn fits(board: &[[Option<u8>; W]; H], cells: &[(i32, i32)], ox: i32, oy: i32) ->
     })
 }
 
-fn drop_y(board: &[[Option<u8>; W]; H], cells: &[(i32, i32)], ox: i32) -> i32 {
+fn drop_y<const W: usize, const H: usize>(board: &[[Option<u8>; W]; H], cells: &[(i32, i32)], ox: i32) -> i32 {
     let mut y = -4;
     while fits(board, cells, ox, y + 1) {
         y += 1;
@@ -66,7 +63,7 @@ fn drop_y(board: &[[Option<u8>; W]; H], cells: &[(i32, i32)], ox: i32) -> i32 {
     y
 }
 
-fn place(board: &[[Option<u8>; W]; H], cells: &[(i32, i32)], ox: i32, oy: i32, kind: u8) -> [[Option<u8>; W]; H] {
+fn place<const W: usize, const H: usize>(board: &[[Option<u8>; W]; H], cells: &[(i32, i32)], ox: i32, oy: i32, kind: u8) -> [[Option<u8>; W]; H] {
     let mut b = *board;
     for &(cx, cy) in cells {
         let x = ox + cx;
@@ -78,7 +75,7 @@ fn place(board: &[[Option<u8>; W]; H], cells: &[(i32, i32)], ox: i32, oy: i32, k
     b
 }
 
-fn clear_lines(board: &[[Option<u8>; W]; H]) -> ([[Option<u8>; W]; H], usize) {
+fn clear_lines<const W: usize, const H: usize>(board: &[[Option<u8>; W]; H]) -> ([[Option<u8>; W]; H], usize) {
     let mut next = [[None; W]; H];
     let mut dst = H;
     let mut cleared = 0;
@@ -93,7 +90,7 @@ fn clear_lines(board: &[[Option<u8>; W]; H]) -> ([[Option<u8>; W]; H], usize) {
     (next, cleared)
 }
 
-fn score_board(board: &[[Option<u8>; W]; H], cleared: usize) -> f32 {
+fn score_board<const W: usize, const H: usize>(board: &[[Option<u8>; W]; H], cleared: usize) -> f32 {
     let mut heights = [0i32; W];
     let mut holes = 0i32;
     for x in 0..W {
@@ -111,9 +108,9 @@ fn score_board(board: &[[Option<u8>; W]; H], cleared: usize) -> f32 {
     cleared as f32 * 8.0 - holes as f32 * 6.0 - sum_h as f32 * 0.6 - bump as f32 * 0.8 - max_h as f32 * 0.5
 }
 
-fn best_move(board: &[[Option<u8>; W]; H], kind: usize) -> Option<(usize, i32, i32)> {
+fn best_move<const W: usize, const H: usize>(board: &[[Option<u8>; W]; H], kind: usize) -> Option<(usize, i32, i32)> {
     let mut best: Option<(f32, usize, i32, i32)> = None;
-    for (ri, cells) in rotations(kind).iter().enumerate() {
+    for (ri, cells) in rotations(kind, W as i32).iter().enumerate() {
         let max_x = cells.iter().map(|c| c.0).max().unwrap_or(0);
         for ox in 0..=(W as i32 - 1 - max_x) {
             let oy = drop_y(board, cells, ox);
@@ -137,7 +134,7 @@ enum Phase {
     GameOver { ticks: u8 },
 }
 
-pub struct TetrisGame {
+pub struct TetrisBoard<const W: usize, const H: usize> {
     board: [[Option<u8>; W]; H],
     bag: Vec<u8>,
     rng: u64,
@@ -152,7 +149,10 @@ pub struct TetrisGame {
     grid: [[Rgb; W]; H],
 }
 
-impl TetrisGame {
+pub type TetrisGame = TetrisBoard<4, 10>;
+pub type FanTetrisGame = TetrisBoard<3, 9>;
+
+impl<const W: usize, const H: usize> TetrisBoard<W, H> {
     pub fn new() -> Self {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -199,7 +199,7 @@ impl TetrisGame {
 
     fn spawn_next(&mut self) {
         let kind = self.draw_kind();
-        let rots = rotations(kind as usize);
+        let rots = rotations(kind as usize, W as i32);
         if let Some((ri, tx, ty)) = best_move(&self.board, kind as usize) {
             let cells = rots[ri].clone();
             let max_cx = cells.iter().map(|c| c.0).max().unwrap_or(0);
@@ -312,4 +312,12 @@ impl TetrisGame {
     pub fn active_color(&self) -> Rgb {
         COLORS[self.kind as usize]
     }
+}
+
+/// Bildet eine Ring-LED (0..7) der 3 Frontlüfter auf die 3x3-Zelle eines Frontlüfters ab.
+pub fn front_fan_ring_sample(game: &FanTetrisGame, fan_from_top: usize, led_idx: usize) -> Rgb {
+    // Wie in tetris_fans.py: im Uhrzeigersinn ab 1:30 Uhr
+    const RING: [(usize, usize); 8] = [(2, 0), (2, 1), (2, 2), (1, 2), (0, 2), (0, 1), (0, 0), (1, 0)];
+    let (x, y) = RING[led_idx % 8];
+    game.sample(x, fan_from_top * 3 + y)
 }

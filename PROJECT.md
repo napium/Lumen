@@ -172,26 +172,28 @@ Wir verfolgen einen zweistufigen Ansatz:
 
 ### Phase 2: Portierung nach Rust (Stand: Produktivbetrieb mit Tauri-v2-App)
 * Workspace `rust\` mit:
-  * `rgb-core`: Treiber (`board`, `fans`, `aio`, `ram` via PawnIO, `gpu` via ADL, `pad` USB), Effekte (inkl. `gradient` und `tetris` für den RAM), Metriken (CPU/RAM via WinAPI, GPU-Last, Audio-FFT via `cpal` + `rustfft`), Config & Player-Erkennung.
+  * `rgb-core`: Treiber (`board` 7 Zonen, `fans`, `aio`, `ram` via PawnIO, `gpu` 5 Zonen via ADL, `pad` USB, `macropad` via VialRGB Raw HID), Effekte (`static`, `gradient` Multi-Stop, `rainbow`, `breathe`, `comet`, `fire`, `aurora`, `tetris` RAM, `tetris_fans` Frontlüfter, `ambilight` Screen-Sync, `reactive`, `cpu`, `gpu`, `ram`, `temp`, `system`, `audio`, `audio_pulse`, `audio_vu`), Metriken (CPU/RAM, GPU-Last, Audio-FFT mit Gain, Screen-Sampler, Input-Puls), Config & Multi-Player-Erkennung (`Spotify.exe, vlc.exe` oder `*`).
   * `rgb-cli`: `rgb.exe` (CLI) und `rgb-daemon.exe` (fensterloser Hintergrunddienst ohne UI).
-  * `rgb-tauri` (`SpectraSync`): Einheitliche Tauri-v2-Desktop-App (`rust\target\release\SpectraSync.exe`) mit eigenem Hardware-Render-Loop, Auto-Audio (`Spotify.exe`), DualSense-USB-Hotplug, Prisma-Icon, Offline-/Hardware-Beleuchtung (`apply_hardware` inkl. Flash-Speicherung für Mainboard/GPU und Controller-Speicher für Node CORE/RAM) und System-Tray (`--minimized` für Autostart; Schließen minimiert in den Tray, *Beenden* aktiviert je nach Einstellung die Hardware-Beleuchtung oder schaltet alle LEDs aus).
-* **Tauri-UI (`rust\rgb-tauri\ui\`):** Minimalistischer Dark Mode im 3-Spalten-Layout:
-  * Header: Profil-Switcher (`rgb_profiles.json` + Sync nach `rgb_config.json`), Auto-Audio-Toggle, Layout-Reset.
-  * Linke Sidebar: Geräte mit Status/An-Aus/Helligkeit, getrennte Lüfter-Karten (*Hecklüfter*, *Lüfter Oben 2×*, *Frontlüfter 3×*) und Gruppen/Zonen.
-  * Mitte: Interaktiver 2D-HTML5-Canvas (30-FPS-Channel-Streaming bei sichtbarem Fenster; Drag-&-Drop-Layout, Per-LED-Auswahl & Auswahlrechteck).
-  * Rechte Sidebar: Kontextabhängiger Effekt-Inspector (Global / Gruppe / Gerät / Einzelfarbe).
-  * Footer: Live-Render-FPS, Geräteanzahl und System-Sensoren.
-* Build: `cd rust; cargo build --release -p rgb-tauri` -> `rust\target\release\SpectraSync.exe` (als Administrator / über Aufgabenplanung ausführen).
+  * `rgb-tauri` (`SpectraSync`): Einheitliche Tauri-v2-Desktop-App (`rust\target\release\SpectraSync.exe`) mit eigenem Multi-Layer-Render-Loop (Compositor + 380 ms Crossfades + Gamma/Weißabgleich), Auto-Reconnect für alle Treiber, Power-/Lock-Screen-Stealth, Regel-Engine (`process`/`time`/`temp`), Temp-Wächter, lokaler HTTP-API (`127.0.0.1:27182`), rotierendem File-Log (`SpectraSync.log`), Single-Instance-Schutz, deklarativer `hardware.json`-Unterstützung und dynamischem System-Tray.
+* **Tauri-UI (`rust\rgb-tauri\ui\`):** Hardware-Studio Dark Mode im 3-Spalten-Layout:
+  * Header: Profil-Switcher + Profil-Verwaltung (Duplizieren, Umbenennen, Löschen, JSON-Import/Export), Undo/Redo (`Strg+Z`/`Strg+Y`), Einstellungen-Modal (Autostart, Auto-Audio Pro, Regeln, API, `hardware.json`-Export).
+  * Linke Sidebar: Geräte mit SVG-Icons, animierten Switches, Kalibrierung (Gamma/Weißabgleich) & Gruppenverwaltung.
+  * Mitte: Interaktiver 2D-HTML5-Canvas mit echten Hardware-Silhouetten, PC-Gehäuse-Kontur, Snap-Ausrichtung, Zoom/Pan und Hover-Test-Blitz.
+  * Rechte Sidebar: Effekt-Karten-Grid, Multi-Stop-Gradient-Editor, Compositor-Overlay-Ebene und Offline-Hardware-Beleuchtung.
+  * Footer: Live-FPS, klickbarer Diagnose- & Log-Button, 16-Band-Audio-Equalizer und Telemetrie-Balken.
+* Build: `cd rust; cargo build --release -p rgb-tauri` -> `rust\target\release\SpectraSync.exe` (enthält `requireAdministrator`-Manifest für PawnIO-RAM-Zugriff).
 * Die Aufgabe **"RGB Daemon"** in der Aufgabenplanung startet `rust\target\release\SpectraSync.exe --minimized`.
 * **Vorlage für andere PCs:** `TEMPLATE_GUIDE.md` + `scripts\discover_hardware.py` (Read-Only Hardware-Scan) + `scripts\make_icons.py` (Multi-Size-Icon-Generator).
 * Die Python-Version bleibt als Referenz im Ordner.
 
 ---
 
-## 5. Nächste Schritte
+## 5. Produkt-Roadmap & Ausbauplan (Masterplan)
 
-1. ~~Gemeinsame CLI / Effekt-Loop~~ – fertig.
-2. ~~Rust-Portierung (Geräte, Effekte, Daemon)~~ – fertig.
-3. ~~Desktop-Oberfläche (Tauri v2 mit 2D-Live-Canvas, Profilen & Tray)~~ – fertig.
-4. **Slipstream-Headset** (pausiert, siehe Abschnitt D).
-5. **Lüfter-Tetris** (`tetris_fans.py` optional nach `rust\rgb-core\src\tetris.rs` portieren) und weitere Effekte direkt in `effects.rs`.
+Alle fünf Ausbauphasen (A–E) sind implementiert und verifiziert:
+- **Phase A (Fundament & Release):** GitHub-Release-Workflow (Windows `.exe`/Setup + Linux `.AppImage` + Checksummen), `macropad` in Offline-Liste, dynamisches Tray-Menü, Profil-/Gruppen-CRUD, Single-Instance-Schutz, File-Logger (`SpectraSync.log`) + Diagnose-Modal.
+- **Phase B (Studio-UI & Animationen):** Hardware-Studio-Design, SVG-Geräte-Icons, animierte Switches/Sliders, Undo/Redo & Shortcuts, Multi-Stop-Gradient-Editor, Effekt-Karten, echte Hardware-Silhouetten + Gehäuse-Raster/Snap/Zoom/Hover-Test, weiche 380-ms-Crossfades, 16-Band-Equalizer & Telemetrie-Balken.
+- **Phase C (Profi-Engine):** Compositor-Overlay-Ebene (`add`/`alpha`/`mask`/`normal`), Gamma- & Weißabgleich-Kalibrierung, Lüfter-Tetris (`tetris_fans`), Screen-Sync (`ambilight`), `audio_pulse`/`audio_vu` + Gain, Eingabe-Puls (`reactive`) und Benachrichtigungs-Flash.
+- **Phase D (System-Intelligenz):** Windows-Lock-Screen-/Standby-Stealth (`system.rs`), Auto-Reconnect für alle Treiber, Multi-Player-Audio (`*` / Liste), Wassertemp-Wächter und Regel-Engine (Prozess/Uhrzeit/Temperatur).
+- **Phase E (Baukasten & API):** Deklarative `hardware.json`, lokale HTTP-API (`127.0.0.1:27182`: `/status`, `/profile`, `/brightness`, `/notify`, `/off`), 7-Zonen-Board & 5-Zonen-GPU, veraltete `rgb-gui` entfernt.
+- **Weiterhin pausiert (niedrige Priorität):** Slipstream-Headset (`0x1B1C:0x0A40`, erfordert USBPcap-Mitschnitt von iCUE).

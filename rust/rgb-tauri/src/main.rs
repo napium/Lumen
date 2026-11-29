@@ -1,25 +1,32 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod api;
 mod engine;
+mod logger;
 mod state;
+mod system;
 
-use engine::{DeviceMeta, Engine, HardwareApplyReport, PreviewPacket, TelemetrySnapshot};
-use state::{EffectConfig, HardwareSettings, Profile, ProfileStore};
+use engine::{DeviceMeta, DiagnosticsReport, Engine, HardwareApplyReport, PreviewPacket, TelemetrySnapshot};
+use state::{export_card_specs, AutomationSettings, EffectConfig, HardwareSettings, Profile, ProfileStore};
 use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 use std::process::Command;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::ipc::Channel;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, Wry, WindowEvent};
 
 struct AppHandleState {
     engine: Arc<Engine>,
+    tray: Mutex<Option<TrayIcon>>,
+    tray_profiles: Mutex<BTreeMap<String, String>>,
 }
 
 #[tauri::command]
@@ -66,6 +73,8 @@ fn set_device_settings(
     group: Option<String>,
     override_effect: Option<Option<EffectConfig>>,
     canvas_pos: Option<[f32; 2]>,
+    gamma: Option<f32>,
+    white_balance: Option<[u8; 3]>,
 ) -> Result<ProfileStore, String> {
     {
         let mut st = state.engine.store.write().unwrap();
@@ -84,6 +93,12 @@ fn set_device_settings(
         }
         if let Some(v) = canvas_pos {
             dev.canvas_pos = Some(v);
+        }
+        if let Some(v) = gamma {
+            dev.gamma = v.clamp(0.5, 2.8);
+        }
+        if let Some(v) = white_balance {
+            dev.white_balance = v;
         }
     }
     state.engine.persist().map_err(|e| e.to_string())?;
@@ -136,10 +151,13 @@ fn clear_all_led_overrides(state: State<'_, AppHandleState>, device_id: Option<S
 
 #[tauri::command]
 fn set_audio_settings(
+    app: AppHandle,
     state: State<'_, AppHandleState>,
     auto_audio: bool,
     player: String,
     stop_delay: f32,
+    audio_mode: Option<String>,
+    audio_gain: Option<f32>,
 ) -> Result<ProfileStore, String> {
     {
         let mut st = state.engine.store.write().unwrap();
@@ -147,13 +165,27 @@ fn set_audio_settings(
         active.auto_audio = auto_audio;
         active.player = player;
         active.stop_delay = stop_delay;
+        if let Some(m) = audio_mode {
+            active.audio_mode = m;
+        }
+        if let Some(g) = audio_gain {
+            active.audio_gain = g.clamp(0.25, 3.0);
+        }
     }
     state.engine.persist().map_err(|e| e.to_string())?;
+    sync_tray_menu(&app, &state);
     Ok(state.engine.store.read().unwrap().clone())
 }
 
 #[tauri::command]
-fn switch_profile(state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
+fn trigger_notify(state: State<'_, AppHandleState>, color: String, duration_ms: Option<u64>) -> Result<(), String> {
+    let rgb = rgb_core::parse_color(&color).map_err(|e| e.to_string())?;
+    state.engine.trigger_notify_flash(rgb, duration_ms.unwrap_or(650));
+    Ok(())
+}
+
+#[tauri::command]
+fn switch_profile(app: AppHandle, state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
     {
         let mut st = state.engine.store.write().unwrap();
         if !st.profiles.iter().any(|p| p.name == name) {
@@ -162,11 +194,12 @@ fn switch_profile(state: State<'_, AppHandleState>, name: String) -> Result<Prof
         st.active_profile = name;
     }
     state.engine.persist().map_err(|e| e.to_string())?;
+    sync_tray_menu(&app, &state);
     Ok(state.engine.store.read().unwrap().clone())
 }
 
 #[tauri::command]
-fn save_profile_as(state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
+fn save_profile_as(app: AppHandle, state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err("Profilname darf nicht leer sein".into());
@@ -183,7 +216,200 @@ fn save_profile_as(state: State<'_, AppHandleState>, name: String) -> Result<Pro
         st.active_profile = name;
     }
     state.engine.persist().map_err(|e| e.to_string())?;
+    sync_tray_menu(&app, &state);
     Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn rename_profile(app: AppHandle, state: State<'_, AppHandleState>, old_name: String, new_name: String) -> Result<ProfileStore, String> {
+    let new_name = new_name.trim().to_string();
+    if new_name.is_empty() {
+        return Err("Profilname darf nicht leer sein".into());
+    }
+    {
+        let mut st = state.engine.store.write().unwrap();
+        if old_name != new_name && st.profiles.iter().any(|p| p.name == new_name) {
+            return Err(format!("Profil '{new_name}' existiert bereits"));
+        }
+        let prof = st
+            .profiles
+            .iter_mut()
+            .find(|p| p.name == old_name)
+            .ok_or_else(|| format!("Profil '{old_name}' nicht gefunden"))?;
+        prof.name = new_name.clone();
+        if st.active_profile == old_name {
+            st.active_profile = new_name;
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    sync_tray_menu(&app, &state);
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn delete_profile(app: AppHandle, state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        if st.profiles.len() <= 1 {
+            return Err("Mindestens ein Profil muss erhalten bleiben".into());
+        }
+        let pos = st
+            .profiles
+            .iter()
+            .position(|p| p.name == name)
+            .ok_or_else(|| format!("Profil '{name}' nicht gefunden"))?;
+        st.profiles.remove(pos);
+        if st.active_profile == name {
+            st.active_profile = st.profiles[0].name.clone();
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    sync_tray_menu(&app, &state);
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn duplicate_profile(app: AppHandle, state: State<'_, AppHandleState>, source_name: String, new_name: String) -> Result<ProfileStore, String> {
+    let new_name = new_name.trim().to_string();
+    if new_name.is_empty() {
+        return Err("Profilname darf nicht leer sein".into());
+    }
+    {
+        let mut st = state.engine.store.write().unwrap();
+        if st.profiles.iter().any(|p| p.name == new_name) {
+            return Err(format!("Profil '{new_name}' existiert bereits"));
+        }
+        let mut copy = st
+            .profiles
+            .iter()
+            .find(|p| p.name == source_name)
+            .ok_or_else(|| format!("Profil '{source_name}' nicht gefunden"))?
+            .clone();
+        copy.name = new_name.clone();
+        st.profiles.push(copy);
+        st.active_profile = new_name;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    sync_tray_menu(&app, &state);
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn export_profile_json(state: State<'_, AppHandleState>, name: String) -> Result<String, String> {
+    let st = state.engine.store.read().unwrap();
+    let prof = st
+        .profiles
+        .iter()
+        .find(|p| p.name == name)
+        .ok_or_else(|| format!("Profil '{name}' nicht gefunden"))?;
+    serde_json::to_string_pretty(prof).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn import_profile_json(app: AppHandle, state: State<'_, AppHandleState>, json: String) -> Result<ProfileStore, String> {
+    let mut prof: Profile = serde_json::from_str(&json).map_err(|e| format!("Ungültiges Profil-JSON: {e}"))?;
+    prof.name = prof.name.trim().to_string();
+    if prof.name.is_empty() {
+        prof.name = "Importiert".into();
+    }
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let mut name = prof.name.clone();
+        if st.profiles.iter().any(|p| p.name == name) {
+            name = format!("{} (Import)", prof.name);
+            prof.name = name.clone();
+        }
+        if let Some(existing) = st.profiles.iter_mut().find(|p| p.name == name) {
+            *existing = prof;
+        } else {
+            st.profiles.push(prof);
+        }
+        st.active_profile = name;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    sync_tray_menu(&app, &state);
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn rename_group(state: State<'_, AppHandleState>, old_name: String, new_name: String) -> Result<ProfileStore, String> {
+    let new_name = new_name.trim().to_string();
+    if new_name.is_empty() {
+        return Err("Gruppenname darf nicht leer sein".into());
+    }
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let active = st.active_mut();
+        if old_name != new_name && active.groups.contains_key(&new_name) {
+            return Err(format!("Gruppe '{new_name}' existiert bereits"));
+        }
+        let eff = active
+            .groups
+            .remove(&old_name)
+            .ok_or_else(|| format!("Gruppe '{old_name}' nicht gefunden"))?;
+        active.groups.insert(new_name.clone(), eff);
+        for d in active.devices.values_mut() {
+            if d.group == old_name {
+                d.group = new_name.clone();
+            }
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn delete_group(state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let active = st.active_mut();
+        active.groups.remove(&name);
+        for d in active.devices.values_mut() {
+            if d.group == name {
+                d.group.clear();
+            }
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn flash_led(state: State<'_, AppHandleState>, device_id: String, led_index: usize) {
+    state.engine.trigger_flash(device_id, led_index);
+}
+
+#[tauri::command]
+fn export_hardware_layout() -> Result<String, String> {
+    export_card_specs()
+        .map(|p| p.display().to_string())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_diagnostics(state: State<'_, AppHandleState>) -> DiagnosticsReport {
+    state.engine.diagnostics()
+}
+
+#[tauri::command]
+fn open_log_folder() -> Result<(), String> {
+    let p = logger::log_path();
+    let dir = p.parent().unwrap_or(p.as_path());
+    #[cfg(windows)]
+    {
+        Command::new("explorer")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -213,6 +439,16 @@ fn set_hardware_settings(state: State<'_, AppHandleState>, hardware: HardwareSet
     {
         let mut st = state.engine.store.write().unwrap();
         st.hardware = hardware;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_automation_settings(state: State<'_, AppHandleState>, automation: AutomationSettings) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.automation = automation;
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
@@ -360,23 +596,59 @@ fn show_main_window(app: &AppHandle, eng: &Engine) {
     }
 }
 
-fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
-    let profiles: Vec<String> = eng.store.read().unwrap().profiles.iter().map(|p| p.name.clone()).collect();
+fn create_tray_menu(app: &AppHandle, eng: &Engine) -> tauri::Result<(Menu<Wry>, BTreeMap<String, String>)> {
+    let (profiles, active_name, auto_audio) = {
+        let st = eng.store.read().unwrap();
+        let names: Vec<String> = st.profiles.iter().map(|p| p.name.clone()).collect();
+        (names, st.active_profile.clone(), st.active().auto_audio)
+    };
     let mut id_map: BTreeMap<String, String> = BTreeMap::new();
 
     let mut menu_builder = MenuBuilder::new(app);
     let open_item = MenuItemBuilder::with_id("open", "Öffnen").build(app)?;
-    menu_builder = menu_builder.item(&open_item).separator();
+    let audio_item = CheckMenuItemBuilder::with_id("toggle_audio", "Auto-Audio")
+        .checked(auto_audio)
+        .build(app)?;
+    let off_item = MenuItemBuilder::with_id("all_off", "Alle LEDs aus (Stealth)").build(app)?;
+    menu_builder = menu_builder
+        .item(&open_item)
+        .item(&audio_item)
+        .item(&off_item)
+        .separator();
 
     for (i, pname) in profiles.iter().enumerate() {
         let mid = format!("profile:{i}");
         id_map.insert(mid.clone(), pname.clone());
-        let item = MenuItemBuilder::with_id(mid, format!("Profil: {pname}")).build(app)?;
+        let item = CheckMenuItemBuilder::with_id(mid, pname)
+            .checked(*pname == active_name)
+            .build(app)?;
         menu_builder = menu_builder.item(&item);
     }
 
     let quit_item = MenuItemBuilder::with_id("quit", "Beenden").build(app)?;
     let menu = menu_builder.separator().item(&quit_item).build()?;
+    Ok((menu, id_map))
+}
+
+fn sync_tray_menu(app: &AppHandle, state: &AppHandleState) {
+    if let Ok((menu, id_map)) = create_tray_menu(app, &state.engine) {
+        if let Ok(mut map) = state.tray_profiles.lock() {
+            *map = id_map;
+        }
+        if let Ok(tray) = state.tray.lock() {
+            if let Some(t) = tray.as_ref() {
+                let _ = t.set_menu(Some(menu));
+            }
+        }
+    }
+}
+
+fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
+    let (menu, id_map) = create_tray_menu(app, &eng)?;
+    {
+        let state = app.state::<AppHandleState>();
+        *state.tray_profiles.lock().unwrap() = id_map;
+    }
 
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
@@ -388,21 +660,55 @@ fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
 
     let eng_menu = eng.clone();
     let eng_click = eng;
-    builder
+    let tray = builder
         .on_menu_event(move |app, ev| {
             let id = ev.id().as_ref();
             if id == "open" {
                 show_main_window(app, &eng_menu);
             } else if id == "quit" {
+                logger::info("SpectraSync wird über Tray beendet");
                 eng_menu.shutdown();
                 app.exit(0);
-            } else if let Some(pname) = id_map.get(id) {
+            } else if id == "toggle_audio" {
                 {
                     let mut st = eng_menu.store.write().unwrap();
-                    st.active_profile = pname.clone();
+                    let cur = st.active().auto_audio;
+                    st.active_mut().auto_audio = !cur;
                 }
                 let _ = eng_menu.persist();
+                let st_app = app.state::<AppHandleState>();
+                sync_tray_menu(app, &st_app);
                 let _ = app.emit("store-updated", ());
+            } else if id == "all_off" {
+                {
+                    let mut st = eng_menu.store.write().unwrap();
+                    if st.profiles.iter().any(|p| p.name == "Stealth / Aus") {
+                        st.active_profile = "Stealth / Aus".into();
+                    } else {
+                        st.active_mut().global.effect = "off".into();
+                        st.active_mut().auto_audio = false;
+                    }
+                }
+                let _ = eng_menu.persist();
+                let st_app = app.state::<AppHandleState>();
+                sync_tray_menu(app, &st_app);
+                let _ = app.emit("store-updated", ());
+            } else if id.starts_with("profile:") {
+                let pname = {
+                    let st_app = app.state::<AppHandleState>();
+                    let guard = st_app.tray_profiles.lock().unwrap();
+                    guard.get(id).cloned()
+                };
+                if let Some(pname) = pname {
+                    {
+                        let mut st = eng_menu.store.write().unwrap();
+                        st.active_profile = pname;
+                    }
+                    let _ = eng_menu.persist();
+                    let st_app = app.state::<AppHandleState>();
+                    sync_tray_menu(app, &st_app);
+                    let _ = app.emit("store-updated", ());
+                }
             }
         })
         .on_tray_icon_event(move |tray, ev| {
@@ -420,22 +726,87 @@ fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+
+    let state = app.state::<AppHandleState>();
+    *state.tray.lock().unwrap() = Some(tray);
     Ok(())
 }
 
+fn instance_lock_path() -> std::path::PathBuf {
+    std::env::temp_dir().join("spectrasync.instance")
+}
+
+/// Prüft auf laufende Instanz (weckt deren Fenster) oder startet lokalen Wake-Listener.
+fn ensure_single_instance(start_minimized: bool) -> Option<TcpListener> {
+    let lock_path = instance_lock_path();
+    if let Ok(port_str) = std::fs::read_to_string(&lock_path) {
+        if let Ok(port) = port_str.trim().parse::<u16>() {
+            if let Ok(mut stream) = TcpStream::connect_timeout(
+                &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+                Duration::from_millis(250),
+            ) {
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+                let cmd = if start_minimized { b"PING\n" } else { b"SHOW\n" };
+                if stream.write_all(cmd).is_ok() {
+                    let mut buf = [0u8; 4];
+                    if stream.read(&mut buf).is_ok_and(|n| n > 0) {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").ok()?;
+    if let Ok(addr) = listener.local_addr() {
+        let _ = std::fs::write(&lock_path, addr.port().to_string());
+    }
+    Some(listener)
+}
+
 fn main() {
+    logger::init();
     let start_minimized = std::env::args().any(|a| a == "--minimized");
+    let listener = match ensure_single_instance(start_minimized) {
+        Some(l) => l,
+        None => {
+            logger::info("Zweite Instanz erkannt – bestehendes Fenster aktiviert");
+            return;
+        }
+    };
+
     let engine = Engine::start();
     if start_minimized {
         engine.ui_visible.store(false, Ordering::Relaxed);
     }
     let eng_setup = engine.clone();
     let eng_events = engine.clone();
+    let eng_wake = engine.clone();
 
     tauri::Builder::default()
-        .manage(AppHandleState { engine })
+        .manage(AppHandleState {
+            engine,
+            tray: Mutex::new(None),
+            tray_profiles: Mutex::new(BTreeMap::new()),
+        })
         .setup(move |app| {
+            eng_setup.set_app_handle(app.handle().clone());
+            api::start_server(eng_setup.clone(), app.handle().clone());
             build_tray(app.handle(), eng_setup.clone())?;
+            let wake_handle = app.handle().clone();
+            std::thread::Builder::new()
+                .name("rgb-single-instance".into())
+                .spawn(move || {
+                    for mut stream in listener.incoming().flatten() {
+                        let mut buf = [0u8; 32];
+                        let n = stream.read(&mut buf).unwrap_or(0);
+                        let msg = String::from_utf8_lossy(&buf[..n]);
+                        let _ = stream.write_all(b"OK");
+                        if msg.contains("SHOW") {
+                            show_main_window(&wake_handle, &eng_wake);
+                        }
+                    }
+                })
+                .ok();
             if start_minimized {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.hide();
@@ -470,9 +841,22 @@ fn main() {
             set_audio_settings,
             switch_profile,
             save_profile_as,
+            rename_profile,
+            delete_profile,
+            duplicate_profile,
+            export_profile_json,
+            import_profile_json,
+            rename_group,
+            delete_group,
+            flash_led,
+            trigger_notify,
+            export_hardware_layout,
+            get_diagnostics,
+            open_log_folder,
             set_swatches,
             reset_canvas_layout,
             set_hardware_settings,
+            set_automation_settings,
             apply_hardware_now,
             get_autostart,
             set_autostart,

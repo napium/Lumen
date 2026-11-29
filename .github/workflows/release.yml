@@ -88,12 +88,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
           TAG_NAME="${TAG:-v0.1.0}"
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" artifacts/* --clobber
+          (cd artifacts && sha256sum * > checksums.txt)
+          if gh release view "$TAG_NAME" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" artifacts/* -R "$REPO" --clobber
           else
-            gh release create "$TAG_NAME" artifacts/* \
+            gh release create "$TAG_NAME" artifacts/* -R "$REPO" \
               --title "SpectraSync $TAG_NAME" \
-              --notes "Erstes Release von SpectraSync (Windows .exe / Setup & Linux .AppImage)."
+              --notes "SpectraSync $TAG_NAME (Windows .exe / NSIS-Setup & Linux .AppImage + SHA256-Checksummen)."
           fi

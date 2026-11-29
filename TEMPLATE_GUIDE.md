@@ -65,18 +65,17 @@ pub trait Device: Send {
 
 ## Schritt 3: 2D-Canvas & Gehäuse-Aufteilung (`rust\rgb-tauri\`)
 
-Die Zuordnung zwischen physischen Controllern (`hw_id`) und verschiebbaren 2D-Karten (`id`) passiert zentral an **zwei** Stellen:
+Die Zuordnung zwischen physischen Controllern (`hw_id`) und verschiebbaren 2D-Karten (`id`) ist **deklarativ über `hardware.json`** konfigurierbar (Export in der App über *Einstellungen → hardware.json exportieren*):
 
-1. **`rust\rgb-tauri\src\engine.rs`**:
-   - **`KNOWN_SPECS`**: Definiert jede sichtbare Karte im UI:
-     - `id`: eindeutiger Karten-Key (z. B. `"fans_front"`, `"aio"`, `"gpu"`).
-     - `hw_id`: muss mit `Device::name()` übereinstimmen. Mehrere Karten dürfen auf dieselbe `hw_id` zeigen (z. B. 1× Node CORE aufgeteilt in Front/Oben/Hinten über `led_offset` und `default_leds`).
-     - `default_pos`: Standard-Position `[x, y]` (`0..1`) im 2D-Canvas passend zum Gehäuse des Freundes.
-     - `canvas_span`: räumliche Ausdehnung `[w, h]` (`0..1`) für Effekte.
+1. **`hardware.json`** (bzw. Fallback `default_card_specs()` in `rust\rgb-tauri\src\state.rs`):
+   - `id`: eindeutiger Karten-Key (z. B. `"fans_front"`, `"aio"`, `"gpu"`).
+   - `hw_id`: muss mit `Device::name()` übereinstimmen. Mehrere Karten dürfen auf dieselbe `hw_id` zeigen (z. B. 1× Node CORE aufgeteilt in Front/Oben/Hinten über `led_offset` und `default_leds`).
+   - `default_pos`: Standard-Position `[x, y]` (`0..1`) im 2D-Canvas passend zum Gehäuse des Freundes.
+   - `canvas_span`: räumliche Ausdehnung `[w, h]` (`0..1`) für Effekte.
+2. **`rust\rgb-tauri\src\engine.rs`**:
    - **`local_layout(id, count)`**: Bestimmt die relative LED-Geometrie (`0..1`) innerhalb der Karte (Ringe, Balken, Strip, Einzel-Node).
-   - **Hotplug-Geräte** (z. B. DualSense): Über eigenen Worker-Thread wie `rgb-pad` in `Engine::start()` anbinden.
-
-2. **`rust\rgb-tauri\ui\app.js`**:
+   - **Hotplug-Geräte** (z. B. DualSense / VialRGB): Werden automatisch überwacht und verbinden sich beim Einstecken live.
+3. **`rust\rgb-tauri\ui\app.js`**:
    - **`getBoxSize(dev)`**: Pixelgröße `[Breite, Höhe]` der jeweiligen Karte im Canvas festlegen.
    - **`EFFECTS`**: Bei Bedarf neue Effekte aus `rgb-core\src\effects.rs` eintragen.
 

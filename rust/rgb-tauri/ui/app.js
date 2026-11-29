@@ -2,21 +2,26 @@ const { invoke, Channel } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const EFFECTS = [
-  { id: "system", label: "System (CPU / GPU / RAM / Wasser)", color: false, speed: false },
-  { id: "static", label: "Statisch", color: true, speed: false },
-  { id: "gradient", label: "Farbverlauf / Welle", color: true, speed: true },
-  { id: "breathe", label: "Atmen (Pulsieren)", color: true, speed: true },
-  { id: "rainbow", label: "Regenbogen", color: false, speed: true },
-  { id: "comet", label: "Komet", color: true, speed: true },
-  { id: "fire", label: "Feuer", color: false, speed: true },
-  { id: "aurora", label: "Aurora", color: false, speed: true },
-  { id: "tetris", label: "Tetris (RAM)", color: false, speed: true },
-  { id: "temp", label: "Hardware-Temperatur (Wasser)", color: false, speed: false },
-  { id: "cpu", label: "CPU-Auslastung", color: false, speed: false },
-  { id: "gpu", label: "GPU-Auslastung", color: false, speed: false },
-  { id: "ram", label: "RAM-Pegel", color: false, speed: false },
-  { id: "audio", label: "Audio-Visualizer", color: false, speed: false },
-  { id: "off", label: "Aus", color: false, speed: false },
+  { id: "system", label: "System", sub: "Sensoren", color: false, speed: false, grad: "linear-gradient(135deg,#3b82f6,#10b981,#f59e0b)" },
+  { id: "static", label: "Statisch", sub: "Einzelfarbe", color: true, speed: false, grad: "#00e5ff" },
+  { id: "gradient", label: "Verlauf", sub: "Multi-Stop", color: true, speed: true, grad: "linear-gradient(90deg,#00e5ff,#7b2cbf,#ff0080)" },
+  { id: "breathe", label: "Atmen", sub: "Pulsieren", color: true, speed: true, grad: "radial-gradient(circle,#7dd3fc,#1e293b)" },
+  { id: "rainbow", label: "Regenbogen", sub: "Welle", color: false, speed: true, grad: "linear-gradient(90deg,#ef4444,#eab308,#22c55e,#06b6d4,#6366f1,#ec4899)" },
+  { id: "comet", label: "Komet", sub: "Schweif", color: true, speed: true, grad: "linear-gradient(90deg,#111827 20%,#38bdf8 85%,#ffffff)" },
+  { id: "fire", label: "Feuer", sub: "Flammen", color: false, speed: true, grad: "linear-gradient(0deg,#dc2626,#f97316,#fde047)" },
+  { id: "aurora", label: "Aurora", sub: "Nordlicht", color: false, speed: true, grad: "linear-gradient(135deg,#06b6d4,#10b981,#8b5cf6)" },
+  { id: "tetris", label: "Tetris (RAM)", sub: "4×10 Bot", color: false, speed: true, grad: "conic-gradient(#06b6d4 25%,#a855f7 50%,#eab308 75%,#22c55e)" },
+  { id: "tetris_fans", label: "Tetris (Lüfter)", sub: "3×9 Front", color: false, speed: true, grad: "conic-gradient(#f97316 25%,#06b6d4 50%,#ec4899 75%,#eab308)" },
+  { id: "ambilight", label: "Screen-Sync", sub: "Ambilight", color: false, speed: false, grad: "linear-gradient(135deg,#38bdf8,#c084fc,#fb7185)" },
+  { id: "reactive", label: "Eingabe-Puls", sub: "Tast./Maus", color: true, speed: true, grad: "radial-gradient(circle,#38bdf8,#111827 72%)" },
+  { id: "temp", label: "Wassertemp", sub: "28–45 °C", color: false, speed: false, grad: "linear-gradient(90deg,#2563eb,#06b6d4,#ef4444)" },
+  { id: "cpu", label: "CPU-Last", sub: "Auslastung", color: false, speed: false, grad: "linear-gradient(90deg,#2563eb,#f59e0b,#ef4444)" },
+  { id: "gpu", label: "GPU-Last", sub: "Auslastung", color: false, speed: false, grad: "linear-gradient(90deg,#06b6d4,#f97316,#ef4444)" },
+  { id: "ram", label: "RAM-Pegel", sub: "Balken", color: false, speed: false, grad: "linear-gradient(0deg,#22c55e,#eab308,#ef4444)" },
+  { id: "audio", label: "Audio Welle", sub: "Spektrum", color: false, speed: false, grad: "linear-gradient(90deg,#6366f1,#ec4899,#f43f5e)" },
+  { id: "audio_pulse", label: "Audio Bass", sub: "Beat-Pulse", color: true, speed: false, grad: "radial-gradient(circle,#ec4899,#1e1b4b)" },
+  { id: "audio_vu", label: "Audio VU", sub: "Pegel-Bar", color: false, speed: false, grad: "linear-gradient(0deg,#22c55e,#f59e0b,#ef4444)" },
+  { id: "off", label: "Aus", sub: "Dunkel", color: false, speed: false, grad: "#181a20" },
 ];
 
 const HW_MODES = [
@@ -33,23 +38,124 @@ const HW_DEVICES = [
   { hw_id: "ram", label: "RAM (4× Vengeance RGB Pro)", note: "Controller-Speicher (Boot & Offline)", supportsAnim: true },
   { hw_id: "aio", label: "Pumpenkopf (H150i)", note: "Statisch / Aus beim Beenden", supportsAnim: false },
   { hw_id: "pad", label: "Controller (DualSense)", note: "Statisch / Aus bis getrennt", supportsAnim: false },
+  { hw_id: "macropad", label: "0xCB 1337 (Makropad)", note: "VialRGB EEPROM (Boot & Offline)", supportsAnim: true },
 ];
+
+const DEV_ICONS = {
+  fans: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 9.8c0-3 2.5-5 4.5-4.3M14.2 12c3 0 5 2.5 4.3 4.5M12 14.2c0 3-2.5 5-4.5 4.3M9.8 12c-3 0-5-2.5-4.3-4.5"/></svg>`,
+  board: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="5" height="5" rx="1"/><path d="M16 8v4M8 16h8"/></svg>`,
+  aio: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.2"/></svg>`,
+  ram: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="3" height="16" rx="1"/><rect x="10.5" y="4" width="3" height="16" rx="1"/><rect x="17" y="4" width="3" height="16" rx="1"/></svg>`,
+  gpu: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="7" width="20" height="10" rx="2"/><circle cx="8" cy="12" r="2.5"/><circle cx="15" cy="12" r="2.5"/></svg>`,
+  pad: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9h12a4 4 0 0 1 3.8 5.2l-1 3A2 2 0 0 1 17 17l-1.5-2h-7L7 17a2 2 0 0 1-3.8.2l-1-3A4 4 0 0 1 6 9z"/></svg>`,
+  macropad: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="16.5" cy="8.5" r="2"/><path d="M8 9h4M8 14h2M14 14h2M8 17h2M14 17h2"/></svg>`,
+};
 
 let devices = [];
 let store = null;
 let latestPreview = null;
-let hwApplyStatus = null; // { ok: boolean, text: string } | null
+let autostartEnabled = false;
+let hwApplyStatus = null;
+let copiedLedColor = null;
 
-// Auswahlzustand: { kind: "global" } | { kind: "hardware" } | { kind: "group", name } | { kind: "device", id } | { kind: "leds", id, indices: Set }
 let scope = { kind: "global" };
-let interactionMode = "move"; // "move" | "select"
+let interactionMode = "move";
+let showChassis = true;
+let snapEnabled = true;
+let hoverTestEnabled = false;
+let lastFlashedKey = "";
+let lastFlashAt = 0;
 
-// Canvas-Geometrie & Interaktion
+let cam = { zoom: 1.0, panX: 0, panY: 0 };
+let snapGuides = { x: null, y: null };
+
+const undoStack = [];
+const redoStack = [];
+let undoTimer = null;
+
 const canvas = document.getElementById("preview-canvas");
 const ctx = canvas.getContext("2d");
+const eqCanvas = document.getElementById("eq-canvas");
+const eqCtx = eqCanvas.getContext("2d");
 const wrap = document.getElementById("canvas-wrap");
-let deviceRects = []; // { id, x, y, w, h, leds: [{ idx, cx, cy, r }] }
-let dragState = null; // { type: "card"|"marquee", ... }
+let deviceRects = [];
+let dragState = null;
+
+function toast(text, kind = "ok") {
+  const host = document.getElementById("toast-container");
+  if (!host) return;
+  const el = document.createElement("div");
+  el.className = `toast ${kind}`;
+  el.textContent = text;
+  host.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    el.style.transition = "opacity 0.2s ease";
+    setTimeout(() => el.remove(), 220);
+  }, 2600);
+}
+
+function updateUndoButtons() {
+  document.getElementById("btn-undo").disabled = undoStack.length === 0;
+  document.getElementById("btn-redo").disabled = redoStack.length === 0;
+}
+
+function pushUndoSnapshot(snapshotProfile) {
+  undoStack.push(JSON.stringify(snapshotProfile));
+  if (undoStack.length > 35) undoStack.shift();
+  redoStack.length = 0;
+  updateUndoButtons();
+}
+
+function scheduleUndoSnapshot() {
+  if (!store || undoTimer) return;
+  const snap = structuredClone(activeProfile());
+  undoTimer = setTimeout(() => {
+    undoTimer = null;
+  }, 450);
+  pushUndoSnapshot(snap);
+}
+
+async function applyProfileSnapshot(profObj) {
+  store = await invoke("set_global_effect", { effect: profObj.global });
+  for (const [g, eff] of Object.entries(profObj.groups || {})) {
+    store = await invoke("set_group_effect", { group: g, effect: eff });
+  }
+  for (const [id, d] of Object.entries(profObj.devices || {})) {
+    store = await invoke("set_device_settings", {
+      deviceId: id,
+      enabled: d.enabled,
+      brightness: d.brightness,
+      group: d.group,
+      overrideEffect: d.override_effect,
+      canvasPos: d.canvas_pos || undefined,
+    });
+    const ovEntries = Object.entries(d.led_overrides || {});
+    store = await invoke("clear_all_led_overrides", { deviceId: id });
+    for (const [idxStr, hex] of ovEntries) {
+      store = await invoke("set_led_colors", { deviceId: id, indices: [Number(idxStr)], color: hex });
+    }
+  }
+  renderAll();
+}
+
+async function doUndo() {
+  if (undoStack.length === 0) return;
+  redoStack.push(JSON.stringify(activeProfile()));
+  const prev = JSON.parse(undoStack.pop());
+  updateUndoButtons();
+  await applyProfileSnapshot(prev);
+  toast("Schritt rückgängig gemacht");
+}
+
+async function doRedo() {
+  if (redoStack.length === 0) return;
+  undoStack.push(JSON.stringify(activeProfile()));
+  const next = JSON.parse(redoStack.pop());
+  updateUndoButtons();
+  await applyProfileSnapshot(next);
+  toast("Schritt wiederhergestellt");
+}
 
 function activeProfile() {
   return store.profiles.find((p) => p.name === store.active_profile) || store.profiles[0];
@@ -61,14 +167,15 @@ function deviceConfig(id) {
 }
 
 function getBoxSize(dev) {
-  if (dev.id === "fans_rear") return [102, 108];
-  if (dev.id === "fans_top") return [184, 104];
-  if (dev.id === "fans_front") return [104, 242];
-  if (dev.id === "ram") return [124, 148];
-  if (dev.id === "aio") return [116, 118];
-  if (dev.id === "gpu") return [210, 74];
-  if (dev.id === "macropad") return [156, 114];
-  return [136, 74];
+  if (dev.id === "fans_rear") return [104, 110];
+  if (dev.id === "fans_top") return [188, 106];
+  if (dev.id === "fans_front") return [106, 248];
+  if (dev.id === "ram") return [126, 152];
+  if (dev.id === "aio") return [118, 120];
+  if (dev.id === "gpu") return [214, 76];
+  if (dev.id === "macropad") return [158, 118];
+  if (dev.id === "pad") return [142, 82];
+  return [138, 78];
 }
 
 function getCanvasPos(dev) {
@@ -88,7 +195,7 @@ function renderHeader() {
     if (p.name === store.active_profile) opt.selected = true;
     sel.appendChild(opt);
   }
-  document.getElementById("chk-auto-audio").checked = activeProfile().auto_audio;
+  updateUndoButtons();
 }
 
 function renderSidebarLeft() {
@@ -110,7 +217,43 @@ function renderSidebarLeft() {
       const card = document.createElement("div");
       card.className = "group-card" + (scope.kind === "group" && scope.name === gname ? " selected" : "");
       const members = devices.filter((d) => (prof.devices[d.id]?.group || "") === gname).length;
-      card.innerHTML = `<span>${gname}</span><span style="color:var(--dim);font-size:11px">${members} Geräte</span>`;
+
+      const left = document.createElement("div");
+      left.innerHTML = `<div style="font-weight:500">${gname}</div><div style="color:var(--dim);font-size:10.5px">${members} Geräte</div>`;
+
+      const acts = document.createElement("div");
+      acts.className = "group-actions";
+      const btnRen = document.createElement("button");
+      btnRen.className = "btn btn-icon btn-ghost";
+      btnRen.title = "Gruppe umbenennen";
+      btnRen.textContent = "✎";
+      btnRen.onclick = async (e) => {
+        e.stopPropagation();
+        const next = await openModal("Gruppe umbenennen", gname);
+        if (next && next !== gname) {
+          try {
+            store = await invoke("rename_group", { oldName: gname, newName: next });
+            if (scope.kind === "group" && scope.name === gname) scope.name = next;
+            renderAll();
+            toast(`Gruppe umbenannt in "${next}"`);
+          } catch (err) {
+            toast(String(err), "err");
+          }
+        }
+      };
+      const btnDel = document.createElement("button");
+      btnDel.className = "btn btn-icon btn-ghost";
+      btnDel.title = "Gruppe löschen";
+      btnDel.textContent = "✕";
+      btnDel.onclick = async (e) => {
+        e.stopPropagation();
+        store = await invoke("delete_group", { name: gname });
+        if (scope.kind === "group" && scope.name === gname) scope = { kind: "global" };
+        renderAll();
+        toast(`Gruppe "${gname}" gelöscht`);
+      };
+      acts.append(btnRen, btnDel);
+      card.append(left, acts);
       card.onclick = () => {
         scope = { kind: "group", name: gname };
         renderAll();
@@ -131,18 +274,25 @@ function renderSidebarLeft() {
     row.className = "dev-row";
     const title = document.createElement("div");
     title.className = "dev-title";
-    title.innerHTML = `<span class="status-dot ${dev.connected ? "online" : ""}"></span><span>${dev.label}</span>`;
+    const iconSvg = DEV_ICONS[dev.hw_id] || DEV_ICONS.board;
+    title.innerHTML = `<span class="dev-icon">${iconSvg}</span><span class="status-dot ${dev.connected ? "online" : ""}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${dev.label}</span>`;
 
+    const sw = document.createElement("label");
+    sw.className = "switch";
+    sw.title = "Gerät an/aus";
+    sw.onclick = (e) => e.stopPropagation();
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
     toggle.checked = cfg.enabled;
-    toggle.title = "Gerät an/aus";
-    toggle.onclick = (e) => e.stopPropagation();
     toggle.onchange = async () => {
+      pushUndoSnapshot(activeProfile());
       store = await invoke("set_device_settings", { deviceId: dev.id, enabled: toggle.checked });
       renderSidebarLeft();
     };
-    row.append(title, toggle);
+    const track = document.createElement("span");
+    track.className = "switch-track";
+    sw.append(toggle, track);
+    row.append(title, sw);
 
     const meta = document.createElement("div");
     meta.className = "dev-meta";
@@ -158,13 +308,22 @@ function renderSidebarLeft() {
     slider.max = 255;
     slider.value = cfg.brightness;
     slider.onclick = (e) => e.stopPropagation();
+    slider.ondblclick = async (e) => {
+      e.stopPropagation();
+      pushUndoSnapshot(activeProfile());
+      slider.value = 255;
+      valLbl.textContent = "100%";
+      store = await invoke("set_device_settings", { deviceId: dev.id, brightness: 255 });
+    };
     const valLbl = document.createElement("span");
+    valLbl.className = "mono";
     valLbl.style.fontSize = "11px";
     valLbl.style.color = "var(--muted)";
-    valLbl.style.width = "32px";
+    valLbl.style.width = "34px";
     valLbl.style.textAlign = "right";
     valLbl.textContent = `${Math.round((cfg.brightness / 255) * 100)}%`;
     slider.oninput = () => {
+      scheduleUndoSnapshot();
       valLbl.textContent = `${Math.round((slider.value / 255) * 100)}%`;
       invoke("set_device_settings", { deviceId: dev.id, brightness: Number(slider.value) }).then((s) => (store = s));
     };
@@ -411,14 +570,48 @@ function renderInspector() {
 
     body.appendChild(
       buildColorField(currentHex, prof.swatches, async (hex) => {
+        scheduleUndoSnapshot();
         store = await invoke("set_led_colors", { deviceId: dev.id, indices, color: hex });
       })
     );
+
+    const ledActs = document.createElement("div");
+    ledActs.className = "action-row";
+
+    const btnAll = document.createElement("button");
+    btnAll.className = "btn btn-sm";
+    btnAll.textContent = "Alle LEDs wählen";
+    btnAll.onclick = () => {
+      scope = { kind: "leds", id: dev.id, indices: new Set(Array.from({ length: dev.led_count }, (_, i) => i)) };
+      renderAll();
+    };
+
+    const btnCopy = document.createElement("button");
+    btnCopy.className = "btn btn-sm";
+    btnCopy.textContent = "Farbe kopieren";
+    btnCopy.onclick = () => {
+      copiedLedColor = currentHex;
+      toast(`Farbe #${currentHex} kopiert`);
+    };
+
+    const btnPaste = document.createElement("button");
+    btnPaste.className = "btn btn-sm";
+    btnPaste.textContent = "Einfügen";
+    btnPaste.disabled = !copiedLedColor;
+    btnPaste.onclick = async () => {
+      if (!copiedLedColor) return;
+      pushUndoSnapshot(activeProfile());
+      store = await invoke("set_led_colors", { deviceId: dev.id, indices, color: copiedLedColor });
+      renderInspector();
+    };
+    ledActs.append(btnAll, btnCopy, btnPaste);
+    body.appendChild(ledActs);
 
     const btnReset = document.createElement("button");
     btnReset.className = "btn";
     btnReset.textContent = "Ausgewählte LEDs zurück auf Effekt";
     btnReset.onclick = async () => {
+      pushUndoSnapshot(activeProfile());
       store = await invoke("set_led_colors", { deviceId: dev.id, indices, color: null });
     };
     body.appendChild(btnReset);
@@ -471,6 +664,7 @@ function renderInspector() {
       grpSel.appendChild(opt);
     }
     grpSel.onchange = async () => {
+      pushUndoSnapshot(activeProfile());
       store = await invoke("set_device_settings", { deviceId: dev.id, group: grpSel.value });
       renderSidebarLeft();
     };
@@ -484,6 +678,7 @@ function renderInspector() {
     ovChk.type = "checkbox";
     ovChk.checked = dcfg.override_effect !== null;
     ovChk.onchange = async () => {
+      pushUndoSnapshot(activeProfile());
       const ov = ovChk.checked ? { ...prof.global } : null;
       store = await invoke("set_device_settings", { deviceId: dev.id, overrideEffect: ov });
       renderAll();
@@ -491,17 +686,70 @@ function renderInspector() {
     ovToggle.append(ovChk, document.createTextNode("Eigener Geräte-Effekt (Override)"));
     body.appendChild(ovToggle);
 
+    const devQuick = document.createElement("div");
+    devQuick.className = "action-row";
+    const btnSelAll = document.createElement("button");
+    btnSelAll.className = "btn btn-sm";
+    btnSelAll.textContent = `Alle ${dev.led_count} LEDs wählen`;
+    btnSelAll.onclick = () => {
+      scope = { kind: "leds", id: dev.id, indices: new Set(Array.from({ length: dev.led_count }, (_, i) => i)) };
+      renderAll();
+    };
+    devQuick.appendChild(btnSelAll);
+
     const ovKeys = Object.keys(dcfg.led_overrides || {});
     if (ovKeys.length > 0) {
       const clearLeds = document.createElement("button");
       clearLeds.className = "btn btn-sm";
-      clearLeds.textContent = `${ovKeys.length} Per-LED-Overrides löschen`;
+      clearLeds.textContent = `${ovKeys.length} Overrides löschen`;
       clearLeds.onclick = async () => {
+        pushUndoSnapshot(activeProfile());
         store = await invoke("clear_all_led_overrides", { deviceId: dev.id });
         renderInspector();
       };
-      body.appendChild(clearLeds);
+      devQuick.appendChild(clearLeds);
     }
+    body.appendChild(devQuick);
+
+    // Geräte-Farbkalibrierung (Gamma + Weißabgleich)
+    const calGroup = document.createElement("div");
+    calGroup.className = "settings-group";
+    calGroup.innerHTML = `<div class="settings-group-title">Farbkalibrierung</div>`;
+    calGroup.appendChild(
+      buildSlider("Gamma", dcfg.gamma ?? 1.0, 0.5, 2.6, 0.05, (v) => v.toFixed(2), async (v) => {
+        scheduleUndoSnapshot();
+        store = await invoke("set_device_settings", { deviceId: dev.id, gamma: v });
+      }, 1.0)
+    );
+    const wb = dcfg.white_balance || [255, 255, 255];
+    const wbField = document.createElement("div");
+    wbField.className = "field";
+    wbField.innerHTML = `<label><span>Weißabgleich (R / G / B)</span><button class="btn btn-xs" id="wb-reset">Reset</button></label>`;
+    const wbRow = document.createElement("div");
+    wbRow.className = "action-row";
+    [0, 1, 2].forEach((ch) => {
+      const inp = document.createElement("input");
+      inp.type = "range";
+      inp.min = 80;
+      inp.max = 255;
+      inp.value = wb[ch];
+      inp.style.flex = "1";
+      inp.title = ["Rot", "Grün", "Blau"][ch];
+      inp.oninput = () => {
+        wb[ch] = Number(inp.value);
+        scheduleUndoSnapshot();
+        invoke("set_device_settings", { deviceId: dev.id, whiteBalance: [...wb] }).then((s) => (store = s));
+      };
+      wbRow.appendChild(inp);
+    });
+    wbField.appendChild(wbRow);
+    wbField.querySelector("#wb-reset").onclick = async () => {
+      pushUndoSnapshot(activeProfile());
+      store = await invoke("set_device_settings", { deviceId: dev.id, gamma: 1.0, whiteBalance: [255, 255, 255] });
+      renderInspector();
+    };
+    calGroup.appendChild(wbField);
+    body.appendChild(calGroup);
 
     if (!dcfg.override_effect) {
       const hint = document.createElement("div");
@@ -519,30 +767,42 @@ function renderInspector() {
     };
   }
 
-  // Effekt-Auswahl
+  // Effekt-Karten Grid
   const effMeta = EFFECTS.find((e) => e.id === eff.effect) || EFFECTS[0];
   const effField = document.createElement("div");
   effField.className = "field";
-  effField.innerHTML = `<label><span>Effekt</span></label>`;
-  const effSel = document.createElement("select");
+  effField.innerHTML = `<label><span>Effekt</span><span style="color:var(--dim);font-size:10.5px">${effMeta.label}</span></label>`;
+  const effGrid = document.createElement("div");
+  effGrid.className = "effect-grid";
   for (const e of EFFECTS) {
-    const opt = document.createElement("option");
-    opt.value = e.id;
-    opt.textContent = e.label;
-    if (e.id === eff.effect) opt.selected = true;
-    effSel.appendChild(opt);
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "effect-tile" + (e.id === eff.effect ? " selected" : "");
+    tile.innerHTML = `<span class="effect-mini" style="background:${e.grad}"></span><span class="effect-tile-txt"><span class="effect-tile-name">${e.label}</span><span class="effect-tile-sub">${e.sub}</span></span>`;
+    tile.onclick = async () => {
+      if (eff.effect === e.id) return;
+      pushUndoSnapshot(activeProfile());
+      eff.effect = e.id;
+      await onSaveEffect(eff);
+      renderInspector();
+    };
+    effGrid.appendChild(tile);
   }
-  effSel.onchange = async () => {
-    eff.effect = effSel.value;
-    await onSaveEffect(eff);
-    renderInspector();
-  };
-  effField.appendChild(effSel);
+  effField.appendChild(effGrid);
   body.appendChild(effField);
 
-  if (effMeta.color) {
+  if (eff.effect === "gradient") {
+    body.appendChild(
+      buildGradientEditor(eff.gradient_stops || ["00E5FF", "7B2CBF", "FF0080"], async (stops) => {
+        scheduleUndoSnapshot();
+        eff.gradient_stops = stops;
+        await onSaveEffect(eff);
+      })
+    );
+  } else if (effMeta.color) {
     body.appendChild(
       buildColorField(eff.color || "00E5FF", prof.swatches, async (hex) => {
+        scheduleUndoSnapshot();
         eff.color = hex;
         await onSaveEffect(eff);
       })
@@ -552,9 +812,10 @@ function renderInspector() {
   if (effMeta.speed) {
     body.appendChild(
       buildSlider("Geschwindigkeit", eff.speed, 0.05, 1.5, 0.05, (v) => `${v.toFixed(2)}×`, async (v) => {
+        scheduleUndoSnapshot();
         eff.speed = v;
         await onSaveEffect(eff);
-      })
+      }, 0.3)
     );
   }
 
@@ -585,35 +846,80 @@ function renderInspector() {
     })
   );
 
-  // Auto-Audio Details im Global-Scope
-  if (scope.kind === "global") {
-    const sep = document.createElement("div");
-    sep.style.borderTop = "1px solid var(--border)";
-    sep.style.paddingTop = "10px";
-    sep.className = "field";
-    sep.innerHTML = `<label><span>Audio-Erkennung (Prozess)</span></label>`;
-    const playerInp = document.createElement("input");
-    playerInp.className = "input";
-    playerInp.value = prof.player;
-    playerInp.onchange = async () => {
-      store = await invoke("set_audio_settings", {
-        autoAudio: activeProfile().auto_audio,
-        player: playerInp.value,
-        stopDelay: activeProfile().stop_delay,
-      });
+  // Compositor Overlay-Ebene
+  const ov = eff.overlay || { enabled: false, effect: "comet", color: "FFFFFF", speed: 0.35, direction: "forward", blend_mode: "add", opacity: 0.6 };
+  const ovCard = document.createElement("div");
+  ovCard.className = "settings-group";
+  const ovHead = document.createElement("label");
+  ovHead.className = "settings-row";
+  ovHead.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Overlay-Ebene (Compositor)</span><span class="settings-row-desc">Zweiter Effekt über Basis-Effekt mischen</span></div>`;
+  const ovChk = document.createElement("input");
+  ovChk.type = "checkbox";
+  ovChk.checked = !!ov.enabled;
+  ovChk.onchange = async () => {
+    pushUndoSnapshot(activeProfile());
+    ov.enabled = ovChk.checked;
+    eff.overlay = ov;
+    await onSaveEffect(eff);
+    renderInspector();
+  };
+  ovHead.appendChild(ovChk);
+  ovCard.appendChild(ovHead);
+
+  if (ov.enabled) {
+    const ovEffSel = document.createElement("select");
+    for (const e of EFFECTS.filter((x) => x.id !== "off")) {
+      const opt = document.createElement("option");
+      opt.value = e.id;
+      opt.textContent = e.label;
+      if (e.id === ov.effect) opt.selected = true;
+      ovEffSel.appendChild(opt);
+    }
+    ovEffSel.onchange = async () => {
+      ov.effect = ovEffSel.value;
+      eff.overlay = ov;
+      await onSaveEffect(eff);
     };
-    sep.appendChild(playerInp);
-    sep.appendChild(
-      buildSlider("Audio-Nachlauf", prof.stop_delay, 1, 30, 1, (v) => `${Math.round(v)} s`, async (v) => {
-        store = await invoke("set_audio_settings", {
-          autoAudio: activeProfile().auto_audio,
-          player: activeProfile().player,
-          stopDelay: Math.round(v),
-        });
+    ovCard.appendChild(ovEffSel);
+
+    const ovBlendSel = document.createElement("select");
+    for (const [m, lbl] of [["add", "Mischen: Additiv (Leuchten)"], ["alpha", "Mischen: Alpha-Überblendung"], ["mask", "Mischen: Maskieren"], ["normal", "Mischen: Normal"]]) {
+      const opt = document.createElement("option");
+      opt.value = m;
+      opt.textContent = lbl;
+      if (m === ov.blend_mode) opt.selected = true;
+      ovBlendSel.appendChild(opt);
+    }
+    ovBlendSel.onchange = async () => {
+      ov.blend_mode = ovBlendSel.value;
+      eff.overlay = ov;
+      await onSaveEffect(eff);
+    };
+    ovCard.appendChild(ovBlendSel);
+
+    ovCard.appendChild(
+      buildColorField(ov.color || "FFFFFF", prof.swatches, async (hex) => {
+        ov.color = hex;
+        eff.overlay = ov;
+        await onSaveEffect(eff);
       })
     );
-    body.appendChild(sep);
+    ovCard.appendChild(
+      buildSlider("Overlay-Deckkraft", ov.opacity ?? 0.6, 0.05, 1.0, 0.05, (v) => `${Math.round(v * 100)}%`, async (v) => {
+        ov.opacity = v;
+        eff.overlay = ov;
+        await onSaveEffect(eff);
+      }, 0.6)
+    );
+    ovCard.appendChild(
+      buildSlider("Overlay-Tempo", ov.speed ?? 0.35, 0.05, 1.5, 0.05, (v) => `${v.toFixed(2)}×`, async (v) => {
+        ov.speed = v;
+        eff.overlay = ov;
+        await onSaveEffect(eff);
+      }, 0.35)
+    );
   }
+  body.appendChild(ovCard);
 }
 
 function buildColorField(initialHex, swatches, onChange) {
@@ -669,11 +975,71 @@ function buildColorField(initialHex, swatches, onChange) {
   return wrapEl;
 }
 
-function buildSlider(label, value, min, max, step, fmt, onCommit) {
+function buildGradientEditor(initialStops, onChange) {
+  let stops = initialStops && initialStops.length >= 2 ? [...initialStops] : ["00E5FF", "7B2CBF", "FF0080"];
+  const el = document.createElement("div");
+  el.className = "field";
+
+  const head = document.createElement("label");
+  head.innerHTML = `<span>Farbverlauf (${stops.length} Stopps)</span>`;
+  const addBtn = document.createElement("button");
+  addBtn.className = "btn btn-xs";
+  addBtn.textContent = "+ Stopp";
+  head.appendChild(addBtn);
+
+  const bar = document.createElement("div");
+  bar.className = "grad-bar";
+  const row = document.createElement("div");
+  row.className = "grad-stops";
+
+  const sync = (commit) => {
+    bar.style.background = `linear-gradient(90deg, ${stops.map((s) => "#" + s).join(", ")})`;
+    head.firstChild.textContent = `Farbverlauf (${stops.length} Stopps)`;
+    row.innerHTML = "";
+    stops.forEach((hex, idx) => {
+      const chip = document.createElement("div");
+      chip.className = "grad-stop-chip";
+      const inp = document.createElement("input");
+      inp.type = "color";
+      inp.value = "#" + hex;
+      inp.oninput = () => {
+        stops[idx] = inp.value.replace("#", "").toUpperCase();
+        bar.style.background = `linear-gradient(90deg, ${stops.map((s) => "#" + s).join(", ")})`;
+        onChange([...stops]);
+      };
+      chip.appendChild(inp);
+      if (stops.length > 2) {
+        const del = document.createElement("button");
+        del.className = "grad-stop-del";
+        del.textContent = "×";
+        del.onclick = () => {
+          stops.splice(idx, 1);
+          sync(true);
+        };
+        chip.appendChild(del);
+      }
+      row.appendChild(chip);
+    });
+    if (commit) onChange([...stops]);
+  };
+
+  addBtn.onclick = () => {
+    if (stops.length >= 6) return toast("Maximal 6 Verlaufs-Stopps", "err");
+    stops.push("FFFFFF");
+    sync(true);
+  };
+
+  el.append(head, bar, row);
+  sync(false);
+  return el;
+}
+
+function buildSlider(label, value, min, max, step, fmt, onCommit, defaultVal = null) {
   const el = document.createElement("div");
   el.className = "field";
   const lbl = document.createElement("label");
   const valSpan = document.createElement("span");
+  valSpan.className = "mono";
   valSpan.textContent = fmt(value);
   lbl.innerHTML = `<span>${label}</span>`;
   lbl.appendChild(valSpan);
@@ -691,9 +1057,365 @@ function buildSlider(label, value, min, max, step, fmt, onCommit) {
     clearTimeout(tmr);
     tmr = setTimeout(() => onCommit(v), 50);
   };
+  if (defaultVal !== null) {
+    rng.ondblclick = () => {
+      rng.value = defaultVal;
+      valSpan.textContent = fmt(defaultVal);
+      onCommit(defaultVal);
+    };
+  }
 
   el.append(lbl, rng);
   return el;
+}
+
+function renderSettingsModal() {
+  if (!store) return;
+  const body = document.getElementById("settings-body");
+  body.innerHTML = "";
+  const prof = activeProfile();
+  const hw = structuredClone(store.hardware || {
+    apply_on_exit: true,
+    global: { mode: "static", color: "006EFF", speed: 1, brightness: 120 },
+    overrides: {},
+  });
+
+  // Gruppe 1: System & Startverhalten
+  const sysGroup = document.createElement("div");
+  sysGroup.className = "settings-group";
+  sysGroup.innerHTML = `<div class="settings-group-title">System &amp; Verhalten</div>`;
+
+  const autoRow = document.createElement("label");
+  autoRow.className = "settings-row";
+  autoRow.innerHTML = `
+    <div class="settings-row-info">
+      <span class="settings-row-title">Autostart</span>
+      <span class="settings-row-desc">SpectraSync beim Windows-Start minimiert im Tray ausführen</span>
+    </div>
+  `;
+  const autoChk = document.createElement("input");
+  autoChk.type = "checkbox";
+  autoChk.checked = autostartEnabled;
+  autoChk.onchange = async () => {
+    const want = autoChk.checked;
+    autoChk.disabled = true;
+    try {
+      autostartEnabled = await invoke("set_autostart", { enabled: want });
+      autoChk.checked = autostartEnabled;
+    } catch (err) {
+      autoChk.checked = autostartEnabled;
+      toast("Autostart konnte nicht geändert werden (Adminrechte nötig): " + err, "err");
+    } finally {
+      autoChk.disabled = false;
+    }
+  };
+  autoRow.appendChild(autoChk);
+  sysGroup.appendChild(autoRow);
+
+  const exitRow = document.createElement("label");
+  exitRow.className = "settings-row";
+  exitRow.innerHTML = `
+    <div class="settings-row-info">
+      <span class="settings-row-title">Hardware-Beleuchtung beim Beenden</span>
+      <span class="settings-row-desc">Offline-Beleuchtung aktivieren, statt beim Beenden alle LEDs auszuschalten</span>
+    </div>
+  `;
+  const exitChk = document.createElement("input");
+  exitChk.type = "checkbox";
+  exitChk.checked = hw.apply_on_exit;
+  exitChk.onchange = async () => {
+    hw.apply_on_exit = exitChk.checked;
+    store = await invoke("set_hardware_settings", { hardware: hw });
+    if (scope.kind === "hardware") renderInspector();
+  };
+  exitRow.appendChild(exitChk);
+  sysGroup.appendChild(exitRow);
+  body.appendChild(sysGroup);
+
+  // Gruppe 2: Auto-Audio
+  const audioGroup = document.createElement("div");
+  audioGroup.className = "settings-group";
+  audioGroup.innerHTML = `<div class="settings-group-title">Auto-Audio (aktives Profil: ${prof.name})</div>`;
+
+  const audioRow = document.createElement("label");
+  audioRow.className = "settings-row";
+  audioRow.innerHTML = `
+    <div class="settings-row-info">
+      <span class="settings-row-title">Auto-Audio aktivieren</span>
+      <span class="settings-row-desc">Schaltet bei Musikwiedergabe automatisch auf den Audio-Visualizer</span>
+    </div>
+  `;
+  const audioChk = document.createElement("input");
+  audioChk.type = "checkbox";
+  audioChk.checked = prof.auto_audio;
+  audioChk.onchange = async () => {
+    const cur = activeProfile();
+    store = await invoke("set_audio_settings", {
+      autoAudio: audioChk.checked,
+      player: cur.player,
+      stopDelay: cur.stop_delay,
+    });
+  };
+  audioRow.appendChild(audioChk);
+  audioGroup.appendChild(audioRow);
+
+  const playerField = document.createElement("div");
+  playerField.className = "field";
+  playerField.innerHTML = `<label><span>Audio-Erkennung (Prozesse oder * für alle)</span></label>`;
+  const playerInp = document.createElement("input");
+  playerInp.className = "input";
+  playerInp.placeholder = "Spotify.exe, vlc.exe oder *";
+  playerInp.value = prof.player;
+  playerInp.onchange = async () => {
+    const cur = activeProfile();
+    store = await invoke("set_audio_settings", {
+      autoAudio: cur.auto_audio,
+      player: playerInp.value,
+      stopDelay: cur.stop_delay,
+    });
+  };
+  playerField.appendChild(playerInp);
+  audioGroup.appendChild(playerField);
+
+  audioGroup.appendChild(
+    buildSlider("Audio-Nachlauf", prof.stop_delay, 1, 30, 1, (v) => `${Math.round(v)} s`, async (v) => {
+      const cur = activeProfile();
+      store = await invoke("set_audio_settings", {
+        autoAudio: cur.auto_audio,
+        player: cur.player,
+        stopDelay: Math.round(v),
+      });
+    })
+  );
+
+  const modeField = document.createElement("div");
+  modeField.className = "field";
+  modeField.innerHTML = `<label><span>Audio-Visualizer Modus</span></label>`;
+  const modeSel = document.createElement("select");
+  for (const [val, lbl] of [["audio", "Spektrum-Welle (Standard)"], ["audio_pulse", "Bass-Pulse"], ["audio_vu", "VU-Pegel (Balken)"]]) {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = lbl;
+    if ((prof.audio_mode || "audio") === val) opt.selected = true;
+    modeSel.appendChild(opt);
+  }
+  modeSel.onchange = async () => {
+    const cur = activeProfile();
+    store = await invoke("set_audio_settings", {
+      autoAudio: cur.auto_audio,
+      player: cur.player,
+      stopDelay: cur.stop_delay,
+      audioMode: modeSel.value,
+    });
+  };
+  modeField.appendChild(modeSel);
+  audioGroup.appendChild(modeField);
+
+  audioGroup.appendChild(
+    buildSlider("Audio-Empfindlichkeit", prof.audio_gain ?? 1.0, 0.3, 2.5, 0.05, (v) => `${v.toFixed(2)}×`, async (v) => {
+      const cur = activeProfile();
+      store = await invoke("set_audio_settings", {
+        autoAudio: cur.auto_audio,
+        player: cur.player,
+        stopDelay: cur.stop_delay,
+        audioGain: v,
+      });
+    }, 1.0)
+  );
+  body.appendChild(audioGroup);
+
+  // Gruppe 2b: Automatisierung & Regeln
+  const autoCfg = structuredClone(store.automation || { lock_stealth: true, temp_warning_c: 45.0, api_enabled: true, api_port: 27182, rules: [] });
+  const saveAuto = async (next) => {
+    store = await invoke("set_automation_settings", { automation: next });
+  };
+  const ruleGroup = document.createElement("div");
+  ruleGroup.className = "settings-group";
+  ruleGroup.innerHTML = `<div class="settings-group-title">Automatisierung &amp; Schutz</div>`;
+
+  const apiRow = document.createElement("label");
+  apiRow.className = "settings-row";
+  apiRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Lokale HTTP-API (127.0.0.1:${autoCfg.api_port || 27182})</span><span class="settings-row-desc">GET /status · POST /profile?name=… · POST /notify · POST /off</span></div>`;
+  const apiChk = document.createElement("input");
+  apiChk.type = "checkbox";
+  apiChk.checked = autoCfg.api_enabled !== false;
+  apiChk.onchange = () => {
+    autoCfg.api_enabled = apiChk.checked;
+    saveAuto(autoCfg);
+  };
+  apiRow.appendChild(apiChk);
+  ruleGroup.appendChild(apiRow);
+
+  const lockRow = document.createElement("label");
+  lockRow.className = "settings-row";
+  lockRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Stealth bei Bildschirmsperre / Standby</span><span class="settings-row-desc">Schaltet LEDs bei Windows-Sperre oder Monitor-Aus automatisch dunkel</span></div>`;
+  const lockChk = document.createElement("input");
+  lockChk.type = "checkbox";
+  lockChk.checked = autoCfg.lock_stealth;
+  lockChk.onchange = () => {
+    autoCfg.lock_stealth = lockChk.checked;
+    saveAuto(autoCfg);
+  };
+  lockRow.appendChild(lockChk);
+  ruleGroup.appendChild(lockRow);
+
+  ruleGroup.appendChild(
+    buildSlider("Wassertemp-Warnung (0 = aus)", autoCfg.temp_warning_c ?? 45, 0, 60, 1, (v) => (v === 0 ? "Aus" : `${Math.round(v)} °C`), (v) => {
+      autoCfg.temp_warning_c = v;
+      saveAuto(autoCfg);
+    }, 45)
+  );
+
+  const rulesHead = document.createElement("div");
+  rulesHead.className = "section-head";
+  rulesHead.innerHTML = `<span>Profil-Regeln (Wenn → Dann)</span>`;
+  const btnAddRule = document.createElement("button");
+  btnAddRule.className = "btn btn-xs";
+  btnAddRule.textContent = "+ Regel";
+  btnAddRule.onclick = async () => {
+    autoCfg.rules.push({
+      id: "r-" + Date.now(),
+      enabled: true,
+      name: "Neue Regel",
+      kind: "process",
+      match_value: "cs2.exe",
+      profile_name: store.profiles[0]?.name || "Standard",
+    });
+    await saveAuto(autoCfg);
+    renderSettingsModal();
+  };
+  rulesHead.appendChild(btnAddRule);
+  ruleGroup.appendChild(rulesHead);
+
+  for (let i = 0; i < autoCfg.rules.length; i++) {
+    const r = autoCfg.rules[i];
+    const card = document.createElement("div");
+    card.className = "hw-override-card";
+
+    const top = document.createElement("div");
+    top.className = "hw-override-head";
+    const enChk = document.createElement("input");
+    enChk.type = "checkbox";
+    enChk.checked = r.enabled;
+    enChk.onchange = () => {
+      r.enabled = enChk.checked;
+      saveAuto(autoCfg);
+    };
+    const nameInp = document.createElement("input");
+    nameInp.className = "input";
+    nameInp.style.flex = "1";
+    nameInp.value = r.name;
+    nameInp.onchange = () => {
+      r.name = nameInp.value;
+      saveAuto(autoCfg);
+    };
+    const delBtn = document.createElement("button");
+    delBtn.className = "btn btn-xs";
+    delBtn.textContent = "✕";
+    delBtn.onclick = async () => {
+      autoCfg.rules.splice(i, 1);
+      await saveAuto(autoCfg);
+      renderSettingsModal();
+    };
+    top.append(enChk, nameInp, delBtn);
+
+    const row2 = document.createElement("div");
+    row2.className = "action-row";
+    const kindSel = document.createElement("select");
+    for (const [k, lbl] of [["process", "Prozess (.exe)"], ["time", "Uhrzeit (HH:MM-HH:MM)"], ["temp", "Wassertemp ≥ °C"]]) {
+      const opt = document.createElement("option");
+      opt.value = k;
+      opt.textContent = lbl;
+      if (r.kind === k) opt.selected = true;
+      kindSel.appendChild(opt);
+    }
+    kindSel.onchange = () => {
+      r.kind = kindSel.value;
+      saveAuto(autoCfg);
+    };
+
+    const matchInp = document.createElement("input");
+    matchInp.className = "input";
+    matchInp.style.flex = "1";
+    matchInp.value = r.match_value;
+    matchInp.placeholder = r.kind === "time" ? "22:00-07:00" : r.kind === "temp" ? "44" : "cs2.exe";
+    matchInp.onchange = () => {
+      r.match_value = matchInp.value;
+      saveAuto(autoCfg);
+    };
+
+    const profSel = document.createElement("select");
+    for (const p of store.profiles) {
+      const opt = document.createElement("option");
+      opt.value = p.name;
+      opt.textContent = p.name;
+      if (r.profile_name === p.name) opt.selected = true;
+      profSel.appendChild(opt);
+    }
+    profSel.onchange = () => {
+      r.profile_name = profSel.value;
+      saveAuto(autoCfg);
+    };
+
+    row2.append(kindSel, matchInp, profSel);
+    card.append(top, row2);
+    ruleGroup.appendChild(card);
+  }
+  body.appendChild(ruleGroup);
+
+  // Gruppe 3: Ansicht & Zurücksetzen
+  const viewGroup = document.createElement("div");
+  viewGroup.className = "settings-group";
+  viewGroup.innerHTML = `<div class="settings-group-title">Ansicht &amp; Zurücksetzen</div>`;
+
+  const actions = document.createElement("div");
+  actions.className = "settings-actions-row";
+
+  const btnResetLayout = document.createElement("button");
+  btnResetLayout.className = "btn";
+  btnResetLayout.textContent = "Canvas-Layout zurücksetzen";
+  btnResetLayout.onclick = async () => {
+    store = await invoke("reset_canvas_layout");
+    renderAll();
+  };
+
+  const btnClearLeds = document.createElement("button");
+  btnClearLeds.className = "btn";
+  btnClearLeds.textContent = "Alle Einzel-LED-Farben löschen";
+  btnClearLeds.onclick = async () => {
+    store = await invoke("clear_all_led_overrides", { deviceId: null });
+    renderAll();
+  };
+
+  const btnTestNotify = document.createElement("button");
+  btnTestNotify.className = "btn";
+  btnTestNotify.textContent = "Benachrichtigungs-Puls testen";
+  btnTestNotify.onclick = () => invoke("trigger_notify", { color: "00E5FF", durationMs: 700 });
+
+  const btnExportHw = document.createElement("button");
+  btnExportHw.className = "btn";
+  btnExportHw.textContent = "hardware.json exportieren";
+  btnExportHw.onclick = async () => {
+    try {
+      const p = await invoke("export_hardware_layout");
+      toast(`Gespeichert: ${p}`);
+    } catch (err) {
+      toast(String(err), "err");
+    }
+  };
+
+  actions.append(btnResetLayout, btnClearLeds, btnTestNotify, btnExportHw);
+  viewGroup.appendChild(actions);
+  body.appendChild(viewGroup);
+}
+
+function openSettingsModal() {
+  renderSettingsModal();
+  document.getElementById("settings-modal").classList.remove("hidden");
+}
+
+function closeSettingsModal() {
+  document.getElementById("settings-modal").classList.add("hidden");
 }
 
 function renderAll() {
@@ -701,6 +1423,9 @@ function renderAll() {
   renderHeader();
   renderSidebarLeft();
   renderInspector();
+  if (!document.getElementById("settings-modal").classList.contains("hidden")) {
+    renderSettingsModal();
+  }
 }
 
 // --- HTML5 Canvas Live-Vorschau ---
@@ -713,22 +1438,162 @@ function resizeCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
+function drawSilhouette(dev, bx, by, bw, bh, isSel) {
+  ctx.save();
+  ctx.fillStyle = "#17191f";
+  ctx.strokeStyle = isSel ? "#8e96a8" : "#262a33";
+  ctx.lineWidth = isSel ? 1.5 : 1;
+  roundRect(ctx, bx, by, bw, bh, 9);
+  ctx.fill();
+  ctx.stroke();
+
+  const padTop = 26;
+  const areaW = bw - 20;
+  const areaH = bh - padTop - 10;
+  const ax = bx + 10;
+  const ay = by + padTop;
+
+  ctx.strokeStyle = "#222630";
+  ctx.fillStyle = "#121419";
+  ctx.lineWidth = 1;
+
+  if (dev.id === "fans_rear" || dev.id === "fans_top" || dev.id === "fans_front") {
+    const count = dev.id === "fans_rear" ? 1 : dev.id === "fans_top" ? 2 : 3;
+    const spin = (performance.now() / 1800) % (Math.PI * 2);
+    for (let f = 0; f < count; f++) {
+      let cx, cy, r;
+      if (dev.id === "fans_rear") {
+        cx = ax + areaW * 0.5;
+        cy = ay + areaH * 0.5;
+        r = Math.min(areaW, areaH) * 0.44;
+      } else if (dev.id === "fans_top") {
+        cx = ax + areaW * (f === 0 ? 0.28 : 0.72);
+        cy = ay + areaH * 0.5;
+        r = Math.min(areaW * 0.21, areaH * 0.42);
+      } else {
+        cx = ax + areaW * 0.5;
+        cy = ay + areaH * (f === 0 ? 0.18 : f === 1 ? 0.5 : 0.82);
+        r = Math.min(areaW * 0.40, areaH * 0.16);
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      for (let b = 0; b < 5; b++) {
+        const a = spin + (b * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(a) * (r * 0.72), cy + Math.sin(a) * (r * 0.72));
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.24, 0, Math.PI * 2);
+      ctx.fillStyle = "#1b1e26";
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#121419";
+    }
+  } else if (dev.id === "ram") {
+    for (let m = 0; m < 4; m++) {
+      const mx = ax + areaW * (0.20 + (0.60 * m) / 3) - 9;
+      roundRect(ctx, mx, ay + 4, 18, areaH - 8, 3);
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (dev.id === "aio") {
+    const cx = ax + areaW * 0.5;
+    const cy = ay + areaH * 0.5;
+    const r = Math.min(areaW, areaH) * 0.44;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (dev.id === "gpu") {
+    roundRect(ctx, ax + 4, ay + 8, areaW - 8, areaH - 16, 5);
+    ctx.fill();
+    ctx.stroke();
+  } else if (dev.id === "board") {
+    roundRect(ctx, ax + 14, ay + 2, areaW - 28, areaH - 4, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeRect(ax + 22, ay + 8, 18, 18);
+  } else if (dev.id === "pad") {
+    roundRect(ctx, ax + 18, ay + 4, areaW - 36, areaH - 10, 12);
+    ctx.fill();
+    ctx.stroke();
+  } else if (dev.id === "macropad") {
+    roundRect(ctx, ax + 4, ay + 2, areaW - 8, areaH - 4, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeRect(ax + 12, ay + 8, 34, 14);
+    ctx.beginPath();
+    ctx.arc(ax + areaW - 22, ay + 16, 9, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawCanvas() {
   const W = wrap.clientWidth;
   const H = wrap.clientHeight;
   ctx.clearRect(0, 0, W, H);
 
+  ctx.save();
+  ctx.translate(cam.panX, cam.panY);
+  ctx.scale(cam.zoom, cam.zoom);
+
   // Dezentes Punkt-Raster
-  ctx.fillStyle = "#1d2027";
+  ctx.fillStyle = "#1c1f27";
   for (let gx = 24; gx < W; gx += 28) {
     for (let gy = 24; gy < H; gy += 28) {
       ctx.fillRect(gx, gy, 1.5, 1.5);
     }
   }
 
+  // Optionale PC-Gehäuse-Kontur im Hintergrund
+  if (showChassis) {
+    ctx.save();
+    ctx.strokeStyle = "#20242d";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 5]);
+    roundRect(ctx, W * 0.08, H * 0.06, W * 0.84, H * 0.84, 14);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#2b303c";
+    ctx.font = "600 10px 'Segoe UI', sans-serif";
+    ctx.fillText("PC CHASSIS (SEITENANSICHT)", W * 0.09 + 6, H * 0.06 + 16);
+    ctx.restore();
+  }
+
   if (!store || devices.length === 0) {
+    ctx.restore();
     requestAnimationFrame(drawCanvas);
     return;
+  }
+
+  // Snap-Hilfslinien beim Ziehen
+  if (snapGuides.x !== null) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(snapGuides.x * W, 0);
+    ctx.lineTo(snapGuides.x * W, H);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (snapGuides.y !== null) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(0, snapGuides.y * H);
+    ctx.lineTo(W, snapGuides.y * H);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Offset-Mapping in das flache RGB-Array (nach eindeutigem slot_index)
@@ -757,22 +1622,16 @@ function drawCanvas() {
     const by = Math.round(Math.max(12, Math.min(H - bh - 12, pos[1] * H - bh / 2)));
     const isSel = (scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id;
 
-    // Karte
-    ctx.fillStyle = "#1a1c20";
-    ctx.strokeStyle = isSel ? "#7d8597" : "#262930";
-    ctx.lineWidth = isSel ? 1.5 : 1;
-    roundRect(ctx, bx, by, bw, bh, 8);
-    ctx.fill();
-    ctx.stroke();
+    drawSilhouette(dev, bx, by, bw, bh, isSel);
 
     // Kopfzeile
-    ctx.fillStyle = dev.connected ? "#d5dae4" : "#676e7b";
-    ctx.font = "600 11.5px 'Segoe UI', sans-serif";
-    ctx.fillText(dev.label, bx + 10, by + 18);
+    ctx.fillStyle = dev.connected ? "#d8dde7" : "#676e7b";
+    ctx.font = "600 11px 'Segoe UI', sans-serif";
+    ctx.fillText(dev.label, bx + 10, by + 17);
     if (!dev.connected) {
       ctx.fillStyle = "#676e7b";
       ctx.font = "10px 'Segoe UI', sans-serif";
-      ctx.fillText("Getrennt", bx + 10, by + bh - 8);
+      ctx.fillText("Getrennt", bx + 10, by + bh - 7);
     }
 
     const padTop = 26;
@@ -788,7 +1647,7 @@ function drawCanvas() {
       const [lx, ly] = dev.local_leds[i];
       const cx = bx + 10 + lx * areaW;
       const cy = by + padTop + ly * areaH;
-      const radius = dev.led_count === 1 ? 10 : dev.led_count <= 8 ? 7.5 : 4.6;
+      const radius = dev.led_count === 1 ? 10 : dev.led_count <= 8 ? 7.2 : 4.6;
 
       let r = 38, g = 42, b = 50;
       if (dev.connected && rgbBuf && baseOff >= 0 && baseOff + i * 3 + 2 < rgbBuf.length) {
@@ -801,7 +1660,7 @@ function drawCanvas() {
       ctx.save();
       if (lum > 18) {
         ctx.shadowColor = `rgb(${r},${g},${b})`;
-        ctx.shadowBlur = dev.led_count === 1 ? 18 : 11;
+        ctx.shadowBlur = dev.led_count === 1 ? 20 : 12;
       }
       ctx.fillStyle = lum > 8 ? `rgb(${r},${g},${b})` : "#262930";
       ctx.beginPath();
@@ -809,7 +1668,6 @@ function drawCanvas() {
       ctx.fill();
       ctx.restore();
 
-      // Markierung für Auswahl oder statischen LED-Override
       const ledSelected = scope.kind === "leds" && scope.id === dev.id && scope.indices.has(i);
       if (ledSelected) {
         ctx.strokeStyle = "#ffffff";
@@ -839,11 +1697,12 @@ function drawCanvas() {
     const h = Math.abs(dragState.y1 - dragState.y0);
     ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
     ctx.strokeStyle = "rgba(236, 239, 244, 0.7)";
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1 / cam.zoom;
     ctx.fillRect(x, y, w, h);
     ctx.strokeRect(x, y, w, h);
   }
 
+  ctx.restore();
   requestAnimationFrame(drawCanvas);
 }
 
@@ -863,13 +1722,30 @@ function roundRect(ctx, x, y, w, h, r) {
 
 function canvasCoords(e) {
   const r = canvas.getBoundingClientRect();
-  return [e.clientX - r.left, e.clientY - r.top];
+  return [(e.clientX - r.left - cam.panX) / cam.zoom, (e.clientY - r.top - cam.panY) / cam.zoom];
 }
 
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  const sx = e.clientX - r.left;
+  const sy = e.clientY - r.top;
+  const factor = e.deltaY < 0 ? 1.1 : 0.91;
+  const nextZoom = Math.max(0.65, Math.min(2.4, cam.zoom * factor));
+  cam.panX = sx - ((sx - cam.panX) / cam.zoom) * nextZoom;
+  cam.panY = sy - ((sy - cam.panY) / cam.zoom) * nextZoom;
+  cam.zoom = nextZoom;
+  document.getElementById("btn-zoom-reset").textContent = `${Math.round(cam.zoom * 100)}%`;
+}, { passive: false });
+
 canvas.addEventListener("mousedown", (e) => {
+  if (e.button === 1) {
+    e.preventDefault();
+    dragState = { type: "pan", sx: e.clientX - cam.panX, sy: e.clientY - cam.panY };
+    return;
+  }
   const [mx, my] = canvasCoords(e);
 
-  // Erst prüfen, ob eine konkrete LED geklickt wurde
   for (let di = deviceRects.length - 1; di >= 0; di--) {
     const dr = deviceRects[di];
     for (const led of dr.leds) {
@@ -889,11 +1765,11 @@ canvas.addEventListener("mousedown", (e) => {
     }
   }
 
-  // Bei "Verschieben" (und ohne Shift): Geräte-Karte ziehen
   if (interactionMode === "move" && !e.shiftKey) {
     for (let di = deviceRects.length - 1; di >= 0; di--) {
       const dr = deviceRects[di];
       if (mx >= dr.x && mx <= dr.x + dr.w && my >= dr.y && my <= dr.y + dr.h) {
+        pushUndoSnapshot(activeProfile());
         dragState = { type: "card", id: dr.id, ox: mx - dr.x, oy: my - dr.y, w: dr.w, h: dr.h };
         scope = { kind: "device", id: dr.id };
         renderAll();
@@ -902,18 +1778,59 @@ canvas.addEventListener("mousedown", (e) => {
     }
   }
 
-  // Sonst Auswahlrechteck für LEDs starten
-  dragState = { type: "marquee", x0: mx, y0: my, x1: mx, y1: my };
+  dragState = { type: "marquee", x0: mx, y0: my, x1: mx, y1: my, additive: e.shiftKey || e.ctrlKey };
 });
 
 window.addEventListener("mousemove", (e) => {
-  if (!dragState) return;
+  if (dragState && dragState.type === "pan") {
+    cam.panX = e.clientX - dragState.sx;
+    cam.panY = e.clientY - dragState.sy;
+    return;
+  }
+
   const [mx, my] = canvasCoords(e);
+
+  if (!dragState) {
+    if (hoverTestEnabled) {
+      for (let di = deviceRects.length - 1; di >= 0; di--) {
+        const dr = deviceRects[di];
+        for (const led of dr.leds) {
+          if (Math.hypot(mx - led.cx, my - led.cy) <= led.r) {
+            const k = `${dr.id}:${led.idx}`;
+            const now = performance.now();
+            if (k !== lastFlashedKey || now - lastFlashAt > 250) {
+              lastFlashedKey = k;
+              lastFlashAt = now;
+              invoke("flash_led", { deviceId: dr.id, ledIndex: led.idx });
+            }
+            return;
+          }
+        }
+      }
+    }
+    return;
+  }
+
   if (dragState.type === "card") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
-    const nx = Math.max(0.05, Math.min(0.95, (mx - dragState.ox + dragState.w / 2) / W));
-    const ny = Math.max(0.05, Math.min(0.95, (my - dragState.oy + dragState.h / 2) / H));
+    let nx = Math.max(0.05, Math.min(0.95, (mx - dragState.ox + dragState.w / 2) / W));
+    let ny = Math.max(0.05, Math.min(0.95, (my - dragState.oy + dragState.h / 2) / H));
+    snapGuides = { x: null, y: null };
+    if (snapEnabled) {
+      for (const dev of devices) {
+        if (dev.id === dragState.id) continue;
+        const other = getCanvasPos(dev);
+        if (Math.abs(nx - other[0]) < 0.015) {
+          nx = other[0];
+          snapGuides.x = nx;
+        }
+        if (Math.abs(ny - other[1]) < 0.018) {
+          ny = other[1];
+          snapGuides.y = ny;
+        }
+      }
+    }
     const prof = activeProfile();
     if (!prof.devices[dragState.id]) prof.devices[dragState.id] = deviceConfig(dragState.id);
     prof.devices[dragState.id].canvas_pos = [nx, ny];
@@ -927,6 +1844,7 @@ window.addEventListener("mouseup", async () => {
   if (!dragState) return;
   const st = dragState;
   dragState = null;
+  snapGuides = { x: null, y: null };
 
   if (st.type === "card") {
     const pos = deviceConfig(st.id).canvas_pos;
@@ -939,11 +1857,12 @@ window.addEventListener("mouseup", async () => {
     const yMin = Math.min(st.y0, st.y1);
     const yMax = Math.max(st.y0, st.y1);
     if (xMax - xMin > 6 || yMax - yMin > 6) {
-      // LEDs des ersten getroffenen Geräts im Rechteck auswählen
       for (const dr of deviceRects) {
         const hits = dr.leds.filter((l) => l.cx >= xMin && l.cx <= xMax && l.cy >= yMin && l.cy <= yMax).map((l) => l.idx);
         if (hits.length > 0) {
-          scope = { kind: "leds", id: dr.id, indices: new Set(hits) };
+          const base = st.additive && scope.kind === "leds" && scope.id === dr.id ? new Set(scope.indices) : new Set();
+          hits.forEach((i) => base.add(i));
+          scope = { kind: "leds", id: dr.id, indices: base };
           renderAll();
           break;
         }
@@ -954,23 +1873,35 @@ window.addEventListener("mouseup", async () => {
 
 // --- Header- & Modal-Events ---
 
-function openModal(titleText, placeholder = "") {
+function openModal(titleText, placeholder = "", multiline = false) {
   return new Promise((resolve) => {
     const modal = document.getElementById("modal");
     const inp = document.getElementById("modal-input");
+    const ta = document.getElementById("modal-textarea");
     document.getElementById("modal-title").textContent = titleText;
-    inp.value = placeholder;
-    modal.classList.remove("hidden");
-    inp.focus();
+    if (multiline) {
+      inp.classList.add("hidden");
+      ta.classList.remove("hidden");
+      ta.value = placeholder;
+      modal.classList.remove("hidden");
+      ta.focus();
+    } else {
+      ta.classList.add("hidden");
+      inp.classList.remove("hidden");
+      inp.value = placeholder;
+      modal.classList.remove("hidden");
+      inp.focus();
+    }
 
     const close = (val) => {
       modal.classList.add("hidden");
       resolve(val);
     };
+    const readVal = () => (multiline ? ta.value.trim() : inp.value.trim()) || null;
     document.getElementById("modal-cancel").onclick = () => close(null);
-    document.getElementById("modal-ok").onclick = () => close(inp.value.trim() || null);
+    document.getElementById("modal-ok").onclick = () => close(readVal());
     inp.onkeydown = (ev) => {
-      if (ev.key === "Enter") close(inp.value.trim() || null);
+      if (ev.key === "Enter") close(readVal());
       if (ev.key === "Escape") close(null);
     };
   });
@@ -984,38 +1915,190 @@ document.getElementById("profile-select").onchange = async (e) => {
 document.getElementById("btn-save-profile").onclick = async () => {
   const name = await openModal("Profil speichern als", store.active_profile);
   if (name) {
-    store = await invoke("save_profile_as", { name });
-    renderAll();
+    try {
+      store = await invoke("save_profile_as", { name });
+      renderAll();
+      toast(`Profil "${name}" gespeichert`);
+    } catch (err) {
+      toast(String(err), "err");
+    }
   }
 };
 
-document.getElementById("chk-auto-audio").onchange = async (e) => {
-  const prof = activeProfile();
-  store = await invoke("set_audio_settings", {
-    autoAudio: e.target.checked,
-    player: prof.player,
-    stopDelay: prof.stop_delay,
-  });
+// Profil-Popover Aktionen
+const popover = document.getElementById("profile-popover");
+document.getElementById("btn-profile-menu").onclick = (e) => {
+  e.stopPropagation();
+  popover.classList.toggle("hidden");
+};
+window.addEventListener("click", () => popover.classList.add("hidden"));
+
+document.getElementById("act-prof-dup").onclick = async () => {
+  const cur = store.active_profile;
+  const name = await openModal("Profil duplizieren als", `${cur} Kopie`);
+  if (name) {
+    try {
+      store = await invoke("duplicate_profile", { sourceName: cur, newName: name });
+      renderAll();
+      toast(`Profil "${name}" erstellt`);
+    } catch (err) {
+      toast(String(err), "err");
+    }
+  }
 };
 
-document.getElementById("chk-autostart").onchange = async (e) => {
-  const target = e.target;
-  const want = target.checked;
-  target.disabled = true;
+document.getElementById("act-prof-ren").onclick = async () => {
+  const cur = store.active_profile;
+  const name = await openModal("Profil umbenennen", cur);
+  if (name && name !== cur) {
+    try {
+      store = await invoke("rename_profile", { oldName: cur, newName: name });
+      renderAll();
+      toast(`Profil umbenannt in "${name}"`);
+    } catch (err) {
+      toast(String(err), "err");
+    }
+  }
+};
+
+document.getElementById("act-prof-exp").onclick = async () => {
   try {
-    target.checked = await invoke("set_autostart", { enabled: want });
+    const json = await invoke("export_profile_json", { name: store.active_profile });
+    await openModal(`Profil-JSON (${store.active_profile})`, json, true);
   } catch (err) {
-    target.checked = !want;
-    alert("Autostart konnte nicht geändert werden (Administratorrechte erforderlich):\n" + err);
-  } finally {
-    target.disabled = false;
+    toast(String(err), "err");
   }
 };
 
-document.getElementById("btn-reset-layout").onclick = async () => {
-  store = await invoke("reset_canvas_layout");
-  renderAll();
+document.getElementById("act-prof-imp").onclick = async () => {
+  const json = await openModal("Profil-JSON einfügen", "", true);
+  if (json) {
+    try {
+      store = await invoke("import_profile_json", { json });
+      renderAll();
+      toast(`Profil "${store.active_profile}" importiert`);
+    } catch (err) {
+      toast(String(err), "err");
+    }
+  }
 };
+
+document.getElementById("act-prof-del").onclick = async () => {
+  const cur = store.active_profile;
+  try {
+    store = await invoke("delete_profile", { name: cur });
+    renderAll();
+    toast(`Profil "${cur}" gelöscht`);
+  } catch (err) {
+    toast(String(err), "err");
+  }
+};
+
+document.getElementById("btn-undo").onclick = doUndo;
+document.getElementById("btn-redo").onclick = doRedo;
+
+document.getElementById("btn-toggle-chassis").onclick = (e) => {
+  showChassis = !showChassis;
+  e.currentTarget.classList.toggle("active", showChassis);
+};
+document.getElementById("btn-toggle-snap").onclick = (e) => {
+  snapEnabled = !snapEnabled;
+  e.currentTarget.classList.toggle("active", snapEnabled);
+};
+document.getElementById("btn-toggle-test").onclick = (e) => {
+  hoverTestEnabled = !hoverTestEnabled;
+  e.currentTarget.classList.toggle("active", hoverTestEnabled);
+  toast(hoverTestEnabled ? "Hover-Test aktiv: LEDs blitzen bei Mauskontakt" : "Hover-Test deaktiviert");
+};
+document.getElementById("btn-zoom-reset").onclick = () => {
+  cam = { zoom: 1.0, panX: 0, panY: 0 };
+  document.getElementById("btn-zoom-reset").textContent = "100%";
+};
+
+// Diagnose & Log Modal
+async function renderDiagnosticsModal() {
+  const diag = await invoke("get_diagnostics");
+  const body = document.getElementById("diag-body");
+  body.innerHTML = "";
+
+  const tbl = document.createElement("table");
+  tbl.className = "diag-table";
+  tbl.innerHTML = `<thead><tr><th>Treiber</th><th>Status</th><th>Latenz</th><th>Frames</th><th>Reconnects</th><th>Letzter Fehler</th></tr></thead>`;
+  const tb = document.createElement("tbody");
+  for (const h of diag.hardware) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="mono">${h.hw_id}</td><td>${h.connected ? "Verbunden" : "Getrennt"}</td><td class="mono">${h.write_latency_ms.toFixed(1)} ms</td><td class="mono">${h.frames}</td><td class="mono">${h.reconnects}</td><td style="color:var(--err)">${h.last_error || "–"}</td>`;
+    tb.appendChild(tr);
+  }
+  tbl.appendChild(tb);
+  body.appendChild(tbl);
+
+  const pathLbl = document.createElement("div");
+  pathLbl.style.fontSize = "11px";
+  pathLbl.style.color = "var(--dim)";
+  pathLbl.textContent = `Logdatei: ${diag.log_path}`;
+  body.appendChild(pathLbl);
+
+  const logPre = document.createElement("pre");
+  logPre.className = "diag-log";
+  logPre.textContent = (diag.logs || []).join("\n") || "(noch keine Einträge)";
+  body.appendChild(logPre);
+  logPre.scrollTop = logPre.scrollHeight;
+}
+
+document.getElementById("btn-diagnostics").onclick = async () => {
+  await renderDiagnosticsModal();
+  document.getElementById("diag-modal").classList.remove("hidden");
+};
+document.getElementById("diag-refresh").onclick = renderDiagnosticsModal;
+document.getElementById("diag-open-folder").onclick = () => invoke("open_log_folder");
+document.getElementById("diag-close").onclick = () => document.getElementById("diag-modal").classList.add("hidden");
+document.getElementById("diag-close-x").onclick = () => document.getElementById("diag-modal").classList.add("hidden");
+
+// Globale Tastenkürzel
+window.addEventListener("keydown", async (e) => {
+  const tag = (e.target && e.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (e.ctrlKey && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    doUndo();
+  } else if (e.ctrlKey && e.key.toLowerCase() === "y") {
+    e.preventDefault();
+    doRedo();
+  } else if (e.ctrlKey && e.key.toLowerCase() === "a" && (scope.kind === "device" || scope.kind === "leds")) {
+    e.preventDefault();
+    const dev = devices.find((d) => d.id === scope.id);
+    if (dev) {
+      scope = { kind: "leds", id: dev.id, indices: new Set(Array.from({ length: dev.led_count }, (_, i) => i)) };
+      renderAll();
+    }
+  } else if (e.key === "Delete" && scope.kind === "leds") {
+    pushUndoSnapshot(activeProfile());
+    store = await invoke("set_led_colors", { deviceId: scope.id, indices: Array.from(scope.indices), color: null });
+  } else if (e.key === "Escape") {
+    document.getElementById("settings-modal").classList.add("hidden");
+    document.getElementById("diag-modal").classList.add("hidden");
+  }
+});
+
+document.getElementById("btn-settings").onclick = async () => {
+  try {
+    autostartEnabled = await invoke("get_autostart");
+  } catch (_) {}
+  openSettingsModal();
+};
+
+document.getElementById("settings-close").onclick = closeSettingsModal;
+document.getElementById("settings-close-x").onclick = closeSettingsModal;
+document.getElementById("settings-modal").onclick = (e) => {
+  if (e.target.id === "settings-modal") closeSettingsModal();
+};
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !document.getElementById("settings-modal").classList.contains("hidden")) {
+    closeSettingsModal();
+  }
+});
 
 document.getElementById("btn-global-scope").onclick = () => {
   scope = { kind: "global" };
@@ -1070,7 +2153,7 @@ async function init() {
 
   devices = await invoke("get_devices");
   store = await invoke("get_store");
-  document.getElementById("chk-autostart").checked = await invoke("get_autostart");
+  autostartEnabled = await invoke("get_autostart");
   renderAll();
 
   const uniqueHw = new Map();
@@ -1102,9 +2185,40 @@ async function init() {
       }
     }
     document.getElementById("stat-fps").textContent = `${pkt.fps.toFixed(1)} FPS`;
-    document.getElementById("stat-audio").textContent = pkt.audio_active ? "Audio: Aktiv" : "Audio: Bereit";
-    document.getElementById("stat-sensors").textContent =
-      `CPU ${Math.round(pkt.cpu * 100)}% · GPU ${Math.round(pkt.gpu * 100)}% · RAM ${Math.round(pkt.ram * 100)}% · Wasser ${pkt.liquid.toFixed(1)} °C`;
+    const audioTxt = pkt.stealth_active
+      ? "Stealth (Sperre)"
+      : pkt.active_rule
+      ? `Regel: ${pkt.active_rule}`
+      : pkt.audio_active
+      ? "Audio: Aktiv"
+      : "Audio: Bereit";
+    document.getElementById("stat-audio").textContent = audioTxt;
+    document.getElementById("val-water").style.color = pkt.temp_warning ? "var(--err)" : "";
+
+    // Telemetrie-Balken im Footer
+    const cpuPct = Math.round(pkt.cpu * 100);
+    const gpuPct = Math.round(pkt.gpu * 100);
+    const ramPct = Math.round(pkt.ram * 100);
+    document.getElementById("val-cpu").textContent = `${cpuPct}%`;
+    document.getElementById("bar-cpu").style.width = `${cpuPct}%`;
+    document.getElementById("val-gpu").textContent = `${gpuPct}%`;
+    document.getElementById("bar-gpu").style.width = `${gpuPct}%`;
+    document.getElementById("val-ram").textContent = `${ramPct}%`;
+    document.getElementById("bar-ram").style.width = `${ramPct}%`;
+    document.getElementById("val-water").textContent = `${pkt.liquid.toFixed(1)} °C`;
+
+    // 16-Band Mini-Equalizer bei aktivem Audio
+    const showEq = pkt.audio_active && Array.isArray(pkt.bands);
+    eqCanvas.classList.toggle("hidden", !showEq);
+    if (showEq) {
+      eqCtx.clearRect(0, 0, eqCanvas.width, eqCanvas.height);
+      const bw = eqCanvas.width / pkt.bands.length;
+      for (let i = 0; i < pkt.bands.length; i++) {
+        const h = Math.max(1.5, Math.min(1, pkt.bands[i]) * (eqCanvas.height - 2));
+        eqCtx.fillStyle = `hsl(${220 - (i / pkt.bands.length) * 190}, 85%, 62%)`;
+        eqCtx.fillRect(i * bw + 0.5, eqCanvas.height - h, Math.max(2, bw - 1.5), h);
+      }
+    }
   };
   await invoke("start_preview_stream", { channel });
 

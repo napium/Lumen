@@ -1,16 +1,19 @@
-use crate::state::{load_store, save_store, DeviceConfig, EffectConfig, ProfileStore};
+use crate::logger;
+use crate::state::{load_card_specs, load_store, save_store, AutoRule, DeviceConfig, EffectConfig, HardwareCardSpec, ProfileStore};
+use crate::system::{local_minutes_of_day, running_processes, start_power_monitor, SystemState};
 use rgb_core::dualsense::DualSense;
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::vialrgb::VialRgb;
 use rgb_core::{open_devices, parse_color, player, scale, Device, Rgb};
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
 
 #[derive(Serialize, Clone)]
 pub struct DeviceMeta {
@@ -27,6 +30,23 @@ pub struct DeviceMeta {
     pub led_offset: usize,
 }
 
+#[derive(Serialize, Clone, Default)]
+pub struct HwDiag {
+    pub hw_id: String,
+    pub connected: bool,
+    pub write_latency_ms: f32,
+    pub last_error: Option<String>,
+    pub frames: u64,
+    pub reconnects: u32,
+}
+
+#[derive(Serialize, Clone)]
+pub struct DiagnosticsReport {
+    pub log_path: String,
+    pub logs: Vec<String>,
+    pub hardware: Vec<HwDiag>,
+}
+
 #[derive(Serialize, Clone)]
 pub struct PreviewPacket {
     /// Flaches RGB-Array: pro verbundenem Gerät `led_count * 3` Bytes in Reihenfolge von `slot_index`.
@@ -38,6 +58,10 @@ pub struct PreviewPacket {
     pub gpu: f32,
     pub ram: f32,
     pub liquid: f32,
+    pub bands: Vec<f32>,
+    pub active_rule: Option<String>,
+    pub temp_warning: bool,
+    pub stealth_active: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -64,33 +88,18 @@ pub struct HardwareApplyReport {
     pub results: Vec<HardwareDeviceResult>,
 }
 
-struct KnownSpec {
-    id: &'static str,
-    hw_id: &'static str,
-    label: &'static str,
-    default_leds: usize,
-    led_offset: usize,
-    default_rate: f32,
-    default_pos: [f32; 2],
-    /// Räumliche Ausdehnung (x, y) auf dem Gehäuse-Canvas (0..1) für Effekte.
-    canvas_span: [f32; 2],
-}
-
-const KNOWN_SPECS: &[KnownSpec] = &[
-    KnownSpec { id: "fans_rear", hw_id: "fans", label: "Hecklüfter", default_leds: 8, led_offset: 24, default_rate: 30.0, default_pos: [0.16, 0.44], canvas_span: [0.10, 0.14] },
-    KnownSpec { id: "fans_top", hw_id: "fans", label: "Lüfter Oben (2x)", default_leds: 16, led_offset: 32, default_rate: 30.0, default_pos: [0.47, 0.17], canvas_span: [0.28, 0.12] },
-    KnownSpec { id: "fans_front", hw_id: "fans", label: "Frontlüfter (3x)", default_leds: 24, led_offset: 0, default_rate: 30.0, default_pos: [0.83, 0.48], canvas_span: [0.10, 0.44] },
-    KnownSpec { id: "board", hw_id: "board", label: "Mainboard (IT5702)", default_leds: 1, led_offset: 0, default_rate: 8.0, default_pos: [0.32, 0.44], canvas_span: [0.10, 0.10] },
-    KnownSpec { id: "aio", hw_id: "aio", label: "Pumpenkopf (H150i)", default_leds: 16, led_offset: 0, default_rate: 20.0, default_pos: [0.47, 0.44], canvas_span: [0.12, 0.16] },
-    KnownSpec { id: "ram", hw_id: "ram", label: "RAM (4x Vengeance)", default_leds: 40, led_offset: 0, default_rate: 20.0, default_pos: [0.63, 0.44], canvas_span: [0.14, 0.24] },
-    KnownSpec { id: "gpu", hw_id: "gpu", label: "GPU (RX 7800 XT)", default_leds: 5, led_offset: 0, default_rate: 4.0, default_pos: [0.47, 0.76], canvas_span: [0.24, 0.08] },
-    KnownSpec { id: "pad", hw_id: "pad", label: "Controller (DualSense)", default_leds: 1, led_offset: 0, default_rate: 30.0, default_pos: [0.16, 0.78], canvas_span: [0.10, 0.10] },
-    KnownSpec { id: "macropad", hw_id: "macropad", label: "0xCB 1337 (Makropad)", default_leds: 12, led_offset: 0, default_rate: 25.0, default_pos: [0.80, 0.78], canvas_span: [0.14, 0.12] },
-];
-
 /// Lokale 2D-Koordinaten innerhalb der Geräte-Kachel (0..1) für eine anschauliche Canvas-Darstellung.
 fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
     match id {
+        "board" if count >= 7 => vec![
+            [0.22, 0.25], // io
+            [0.48, 0.16], // cpu_led
+            [0.74, 0.68], // pch
+            [0.34, 0.56], // pcie
+            [0.24, 0.84], // led_c1
+            [0.52, 0.86], // d_led1
+            [0.72, 0.20], // d_led2
+        ],
         "fans_rear" => (0..count)
             .map(|i| {
                 let a = 2.0 * PI * (i % 8) as f32 / 8.0 - PI / 4.0;
@@ -153,15 +162,75 @@ fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
     }
 }
 
+fn parse_time_range(s: &str) -> Option<(u16, u16)> {
+    let mut parts = s.split('-');
+    let parse_hm = |p: &str| -> Option<u16> {
+        let mut hm = p.trim().split(':');
+        let h = hm.next()?.parse::<u16>().ok()?;
+        let m = hm.next()?.parse::<u16>().ok()?;
+        (h < 24 && m < 60).then_some(h * 60 + m)
+    };
+    Some((parse_hm(parts.next()?)?, parse_hm(parts.next()?)?))
+}
+
+fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let u = t.clamp(0.0, 1.0);
+    let s = u * u * (3.0 - 2.0 * u);
+    let mix = |x: u8, y: u8| ((x as f32) + ((y as f32) - (x as f32)) * s).round().clamp(0.0, 255.0) as u8;
+    (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
+}
+
+fn blend_rgb(base: Rgb, over: Rgb, mode: &str, opacity: f32) -> Rgb {
+    let op = opacity.clamp(0.0, 1.0);
+    match mode {
+        "add" => (
+            (base.0 as f32 + over.0 as f32 * op).min(255.0) as u8,
+            (base.1 as f32 + over.1 as f32 * op).min(255.0) as u8,
+            (base.2 as f32 + over.2 as f32 * op).min(255.0) as u8,
+        ),
+        "mask" => {
+            let m = |b: u8, o: u8| {
+                let k = (o as f32 / 255.0) * op + (1.0 - op);
+                (b as f32 * k).clamp(0.0, 255.0) as u8
+            };
+            (m(base.0, over.0), m(base.1, over.1), m(base.2, over.2))
+        }
+        "normal" | "alpha" | _ => lerp_rgb(base, over, op),
+    }
+}
+
+fn calibrate_rgb(c: Rgb, gamma: f32, wb: [u8; 3]) -> Rgb {
+    let g = gamma.clamp(0.5, 2.8);
+    let adj = |v: u8, w: u8| {
+        let lin = (v as f32 / 255.0).powf(g);
+        (lin * (w as f32)).round().clamp(0.0, 255.0) as u8
+    };
+    if (g - 1.0).abs() < 0.01 && wb == [255, 255, 255] {
+        return c;
+    }
+    (adj(c.0, wb[0]), adj(c.1, wb[1]), adj(c.2, wb[2]))
+}
+
+const CROSSFADE_MS: u64 = 380;
+
 pub struct Engine {
     pub store: RwLock<ProfileStore>,
     pub devices_meta: Vec<DeviceMeta>,
     pub connected_hw: RwLock<BTreeSet<String>>,
     pub audio_active: AtomicBool,
+    pub stealth_active: AtomicBool,
+    pub temp_warning_active: AtomicBool,
     pub ui_visible: AtomicBool,
     pub stop: AtomicBool,
     pub preview_slots: Mutex<Vec<Vec<u8>>>,
     pub fps_x10: AtomicU32,
+    pub diag: Mutex<BTreeMap<String, HwDiag>>,
+    pub hover_flash: RwLock<Option<(String, usize, Instant)>>,
+    pub notify_flash: RwLock<Option<(Rgb, Instant, f32)>>,
+    pub sys_state: Arc<SystemState>,
+    pub active_rule: RwLock<Option<String>>,
+    pub manual_profile: RwLock<Option<String>>,
+    app_handle: Mutex<Option<AppHandle>>,
     hw_apply_seq: AtomicU64,
     hw_apply_state: Mutex<(u64, HashMap<String, Result<(), String>>)>,
     hw_apply_cond: Condvar,
@@ -171,8 +240,19 @@ pub struct Engine {
 impl Engine {
     pub fn start() -> Arc<Self> {
         let store = load_store();
-        // Feste Geräte beim Start öffnen; DualSense ("pad") läuft mit Hotplug im eigenen Thread
-        let fixed_names: Vec<String> = ["fans", "aio", "board", "ram", "gpu"].iter().map(|s| (*s).into()).collect();
+        let card_specs = load_card_specs();
+        let sys_state = SystemState::new();
+        start_power_monitor(sys_state.clone());
+
+        // Alle festen Hardware-Slots immer anlegen (für Hotplug & Auto-Reconnect)
+        let fixed_specs: &[(&str, usize, f32)] = &[
+            ("fans", 48, 30.0),
+            ("aio", 16, 20.0),
+            ("board", 7, 8.0),
+            ("ram", 40, 20.0),
+            ("gpu", 5, 4.0),
+        ];
+        let fixed_names: Vec<String> = fixed_specs.iter().map(|(n, _, _)| (*n).into()).collect();
         let opened = open_devices(Some(&fixed_names));
 
         let mut by_name: HashMap<String, Box<dyn Device>> = HashMap::new();
@@ -181,19 +261,24 @@ impl Engine {
         }
 
         let mut meta = Vec::new();
-        let mut active_devs: Vec<(usize, Box<dyn Device>)> = Vec::new();
+        let mut active_devs: Vec<(String, usize, usize, f32, Option<Box<dyn Device>>)> = Vec::new();
         let mut initial_slots = Vec::new();
         let mut hw_slots: HashMap<String, (usize, usize, f32)> = HashMap::new();
         let mut connected_hw = BTreeSet::new();
 
-        for (hw_id, dev) in by_name {
+        for &(hw_id, def_count, def_rate) in fixed_specs {
             let slot = initial_slots.len();
-            let count = dev.led_count();
-            let rate = dev.rate();
+            let dev_opt = by_name.remove(hw_id);
+            let (count, rate) = match &dev_opt {
+                Some(d) => {
+                    connected_hw.insert(hw_id.to_string());
+                    (d.led_count(), d.rate())
+                }
+                None => (def_count, def_rate),
+            };
             initial_slots.push(vec![0u8; count * 3]);
-            hw_slots.insert(hw_id.clone(), (slot, count, rate));
-            connected_hw.insert(hw_id);
-            active_devs.push((slot, dev));
+            hw_slots.insert(hw_id.to_string(), (slot, count, rate));
+            active_devs.push((hw_id.to_string(), slot, count, rate, dev_opt));
         }
 
         // Hotplug-Geräte bekommen immer einen eigenen Preview-Slot
@@ -213,32 +298,52 @@ impl Engine {
         }
         hw_slots.insert("macropad".into(), (macro_slot, 12, 25.0));
 
-        for spec in KNOWN_SPECS {
-            let slot_info = hw_slots.get(spec.hw_id).copied();
-            let is_conn = connected_hw.contains(spec.hw_id);
+        let mut diag_map = BTreeMap::new();
+        for spec in &card_specs {
+            let slot_info = hw_slots.get(spec.hw_id.as_str()).copied();
+            let is_conn = connected_hw.contains(&spec.hw_id);
+            diag_map.entry(spec.hw_id.clone()).or_insert_with(|| HwDiag {
+                hw_id: spec.hw_id.clone(),
+                connected: is_conn,
+                ..Default::default()
+            });
             meta.push(DeviceMeta {
-                id: spec.id.into(),
-                hw_id: spec.hw_id.into(),
-                label: spec.label.into(),
+                id: spec.id.clone(),
+                hw_id: spec.hw_id.clone(),
+                label: spec.label.clone(),
                 connected: is_conn,
                 led_count: spec.default_leds,
                 rate_hz: slot_info.map(|s| s.2).unwrap_or(spec.default_rate),
-                local_leds: local_layout(spec.id, spec.default_leds),
+                local_leds: local_layout(&spec.id, spec.default_leds),
                 default_canvas_pos: spec.default_pos,
                 slot_index: slot_info.map(|s| s.0),
                 led_offset: spec.led_offset,
             });
         }
+        logger::info(&format!(
+            "Hardware initialisiert: {} verbunden ({})",
+            connected_hw.len(),
+            connected_hw.iter().cloned().collect::<Vec<_>>().join(", ")
+        ));
 
         let engine = Arc::new(Self {
             store: RwLock::new(store),
             devices_meta: meta,
             connected_hw: RwLock::new(connected_hw),
             audio_active: AtomicBool::new(false),
+            stealth_active: AtomicBool::new(false),
+            temp_warning_active: AtomicBool::new(false),
             ui_visible: AtomicBool::new(true),
             stop: AtomicBool::new(false),
             preview_slots: Mutex::new(initial_slots),
             fps_x10: AtomicU32::new(0),
+            diag: Mutex::new(diag_map),
+            hover_flash: RwLock::new(None),
+            notify_flash: RwLock::new(None),
+            sys_state,
+            active_rule: RwLock::new(None),
+            manual_profile: RwLock::new(None),
+            app_handle: Mutex::new(None),
             hw_apply_seq: AtomicU64::new(0),
             hw_apply_state: Mutex::new((0, HashMap::new())),
             hw_apply_cond: Condvar::new(),
@@ -248,48 +353,75 @@ impl Engine {
         let mut handles = Vec::new();
         let t0 = Instant::now();
 
-        // Überwachungs-Thread: Auto-Audio & METRICS-Bedarf synchronisieren
+        // Überwachungs-Thread: Auto-Audio, Power/Lock-Stealth, Regel-Engine & METRICS-Bedarf
         {
             let eng = engine.clone();
             if let Ok(h) = std::thread::Builder::new().name("rgb-supervisor".into()).spawn(move || {
                 let mut last_sound: Option<Instant> = None;
                 let mut active_needs: BTreeSet<String> = BTreeSet::new();
+                let mut last_rule_eval = Instant::now() - Duration::from_secs(5);
                 while !eng.stop.load(Ordering::Relaxed) {
-                    let (auto_audio, player_name, stop_delay, needed) = {
+                    let (auto_audio, audio_gain, player_name, stop_delay, lock_stealth, temp_warn, rules, needed) = {
                         let st = eng.store.read().unwrap();
                         let p = st.active();
                         let mut needs = BTreeSet::new();
                         if p.auto_audio {
-                            for n in effects::needs("audio") {
+                            for n in effects::needs(&p.audio_mode) {
                                 needs.insert((*n).to_string());
                             }
                         }
-                        for n in effects::needs(&p.global.effect) {
-                            needs.insert((*n).to_string());
-                        }
+                        let mut add_eff = |e: &EffectConfig| {
+                            for n in effects::needs(&e.effect) {
+                                needs.insert((*n).to_string());
+                            }
+                            if let Some(ov) = &e.overlay {
+                                if ov.enabled {
+                                    for n in effects::needs(&ov.effect) {
+                                        needs.insert((*n).to_string());
+                                    }
+                                }
+                            }
+                        };
+                        add_eff(&p.global);
                         for g in p.groups.values() {
-                            for n in effects::needs(&g.effect) {
-                                needs.insert((*n).to_string());
-                            }
+                            add_eff(g);
                         }
                         for d in p.devices.values() {
                             if let Some(ov) = &d.override_effect {
-                                for n in effects::needs(&ov.effect) {
-                                    needs.insert((*n).to_string());
-                                }
+                                add_eff(ov);
                             }
                         }
-                        (p.auto_audio, p.player.clone(), p.stop_delay, needs)
+                        (
+                            p.auto_audio,
+                            p.audio_gain,
+                            p.player.clone(),
+                            p.stop_delay,
+                            st.automation.lock_stealth,
+                            st.automation.temp_warning_c,
+                            st.automation.rules.clone(),
+                            needs,
+                        )
                     };
+                    METRICS.set_audio_gain(audio_gain);
 
-                    if auto_audio {
+                    let stealth = lock_stealth && eng.sys_state.is_stealth();
+                    eng.stealth_active.store(stealth, Ordering::Relaxed);
+                    eng.temp_warning_active.store(temp_warn > 0.0 && METRICS.liquid() >= temp_warn, Ordering::Relaxed);
+
+                    if last_rule_eval.elapsed() >= Duration::from_secs(2) {
+                        last_rule_eval = Instant::now();
+                        eng.evaluate_rules(&rules);
+                    }
+
+                    if !stealth && auto_audio {
                         if let Ok(true) = player::player_active(&player_name) {
                             last_sound = Some(Instant::now());
                         }
                     } else {
                         last_sound = None;
                     }
-                    let music = auto_audio
+                    let music = !stealth
+                        && auto_audio
                         && last_sound.is_some_and(|t| t.elapsed() < Duration::from_secs_f32(stop_delay.max(0.5)));
                     eng.audio_active.store(music, Ordering::Relaxed);
 
@@ -307,45 +439,98 @@ impl Engine {
             }
         }
 
-        // Pro verbundenem Gerät ein dedizierter Render-/Hardware-Thread
-        let fps_owner_slot = active_devs.first().map(|(s, _)| *s);
-        for (slot, mut dev) in active_devs {
+        // Pro Hardware-Controller ein dedizierter Worker mit Auto-Reconnect
+        let fps_owner_slot = active_devs.first().map(|(_, s, _, _, _)| *s);
+        for (hw_id, slot, def_count, def_rate, initial_dev) in active_devs {
             let eng = engine.clone();
-            let hw_id = dev.name().to_string();
-            let hw_positions = dev.led_positions();
-            let segments: Vec<(&'static KnownSpec, Vec<[f32; 2]>)> = KNOWN_SPECS
+            let segments: Vec<(HardwareCardSpec, Vec<[f32; 2]>)> = card_specs
                 .iter()
                 .filter(|s| s.hw_id == hw_id)
-                .map(|s| (s, local_layout(s.id, s.default_leds)))
+                .cloned()
+                .map(|s| {
+                    let loc = local_layout(&s.id, s.default_leds);
+                    (s, loc)
+                })
                 .collect();
 
             if let Ok(h) = std::thread::Builder::new().name(format!("rgb-{hw_id}")).spawn(move || {
-                let period = Duration::from_secs_f32(1.0 / dev.rate().max(1.0));
+                let mut dev_opt = initial_dev;
+                let mut hw_positions = dev_opt
+                    .as_ref()
+                    .map(|d| d.led_positions())
+                    .unwrap_or_else(|| vec![(0.5, 0.5); def_count]);
+                let period = Duration::from_secs_f32(1.0 / def_rate.max(1.0));
                 let mut cached_fx: HashMap<String, (String, Option<Boxed>)> = HashMap::new();
+                let mut cached_ov: HashMap<String, (String, Option<Boxed>)> = HashMap::new();
+                let mut prev_colors = vec![(0u8, 0u8, 0u8); def_count];
+                let mut seg_transition_keys: HashMap<String, String> = HashMap::new();
+                let mut fade_from: Option<(Instant, Vec<Rgb>)> = None;
                 let mut frame_count: u32 = 0;
                 let mut fps_window = Instant::now();
                 let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                let mut seen_epoch = eng.sys_state.reconnect_epoch.load(Ordering::Relaxed);
+                let mut last_probe = Instant::now() - Duration::from_secs(5);
+                let mut consec_errors = 0u32;
 
                 while !eng.stop.load(Ordering::Relaxed) {
+                    let cur_epoch = eng.sys_state.reconnect_epoch.load(Ordering::Relaxed);
+                    if cur_epoch != seen_epoch {
+                        seen_epoch = cur_epoch;
+                        if let Some(mut old) = dev_opt.take() {
+                            let _ = old.close();
+                        }
+                        eng.set_hw_connected(&hw_id, false);
+                        last_probe = Instant::now() - Duration::from_secs(5);
+                    }
+
+                    if dev_opt.is_none() {
+                        let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                        if req_seq != seen_hw_seq {
+                            seen_hw_seq = req_seq;
+                            eng.record_hw_apply(req_seq, &hw_id, Err(anyhow::anyhow!("{hw_id} nicht verbunden")));
+                        }
+                        if last_probe.elapsed() >= Duration::from_millis(2000) {
+                            last_probe = Instant::now();
+                            let opened = open_devices(Some(&[hw_id.clone()]));
+                            if let Some(d) = opened.into_iter().next() {
+                                hw_positions = d.led_positions();
+                                dev_opt = Some(d);
+                                consec_errors = 0;
+                                eng.set_hw_connected(&hw_id, true);
+                            }
+                        }
+                        if dev_opt.is_none() {
+                            std::thread::sleep(Duration::from_millis(250));
+                            continue;
+                        }
+                    }
+
                     let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
                     if req_seq != seen_hw_seq {
                         seen_hw_seq = req_seq;
-                        let hw_cfg = eng.store.read().unwrap().hardware.resolve(&hw_id).to_core();
-                        let res = dev.apply_hardware(&hw_cfg, true);
-                        eng.record_hw_apply(req_seq, &hw_id, res);
+                        if let Some(ref mut d) = dev_opt {
+                            let hw_cfg = eng.store.read().unwrap().hardware.resolve(&hw_id).to_core();
+                            let res = d.apply_hardware(&hw_cfg, true);
+                            eng.record_hw_apply(req_seq, &hw_id, res);
+                        }
                     }
 
                     let frame_start = Instant::now();
                     let audio_on = eng.audio_active.load(Ordering::Relaxed);
+                    let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
+                    let temp_warn_on = eng.temp_warning_active.load(Ordering::Relaxed);
                     let total_leds = hw_positions.len();
                     let mut colors = vec![(0u8, 0u8, 0u8); total_leds];
                     let t = t0.elapsed().as_secs_f32();
+                    let mut any_mode_changed = false;
+                    let flash_hit = eng.active_flash();
+                    let notify_hit = eng.active_notify();
 
                     for (spec, local) in &segments {
-                        let (dev_cfg, eff_cfg): (DeviceConfig, EffectConfig) = {
+                        let (prof_name, dev_cfg, eff_cfg): (String, DeviceConfig, EffectConfig) = {
                             let st = eng.store.read().unwrap();
                             let prof = st.active();
-                            let d_cfg = prof.devices.get(spec.id).cloned().unwrap_or_default();
+                            let d_cfg = prof.devices.get(&spec.id).cloned().unwrap_or_default();
                             let mut eff = if let Some(ov) = &d_cfg.override_effect {
                                 ov.clone()
                             } else if !d_cfg.group.is_empty() {
@@ -354,24 +539,45 @@ impl Engine {
                                 prof.global.clone()
                             };
                             if audio_on && d_cfg.enabled {
-                                eff.effect = "audio".into();
+                                eff.effect = prof.audio_mode.clone();
                                 eff.brightness = prof.global.brightness;
+                                eff.overlay = None;
                             }
-                            (d_cfg, eff)
+                            (prof.name.clone(), d_cfg, eff)
                         };
 
-                        let key = format!("{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed);
-                        let need_rebuild = cached_fx.get(spec.id).map_or(true, |(k, _)| k != &key);
+                        let t_key = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
+                        if seg_transition_keys.get(&spec.id).is_some_and(|k| k != &t_key) {
+                            any_mode_changed = true;
+                        }
+                        seg_transition_keys.insert(spec.id.clone(), t_key);
+
+                        let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
+                        let need_rebuild = cached_fx.get(&spec.id).map_or(true, |(k, _)| k != &key);
                         if need_rebuild {
                             let color = if eff_cfg.color.is_empty() {
                                 None
                             } else {
                                 parse_color(&eff_cfg.color).ok()
                             };
-                            let fx = effects::make(&eff_cfg.effect, color, eff_cfg.speed, &METRICS);
-                            cached_fx.insert(spec.id.to_string(), (key, fx));
+                            let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
+                            let fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
+                            cached_fx.insert(spec.id.clone(), (key, fx));
                         }
-                        let fx_opt = cached_fx.get(spec.id).and_then(|(_, f)| f.as_ref());
+                        let fx_opt = cached_fx.get(&spec.id).and_then(|(_, f)| f.as_ref());
+
+                        // Optionaler Overlay-Layer (Compositor)
+                        let ov_opt = if let Some(ov) = eff_cfg.overlay.as_ref().filter(|o| o.enabled) {
+                            let okey = format!("{}|{}|{}", ov.effect, ov.color, ov.speed);
+                            if cached_ov.get(&spec.id).map_or(true, |(k, _)| k != &okey) {
+                                let ocol = if ov.color.is_empty() { None } else { parse_color(&ov.color).ok() };
+                                let ofx = effects::make(&ov.effect, ocol, ov.speed, &METRICS);
+                                cached_ov.insert(spec.id.clone(), (okey, ofx));
+                            }
+                            cached_ov.get(&spec.id).and_then(|(_, f)| f.as_ref()).map(|f| (ov, f))
+                        } else {
+                            None
+                        };
 
                         let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
                         let cpos = dev_cfg.canvas_pos.unwrap_or(spec.default_pos);
@@ -381,14 +587,17 @@ impl Engine {
                             if hw_i >= total_leds {
                                 break;
                             }
-                            let rgb: Rgb = if !dev_cfg.enabled {
+                            let rgb: Rgb = if flash_hit.as_ref().is_some_and(|(fid, fi)| fid == &spec.id && *fi == local_i) {
+                                (255, 255, 255)
+                            } else if stealth_on || !dev_cfg.enabled {
                                 (0, 0, 0)
                             } else if let Some(hex) = dev_cfg.led_overrides.get(&local_i) {
                                 let base = parse_color(hex).unwrap_or((0, 0, 0));
                                 scale(base, eff_br)
                             } else if let Some(fx) = fx_opt {
-                                // RAM-Tetris braucht exakt das 4x10 Hardware-Raster; alle anderen Effekte folgen dem Canvas-Layout
-                                let (x, y) = if eff_cfg.effect == "tetris" && hw_id == "ram" {
+                                let exact_tetris = (eff_cfg.effect == "tetris" && hw_id == "ram")
+                                    || (eff_cfg.effect == "tetris_fans" && hw_id == "fans");
+                                let (x, y) = if exact_tetris {
                                     hw_positions[hw_i]
                                 } else {
                                     let loc = local.get(local_i).copied().unwrap_or([0.5, 0.5]);
@@ -397,7 +606,7 @@ impl Engine {
                                         (1.0 - (cpos[1] + (loc[1] - 0.5) * spec.canvas_span[1])).clamp(0.0, 1.0),
                                     )
                                 };
-                                let (rx, ry) = if eff_cfg.effect == "tetris" {
+                                let (rx, ry) = if exact_tetris {
                                     (x, y)
                                 } else {
                                     match eff_cfg.direction.as_str() {
@@ -406,13 +615,46 @@ impl Engine {
                                         _ => (x, y),
                                     }
                                 };
-                                scale(fx(t, rx, ry, &hw_id), eff_br)
+                                let mut base_c = fx(t, rx, ry, &hw_id);
+                                if let Some((ov_cfg, ov_fx)) = ov_opt {
+                                    let (ox, oy) = match ov_cfg.direction.as_str() {
+                                        "backward" => (1.0 - x, y),
+                                        "vertical" => (y, x),
+                                        _ => (x, y),
+                                    };
+                                    let over_c = ov_fx(t, ox, oy, &hw_id);
+                                    base_c = blend_rgb(base_c, over_c, &ov_cfg.blend_mode, ov_cfg.opacity);
+                                }
+                                scale(base_c, eff_br)
                             } else {
                                 (0, 0, 0)
                             };
-                            colors[hw_i] = rgb;
+                            let mut final_c = calibrate_rgb(rgb, dev_cfg.gamma, dev_cfg.white_balance);
+                            if temp_warn_on && (hw_id == "fans" || hw_id == "aio") && !stealth_on {
+                                let pulse = 0.5 + 0.5 * (t * 6.0).sin();
+                                final_c = lerp_rgb(final_c, (255, 24, 16), 0.35 + 0.45 * pulse);
+                            }
+                            if let Some((ncol, nstrength)) = notify_hit {
+                                final_c = lerp_rgb(final_c, ncol, nstrength);
+                            }
+                            colors[hw_i] = final_c;
                         }
                     }
+
+                    if any_mode_changed {
+                        fade_from = Some((Instant::now(), prev_colors.clone()));
+                    }
+                    if let Some((started, ref from)) = fade_from {
+                        let frac = started.elapsed().as_secs_f32() / (CROSSFADE_MS as f32 / 1000.0);
+                        if frac < 1.0 {
+                            for i in 0..total_leds {
+                                colors[i] = lerp_rgb(from[i], colors[i], frac);
+                            }
+                        } else {
+                            fade_from = None;
+                        }
+                    }
+                    prev_colors = colors.clone();
 
                     let mut raw_bytes = Vec::with_capacity(total_leds * 3);
                     for &rgb in &colors {
@@ -425,9 +667,24 @@ impl Engine {
                         }
                     }
 
-                    if let Err(e) = dev.show_colors(&colors) {
-                        eprintln!("[-] {hw_id}: {e}");
-                        std::thread::sleep(Duration::from_millis(500));
+                    let wr_start = Instant::now();
+                    if let Some(ref mut d) = dev_opt {
+                        if let Err(e) = d.show_colors(&colors) {
+                            let msg = e.to_string();
+                            logger::warn(&format!("{hw_id}: {msg}"));
+                            eng.record_hw_frame(&hw_id, wr_start.elapsed().as_secs_f32() * 1000.0, Some(msg));
+                            consec_errors += 1;
+                            if consec_errors >= 5 {
+                                dev_opt = None;
+                                eng.set_hw_connected(&hw_id, false);
+                                last_probe = Instant::now();
+                            } else {
+                                std::thread::sleep(Duration::from_millis(300));
+                            }
+                        } else {
+                            consec_errors = 0;
+                            eng.record_hw_frame(&hw_id, wr_start.elapsed().as_secs_f32() * 1000.0, None);
+                        }
                     }
 
                     if Some(slot) == fps_owner_slot {
@@ -443,17 +700,19 @@ impl Engine {
                     std::thread::sleep(period.saturating_sub(frame_start.elapsed()));
                 }
 
-                let (apply_on_exit, hw_cfg) = {
-                    let st = eng.store.read().unwrap();
-                    (st.hardware.apply_on_exit, st.hardware.resolve(&hw_id).to_core())
-                };
-                if apply_on_exit {
-                    if let Err(e) = dev.apply_hardware(&hw_cfg, false) {
-                        eprintln!("[-] {hw_id} Hardware-Exit: {e}");
-                        let _ = dev.close();
+                if let Some(mut d) = dev_opt {
+                    let (apply_on_exit, hw_cfg) = {
+                        let st = eng.store.read().unwrap();
+                        (st.hardware.apply_on_exit, st.hardware.resolve(&hw_id).to_core())
+                    };
+                    if apply_on_exit {
+                        if let Err(e) = d.apply_hardware(&hw_cfg, false) {
+                            eprintln!("[-] {hw_id} Hardware-Exit: {e}");
+                            let _ = d.close();
+                        }
+                    } else {
+                        let _ = d.close();
                     }
-                } else {
-                    let _ = dev.close();
                 }
             }) {
                 handles.push(h);
@@ -463,12 +722,19 @@ impl Engine {
         // Dedizierter Hotplug-Worker für den DualSense-Controller ("pad")
         {
             let eng = engine.clone();
-            let spec = KNOWN_SPECS.iter().find(|s| s.id == "pad").unwrap();
+            let spec = card_specs
+                .iter()
+                .find(|s| s.id == "pad")
+                .cloned()
+                .unwrap_or_else(|| HardwareCardSpec { id: "pad".into(), hw_id: "pad".into(), default_pos: [0.16, 0.78], ..Default::default() });
             if let Ok(h) = std::thread::Builder::new().name("rgb-pad".into()).spawn(move || {
                 let mut pad_dev = initial_pad;
                 let mut last_probe = Instant::now() - Duration::from_secs(5);
                 let mut cached_key = String::new();
                 let mut cached_fx: Option<Boxed> = None;
+                let mut prev_rgb = (0u8, 0u8, 0u8);
+                let mut last_tkey = String::new();
+                let mut fade_from: Option<(Instant, Rgb)> = None;
                 let period = Duration::from_secs_f32(1.0 / 30.0);
                 let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
 
@@ -506,7 +772,9 @@ impl Engine {
                     }
 
                     let audio_on = eng.audio_active.load(Ordering::Relaxed);
-                    let (dev_cfg, eff_cfg): (DeviceConfig, EffectConfig) = {
+                    let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
+                    let notify_hit = eng.active_notify();
+                    let (prof_name, dev_cfg, eff_cfg): (String, DeviceConfig, EffectConfig) = {
                         let st = eng.store.read().unwrap();
                         let prof = st.active();
                         let d_cfg = prof.devices.get("pad").cloned().unwrap_or_default();
@@ -518,23 +786,33 @@ impl Engine {
                             prof.global.clone()
                         };
                         if audio_on && d_cfg.enabled {
-                            eff.effect = "audio".into();
+                            eff.effect = prof.audio_mode.clone();
                             eff.brightness = prof.global.brightness;
                         }
-                        (d_cfg, eff)
+                        (prof.name.clone(), d_cfg, eff)
                     };
 
-                    let key = format!("{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed);
+                    let tkey = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
+                    if !last_tkey.is_empty() && last_tkey != tkey {
+                        fade_from = Some((Instant::now(), prev_rgb));
+                    }
+                    last_tkey = tkey;
+
+                    let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
                     if key != cached_key || cached_fx.is_none() {
                         let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
-                        cached_fx = effects::make(&eff_cfg.effect, color, eff_cfg.speed, &METRICS);
+                        let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
+                        cached_fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
                         cached_key = key;
                     }
 
                     let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
                     let cpos = dev_cfg.canvas_pos.unwrap_or(spec.default_pos);
                     let t = t0.elapsed().as_secs_f32();
-                    let rgb: Rgb = if !dev_cfg.enabled {
+                    let flash_hit = eng.active_flash();
+                    let mut rgb: Rgb = if flash_hit.as_ref().is_some_and(|(fid, fi)| fid == "pad" && *fi == 0) {
+                        (255, 255, 255)
+                    } else if stealth_on || !dev_cfg.enabled {
                         (0, 0, 0)
                     } else if let Some(hex) = dev_cfg.led_overrides.get(&0) {
                         scale(parse_color(hex).unwrap_or((0, 0, 0)), eff_br)
@@ -549,6 +827,20 @@ impl Engine {
                     } else {
                         (0, 0, 0)
                     };
+                    if let Some((ncol, nstrength)) = notify_hit {
+                        rgb = lerp_rgb(rgb, ncol, nstrength);
+                    }
+
+                    let mut rgb = rgb;
+                    if let Some((started, from)) = fade_from {
+                        let frac = started.elapsed().as_secs_f32() / (CROSSFADE_MS as f32 / 1000.0);
+                        if frac < 1.0 {
+                            rgb = lerp_rgb(from, rgb, frac);
+                        } else {
+                            fade_from = None;
+                        }
+                    }
+                    prev_rgb = rgb;
 
                     if let Ok(mut slots) = eng.preview_slots.lock() {
                         if let Some(s) = slots.get_mut(pad_slot) {
@@ -590,13 +882,20 @@ impl Engine {
         // Dedizierter Hotplug-Worker für das 0xCB 1337 Makropad ("macropad")
         {
             let eng = engine.clone();
-            let spec = KNOWN_SPECS.iter().find(|s| s.id == "macropad").unwrap();
+            let spec = card_specs
+                .iter()
+                .find(|s| s.id == "macropad")
+                .cloned()
+                .unwrap_or_else(|| HardwareCardSpec { id: "macropad".into(), hw_id: "macropad".into(), default_leds: 12, default_pos: [0.80, 0.78], canvas_span: [0.14, 0.12], ..Default::default() });
             let local = local_layout("macropad", 12);
             if let Ok(h) = std::thread::Builder::new().name("rgb-macropad".into()).spawn(move || {
                 let mut macro_dev = initial_macro;
                 let mut last_probe = Instant::now() - Duration::from_secs(5);
                 let mut cached_key = String::new();
                 let mut cached_fx: Option<Boxed> = None;
+                let mut prev_colors = vec![(0u8, 0u8, 0u8); 12];
+                let mut last_tkey = String::new();
+                let mut fade_from: Option<(Instant, Vec<Rgb>)> = None;
                 let period = Duration::from_secs_f32(1.0 / 25.0);
                 let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
 
@@ -632,7 +931,9 @@ impl Engine {
                     }
 
                     let audio_on = eng.audio_active.load(Ordering::Relaxed);
-                    let (dev_cfg, eff_cfg): (DeviceConfig, EffectConfig) = {
+                    let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
+                    let notify_hit = eng.active_notify();
+                    let (prof_name, dev_cfg, eff_cfg): (String, DeviceConfig, EffectConfig) = {
                         let st = eng.store.read().unwrap();
                         let prof = st.active();
                         let d_cfg = prof.devices.get("macropad").cloned().unwrap_or_default();
@@ -644,16 +945,23 @@ impl Engine {
                             prof.global.clone()
                         };
                         if audio_on && d_cfg.enabled {
-                            eff.effect = "audio".into();
+                            eff.effect = prof.audio_mode.clone();
                             eff.brightness = prof.global.brightness;
                         }
-                        (d_cfg, eff)
+                        (prof.name.clone(), d_cfg, eff)
                     };
 
-                    let key = format!("{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed);
+                    let tkey = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
+                    if !last_tkey.is_empty() && last_tkey != tkey {
+                        fade_from = Some((Instant::now(), prev_colors.clone()));
+                    }
+                    last_tkey = tkey;
+
+                    let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
                     if key != cached_key || cached_fx.is_none() {
                         let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
-                        cached_fx = effects::make(&eff_cfg.effect, color, eff_cfg.speed, &METRICS);
+                        let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
+                        cached_fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
                         cached_key = key;
                     }
 
@@ -662,9 +970,12 @@ impl Engine {
                     let t = t0.elapsed().as_secs_f32();
                     let mut colors = Vec::with_capacity(12);
                     let mut raw = Vec::with_capacity(12 * 3);
+                    let flash_hit = eng.active_flash();
 
                     for i in 0..12 {
-                        let rgb: Rgb = if !dev_cfg.enabled {
+                        let mut rgb: Rgb = if flash_hit.as_ref().is_some_and(|(fid, fi)| fid == "macropad" && *fi == i) {
+                            (255, 255, 255)
+                        } else if stealth_on || !dev_cfg.enabled {
                             (0, 0, 0)
                         } else if let Some(hex) = dev_cfg.led_overrides.get(&i) {
                             scale(parse_color(hex).unwrap_or((0, 0, 0)), eff_br)
@@ -681,7 +992,25 @@ impl Engine {
                         } else {
                             (0, 0, 0)
                         };
+                        rgb = calibrate_rgb(rgb, dev_cfg.gamma, dev_cfg.white_balance);
+                        if let Some((ncol, nstrength)) = notify_hit {
+                            rgb = lerp_rgb(rgb, ncol, nstrength);
+                        }
                         colors.push(rgb);
+                    }
+
+                    if let Some((started, ref from)) = fade_from {
+                        let frac = started.elapsed().as_secs_f32() / (CROSSFADE_MS as f32 / 1000.0);
+                        if frac < 1.0 {
+                            for i in 0..colors.len() {
+                                colors[i] = lerp_rgb(from[i], colors[i], frac);
+                            }
+                        } else {
+                            fade_from = None;
+                        }
+                    }
+                    prev_colors = colors.clone();
+                    for &rgb in &colors {
                         raw.extend_from_slice(&[rgb.0, rgb.1, rgb.2]);
                     }
 
@@ -728,11 +1057,174 @@ impl Engine {
 
     pub fn set_hw_connected(&self, hw_id: &str, connected: bool) {
         if let Ok(mut set) = self.connected_hw.write() {
+            let prev = set.contains(hw_id);
             if connected {
                 set.insert(hw_id.to_string());
+                if !prev {
+                    logger::info(&format!("{hw_id} verbunden"));
+                }
             } else {
                 set.remove(hw_id);
+                if prev {
+                    logger::warn(&format!("{hw_id} getrennt"));
+                }
             }
+        }
+        if let Ok(mut diag) = self.diag.lock() {
+            if let Some(d) = diag.get_mut(hw_id) {
+                if connected && !d.connected {
+                    d.reconnects += 1;
+                }
+                d.connected = connected;
+            }
+        }
+    }
+
+    pub fn record_hw_frame(&self, hw_id: &str, latency_ms: f32, err: Option<String>) {
+        if let Ok(mut diag) = self.diag.lock() {
+            if let Some(d) = diag.get_mut(hw_id) {
+                d.frames += 1;
+                d.write_latency_ms = latency_ms;
+                if err.is_some() {
+                    d.last_error = err;
+                }
+            }
+        }
+    }
+
+    pub fn trigger_flash(&self, device_id: String, led_index: usize) {
+        if let Ok(mut f) = self.hover_flash.write() {
+            *f = Some((device_id, led_index, Instant::now() + Duration::from_millis(350)));
+        }
+    }
+
+    pub fn active_flash(&self) -> Option<(String, usize)> {
+        if let Ok(f) = self.hover_flash.read() {
+            if let Some((ref id, idx, until)) = *f {
+                if Instant::now() < until {
+                    return Some((id.clone(), idx));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn trigger_notify_flash(&self, color: Rgb, duration_ms: u64) {
+        let dur = duration_ms.clamp(120, 4000) as f32 / 1000.0;
+        if let Ok(mut n) = self.notify_flash.write() {
+            *n = Some((color, Instant::now(), dur));
+        }
+    }
+
+    pub fn active_notify(&self) -> Option<(Rgb, f32)> {
+        if let Ok(n) = self.notify_flash.read() {
+            if let Some((col, started, dur)) = *n {
+                let el = started.elapsed().as_secs_f32();
+                if el < dur {
+                    // Schneller Peak, sanftes Ausblenden
+                    let strength = (1.0 - el / dur).powf(1.5);
+                    return Some((col, strength));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn set_app_handle(&self, app: AppHandle) {
+        if let Ok(mut h) = self.app_handle.lock() {
+            *h = Some(app);
+        }
+    }
+
+    pub fn evaluate_rules(&self, rules: &[AutoRule]) {
+        if rules.iter().all(|r| !r.enabled) {
+            if let Some(prev) = self.manual_profile.write().unwrap().take() {
+                *self.active_rule.write().unwrap() = None;
+                let mut st = self.store.write().unwrap();
+                if st.profiles.iter().any(|p| p.name == prev) {
+                    st.active_profile = prev;
+                }
+                drop(st);
+                if let Some(app) = self.app_handle.lock().unwrap().as_ref() {
+                    let _ = app.emit("store-updated", ());
+                }
+            }
+            return;
+        }
+
+        let procs = running_processes();
+        let mins = local_minutes_of_day();
+        let liq = METRICS.liquid();
+
+        let matched = rules.iter().find(|r| {
+            if !r.enabled {
+                return false;
+            }
+            match r.kind.as_str() {
+                "process" => r
+                    .match_value
+                    .split([',', ';'])
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .any(|p| procs.contains(&p)),
+                "temp" => r.match_value.trim().replace(',', ".").parse::<f32>().is_ok_and(|th| liq >= th),
+                "time" => parse_time_range(&r.match_value).is_some_and(|(a, b)| {
+                    if a <= b {
+                        mins >= a && mins < b
+                    } else {
+                        mins >= a || mins < b
+                    }
+                }),
+                _ => false,
+            }
+        });
+
+        let mut changed = false;
+        if let Some(rule) = matched {
+            let cur_rule = self.active_rule.read().unwrap().clone();
+            if cur_rule.as_deref() != Some(&rule.name) {
+                let mut st = self.store.write().unwrap();
+                if st.profiles.iter().any(|p| p.name == rule.profile_name) {
+                    if self.manual_profile.read().unwrap().is_none() {
+                        *self.manual_profile.write().unwrap() = Some(st.active_profile.clone());
+                    }
+                    if st.active_profile != rule.profile_name {
+                        st.active_profile = rule.profile_name.clone();
+                        changed = true;
+                    }
+                    *self.active_rule.write().unwrap() = Some(rule.name.clone());
+                    logger::info(&format!("Regel '{}' aktiv -> Profil '{}'", rule.name, rule.profile_name));
+                }
+            }
+        } else if self.active_rule.read().unwrap().is_some() {
+            *self.active_rule.write().unwrap() = None;
+            if let Some(prev) = self.manual_profile.write().unwrap().take() {
+                let mut st = self.store.write().unwrap();
+                if st.profiles.iter().any(|p| p.name == prev) && st.active_profile != prev {
+                    st.active_profile = prev;
+                    changed = true;
+                    logger::info("Keine Regel mehr aktiv -> vorheriges Profil wiederhergestellt");
+                }
+            }
+        }
+
+        if changed {
+            if let Some(app) = self.app_handle.lock().unwrap().as_ref() {
+                let _ = app.emit("store-updated", ());
+            }
+        }
+    }
+
+    pub fn diagnostics(&self) -> DiagnosticsReport {
+        let hardware = self
+            .diag
+            .lock()
+            .map(|m| m.values().cloned().collect())
+            .unwrap_or_default();
+        DiagnosticsReport {
+            log_path: logger::log_path().display().to_string(),
+            logs: logger::recent_lines(),
+            hardware,
         }
     }
 
@@ -765,6 +1257,10 @@ impl Engine {
             gpu: METRICS.gpu(),
             ram: METRICS.ram(),
             liquid: METRICS.liquid(),
+            bands: METRICS.bands().to_vec(),
+            active_rule: self.active_rule.read().unwrap().clone(),
+            temp_warning: self.temp_warning_active.load(Ordering::Relaxed),
+            stealth_active: self.stealth_active.load(Ordering::Relaxed),
         }
     }
 

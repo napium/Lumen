@@ -17,30 +17,46 @@
   <div class="app">
     <header class="topbar">
       <div class="brand">
+        <span class="brand-dot" id="brand-pulse"></span>
         <span class="brand-title">SpectraSync</span>
-        <span class="brand-sub">Direct Hardware Control</span>
+        <span class="brand-sub">Hardware Studio</span>
       </div>
 
       <div class="toolbar">
-        <label class="field-inline">
-          <span>Profil</span>
-          <select id="profile-select"></select>
-        </label>
-        <button id="btn-save-profile" class="btn">Speichern als…</button>
+        <div class="profile-bar">
+          <span class="toolbar-lbl">Profil</span>
+          <select id="profile-select" title="Aktives Profil"></select>
+          <button id="btn-save-profile" class="btn btn-sm" title="Als neues Profil speichern">Speichern als…</button>
+          <button id="btn-profile-menu" class="btn btn-icon btn-sm" title="Profil verwalten">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
+          </button>
+          <div id="profile-popover" class="popover hidden">
+            <button class="pop-item" id="act-prof-dup">Duplizieren…</button>
+            <button class="pop-item" id="act-prof-ren">Umbenennen…</button>
+            <button class="pop-item" id="act-prof-exp">JSON exportieren</button>
+            <button class="pop-item" id="act-prof-imp">JSON importieren…</button>
+            <div class="pop-sep"></div>
+            <button class="pop-item danger" id="act-prof-del">Profil löschen</button>
+          </div>
+        </div>
 
         <div class="divider"></div>
 
-        <label class="toggle-chip" title="Schaltet bei Musik automatisch auf Audio-Visualizer">
-          <input type="checkbox" id="chk-auto-audio" />
-          <span>Auto-Audio</span>
-        </label>
+        <button id="btn-undo" class="btn btn-icon btn-sm" title="Rückgängig (Strg+Z)" disabled>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+        </button>
+        <button id="btn-redo" class="btn btn-icon btn-sm" title="Wiederholen (Strg+Y)" disabled>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+        </button>
 
-        <label class="toggle-chip" title="SpectraSync beim Windows-Start minimiert im Tray ausführen">
-          <input type="checkbox" id="chk-autostart" />
-          <span>Autostart</span>
-        </label>
+        <div class="divider"></div>
 
-        <button id="btn-reset-layout" class="btn btn-ghost" title="Canvas-Positionen zurücksetzen">Layout Reset</button>
+        <button id="btn-settings" class="btn btn-icon btn-sm" title="Allgemeine Einstellungen" aria-label="Allgemeine Einstellungen">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
       </div>
     </header>
 
@@ -49,8 +65,8 @@
         <div class="panel-header">
           <span>Hardware &amp; Zonen</span>
           <div class="scope-pills">
-            <button id="btn-global-scope" class="btn btn-sm active">Global</button>
-            <button id="btn-hardware-scope" class="btn btn-sm" title="Beleuchtung sichern, wenn SpectraSync nicht läuft">Offline</button>
+            <button id="btn-global-scope" class="btn btn-xs active">Global</button>
+            <button id="btn-hardware-scope" class="btn btn-xs" title="Beleuchtung sichern, wenn SpectraSync nicht läuft">Offline</button>
           </div>
         </div>
 
@@ -76,12 +92,18 @@
             <button id="mode-move" class="btn btn-sm active">Verschieben</button>
             <button id="mode-select" class="btn btn-sm">LEDs auswählen</button>
           </div>
-          <div class="viewport-hint" id="viewport-hint">
-            Karten per Drag &amp; Drop anordnen · Klick auf LED wählt Einzelfarbe
+          <div class="viewport-tools">
+            <button id="btn-toggle-chassis" class="btn btn-xs active" title="PC-Gehäuse-Kontur ein-/ausblenden">Gehäuse</button>
+            <button id="btn-toggle-snap" class="btn btn-xs active" title="Am Raster ausrichten">Snap</button>
+            <button id="btn-toggle-test" class="btn btn-xs" title="LED bei Maus-Hover kurz aufblitzen lassen">Hover-Test</button>
+            <button id="btn-zoom-reset" class="btn btn-xs btn-ghost" title="Zoom &amp; Ansicht zurücksetzen">100%</button>
           </div>
         </div>
         <div class="canvas-wrap" id="canvas-wrap">
           <canvas id="preview-canvas"></canvas>
+          <div class="canvas-overlay-hint" id="viewport-hint">
+            Karten ziehen · Mausrad zoomt · Klick auf LED wählt Einzelfarbe
+          </div>
         </div>
       </section>
 
@@ -95,14 +117,21 @@
 
     <footer class="statusbar">
       <div class="status-group">
-        <span id="stat-fps">0.0 FPS</span>
+        <span id="stat-fps" class="mono">0.0 FPS</span>
         <span class="sep">·</span>
-        <span id="stat-devices">0 / 6 Geräte</span>
+        <button id="btn-diagnostics" class="status-link" title="Hardware-Diagnose &amp; Logs öffnen">
+          <span class="status-dot online" id="stat-dot"></span>
+          <span id="stat-devices">0 / 6 Geräte</span>
+        </button>
         <span class="sep">·</span>
         <span id="stat-audio">Audio: Bereit</span>
+        <canvas id="eq-canvas" width="96" height="16" class="eq-canvas hidden" title="Live Audio-Spektrum (16 Bänder)"></canvas>
       </div>
-      <div class="status-group" id="stat-sensors">
-        CPU 0% · GPU 0% · RAM 0% · Wasser 30.0 °C
+      <div class="status-group telemetry-bars" id="stat-sensors">
+        <div class="t-metric"><span>CPU</span><div class="t-bar"><div class="t-fill" id="bar-cpu"></div></div><span class="mono" id="val-cpu">0%</span></div>
+        <div class="t-metric"><span>GPU</span><div class="t-bar"><div class="t-fill" id="bar-gpu"></div></div><span class="mono" id="val-gpu">0%</span></div>
+        <div class="t-metric"><span>RAM</span><div class="t-bar"><div class="t-fill" id="bar-ram"></div></div><span class="mono" id="val-ram">0%</span></div>
+        <div class="t-metric"><span>Wasser</span><span class="mono" id="val-water">30.0 °C</span></div>
       </div>
     </footer>
   </div>
@@ -111,12 +140,43 @@
     <div class="modal-card">
       <div class="modal-title" id="modal-title">Eingabe</div>
       <input type="text" id="modal-input" class="input" />
+      <textarea id="modal-textarea" class="input hidden" rows="7" style="font-family:ui-monospace,Consolas,monospace;resize:vertical"></textarea>
       <div class="modal-actions">
         <button id="modal-cancel" class="btn btn-ghost">Abbrechen</button>
         <button id="modal-ok" class="btn">Übernehmen</button>
       </div>
     </div>
   </div>
+
+  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="settings-header">
+        <div class="modal-title" id="settings-modal-title">Allgemeine Einstellungen</div>
+        <button id="settings-close-x" class="btn btn-icon btn-ghost btn-sm" aria-label="Schließen">✕</button>
+      </div>
+      <div id="settings-body" class="settings-body"></div>
+      <div class="modal-actions">
+        <button id="settings-close" class="btn">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="diag-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-card-xl">
+      <div class="settings-header">
+        <div class="modal-title">Hardware-Diagnose &amp; Protokoll</div>
+        <button id="diag-close-x" class="btn btn-icon btn-ghost btn-sm" aria-label="Schließen">✕</button>
+      </div>
+      <div id="diag-body" class="settings-body"></div>
+      <div class="modal-actions">
+        <button id="diag-open-folder" class="btn btn-ghost">Log-Ordner öffnen</button>
+        <button id="diag-refresh" class="btn btn-ghost">Aktualisieren</button>
+        <button id="diag-close" class="btn">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
 
   <script src="app.js"></script>
 </body>
