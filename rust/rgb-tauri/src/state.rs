@@ -580,6 +580,7 @@ pub struct ProfileStore {
     pub nanoleaf: NanoleafSettings,
     pub plugins: PluginsSettings,
     pub window: WindowBounds,
+    pub chassis_scale: Option<f32>,
 }
 
 impl Default for ProfileStore {
@@ -668,6 +669,7 @@ impl Default for ProfileStore {
             nanoleaf: NanoleafSettings::default(),
             plugins: PluginsSettings::default(),
             window: WindowBounds::default(),
+            chassis_scale: None,
         }
     }
 }

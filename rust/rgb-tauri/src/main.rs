@@ -666,6 +666,17 @@ fn reset_canvas_layout(state: State<'_, AppHandleState>) -> Result<ProfileStore,
         for d in st.active_mut().devices.values_mut() {
             d.canvas_pos = None;
         }
+        st.chassis_scale = None;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_chassis_scale(state: State<'_, AppHandleState>, scale: Option<f32>) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.chassis_scale = scale.map(|s| s.clamp(0.40, 1.00));
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
@@ -1282,6 +1293,7 @@ fn main() {
             open_log_folder,
             set_swatches,
             reset_canvas_layout,
+            set_chassis_scale,
             set_hardware_settings,
             set_automation_settings,
             set_modules,

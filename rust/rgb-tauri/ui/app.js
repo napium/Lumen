@@ -1176,6 +1176,38 @@ function renderInspector() {
 
   // 1-Klick Szenen-Galerie (für Global & Gruppen)
   if (scope.kind === "global" || scope.kind === "group") {
+    if (scope.kind === "global") {
+      const chBox = document.createElement("div");
+      chBox.className = "field";
+      const curScale = store?.chassis_scale ?? (hasSurroundingRoom(getRoomNodes()) ? 0.68 : 1.0);
+      const isAuto = store?.chassis_scale === null || store?.chassis_scale === undefined;
+      const sliderEl = buildSlider(
+        `PC-Chassis Größe${isAuto ? " (Auto)" : ""}`,
+        Math.round(curScale * 100),
+        40,
+        100,
+        2,
+        (v) => `${Math.round(v)}%`,
+        async (v) => {
+          store = await invoke("set_chassis_scale", { scale: Number((v / 100).toFixed(2)) });
+          renderInspector();
+        },
+        68
+      );
+      const lbl = sliderEl.querySelector("label");
+      if (lbl && !isAuto) {
+        const rst = document.createElement("button");
+        rst.className = "btn btn-xs";
+        rst.textContent = "Auto";
+        rst.onclick = async () => {
+          store = await invoke("set_chassis_scale", { scale: null });
+          renderInspector();
+        };
+        lbl.insertBefore(rst, lbl.lastElementChild);
+      }
+      body.appendChild(sliderEl);
+    }
+
     const scField = document.createElement("div");
     scField.className = "field";
     scField.innerHTML = `<label><span>${escHtml(tr("scenes"))}</span></label>`;
@@ -2504,9 +2536,22 @@ function hasSurroundingRoom(roomNodes) {
   return devices.some((d) => isExternalPeripheral(d) && d.connected);
 }
 
+let chassisHandleRect = null;
+
 function getPcBounds(W, H, hasRoom) {
-  if (!hasRoom) return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84, hasRoom: false, scale: 1 };
-  return { x: W * 0.22, y: H * 0.20, w: W * 0.56, h: H * 0.60, hasRoom: true, scale: 0.68 };
+  const userScale = store?.chassis_scale;
+  const eff = typeof userScale === "number" && Number.isFinite(userScale)
+    ? Math.max(0.40, Math.min(1.00, userScale))
+    : (hasRoom ? 0.68 : 1.0);
+  if (!hasRoom && (userScale === null || userScale === undefined)) {
+    return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84, hasRoom: false, scale: 1, eff: 1 };
+  }
+  const w = W * 0.84 * eff;
+  const h = H * 0.84 * eff;
+  const x = (W - w) / 2;
+  const y = (H - h) / 2;
+  const cardScale = Math.min(1.0, eff / 0.96);
+  return { x, y, w, h, hasRoom, scale: cardScale, eff };
 }
 
 function drawCanvas() {
@@ -2548,6 +2593,7 @@ function drawCanvas() {
   }
 
   // Optionale PC-Gehäuse-Kontur im Hintergrund
+  chassisHandleRect = null;
   if (showChassis) {
     ctx.save();
     if (hasRoom) {
@@ -2564,6 +2610,17 @@ function drawCanvas() {
     ctx.fillStyle = "#2b303c";
     ctx.font = "600 10px 'Segoe UI', sans-serif";
     ctx.fillText(uiLang === "en" ? "PC CHASSIS (SIDE VIEW)" : "PC CHASSIS (SEITENANSICHT)", pc.x + 12, pc.y + 16);
+
+    // Resize-Anfasser unten rechts am PC-Chassis
+    const hx = pc.x + pc.w - 4;
+    const hy = pc.y + pc.h - 4;
+    ctx.strokeStyle = dragState?.type === "chassisResize" ? "#8e96a8" : "#3a4252";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(hx - 10, hy); ctx.lineTo(hx, hy - 10);
+    ctx.moveTo(hx - 5, hy); ctx.lineTo(hx, hy - 5);
+    ctx.stroke();
+    chassisHandleRect = { x: hx - 16, y: hy - 16, w: 22, h: 22 };
     ctx.restore();
   }
 
@@ -2619,7 +2676,7 @@ function drawCanvas() {
   for (const dev of devices) {
     const [rawW, rawH] = getBoxSize(dev);
     const pos = getCanvasPos(dev);
-    const inPc = hasRoom && !isExternalPeripheral(dev);
+    const inPc = !isExternalPeripheral(dev) && (hasRoom || pc.eff < 0.99);
     const sc = inPc ? pc.scale : 1;
     const bw = Math.round(rawW * sc);
     const bh = Math.round(rawH * sc);
@@ -2941,6 +2998,19 @@ canvas.addEventListener("mousedown", (e) => {
   }
   const [mx, my] = canvasCoords(e);
 
+  if (showChassis && chassisHandleRect && interactionMode === "move" && !e.shiftKey) {
+    if (
+      mx >= chassisHandleRect.x &&
+      mx <= chassisHandleRect.x + chassisHandleRect.w &&
+      my >= chassisHandleRect.y &&
+      my <= chassisHandleRect.y + chassisHandleRect.h
+    ) {
+      dragState = { type: "chassisResize" };
+      canvas.style.cursor = "nwse-resize";
+      return;
+    }
+  }
+
   for (let ri = roomNodeRects.length - 1; ri >= 0; ri--) {
     const nr = roomNodeRects[ri];
     if (mx >= nr.x && mx <= nr.x + nr.w && my >= nr.y && my <= nr.y + nr.h) {
@@ -3184,7 +3254,11 @@ window.addEventListener("mousemove", (e) => {
   const [mx, my] = canvasCoords(e);
 
   if (!dragState) {
-    if (hoverTestEnabled && !spacePanActive) {
+    const onChassisHandle = showChassis && chassisHandleRect && interactionMode === "move" &&
+      mx >= chassisHandleRect.x && mx <= chassisHandleRect.x + chassisHandleRect.w &&
+      my >= chassisHandleRect.y && my <= chassisHandleRect.y + chassisHandleRect.h;
+    canvas.style.cursor = onChassisHandle ? "nwse-resize" : "";
+    if (hoverTestEnabled && !spacePanActive && !onChassisHandle) {
       for (let di = deviceRects.length - 1; di >= 0; di--) {
         const dr = deviceRects[di];
         for (const led of dr.leds) {
@@ -3204,13 +3278,23 @@ window.addEventListener("mousemove", (e) => {
     return;
   }
 
+  if (dragState.type === "chassisResize") {
+    const W = wrap.clientWidth;
+    const H = wrap.clientHeight;
+    const raw = Math.max(Math.abs(mx - W / 2) / (W * 0.42), Math.abs(my - H / 2) / (H * 0.42));
+    if (store) {
+      store.chassis_scale = Math.max(0.40, Math.min(1.00, Number(raw.toFixed(2))));
+    }
+    return;
+  }
+
   if (dragState.type === "card") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
     const draggedDev = devices.find((d) => d.id === dragState.id);
     const hasRoom = hasSurroundingRoom(getRoomNodes());
     const pc = getPcBounds(W, H, hasRoom);
-    const inPc = hasRoom && !isExternalPeripheral(draggedDev);
+    const inPc = !isExternalPeripheral(draggedDev) && (hasRoom || pc.eff < 0.99);
     const cx = mx - dragState.ox + dragState.w / 2;
     const cy = my - dragState.oy + dragState.h / 2;
     let nx = Math.max(0.04, Math.min(0.96, inPc ? (cx - pc.x) / pc.w : cx / W));
@@ -3315,6 +3399,15 @@ window.addEventListener("mouseup", async () => {
   snapGuides = { x: null, y: null };
   if (st.type === "pan") {
     updateCanvasCursor();
+    return;
+  }
+  canvas.style.cursor = "";
+
+  if (st.type === "chassisResize") {
+    if (store) {
+      store = await invoke("set_chassis_scale", { scale: store.chassis_scale ?? null });
+      if (scope.kind === "global") renderInspector();
+    }
     return;
   }
 
