@@ -507,6 +507,10 @@ fn open_plugins_folder() -> Result<(), String> {
     {
         std::process::Command::new("xdg-open").arg(&dir).spawn().map_err(|e| e.to_string())?;
     }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
@@ -549,6 +553,13 @@ fn open_log_folder() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
             .arg(dir)
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -729,11 +740,47 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
     Ok(get_autostart())
 }
 
-#[cfg(all(not(windows), not(target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn macos_plist_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/LaunchAgents/de.rene.spectrasync.plist"))
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn get_autostart() -> bool {
+    macos_plist_path().is_some_and(|p| p.exists())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<bool, String> {
+    let path = macos_plist_path().ok_or_else(|| "HOME nicht gesetzt".to_string())?;
+    if enabled {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+             <plist version=\"1.0\"><dict>\n\
+             <key>Label</key><string>de.rene.spectrasync</string>\n\
+             <key>ProgramArguments</key><array><string>{exe}</string><string>--minimized</string></array>\n\
+             <key>RunAtLoad</key><true/>\n\
+             </dict></plist>\n"
+        );
+        std::fs::write(&path, plist).map_err(|e| e.to_string())?;
+    } else if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    Ok(get_autostart())
+}
+
+#[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
 #[tauri::command]
 fn get_autostart() -> bool { false }
 
-#[cfg(all(not(windows), not(target_os = "linux")))]
+#[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
 #[tauri::command]
 fn set_autostart(_enabled: bool) -> Result<bool, String> { Ok(false) }
 

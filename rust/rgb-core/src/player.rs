@@ -68,8 +68,15 @@ pub fn player_active(spec: &str) -> Result<bool> {
     Ok(false)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn player_active(_name: &str) -> Result<bool> {
     let out = std::process::Command::new("playerctl").arg("status").output();
     Ok(out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("Playing")))
+}
+
+#[cfg(all(not(windows), not(target_os = "linux")))]
+pub fn player_active(_name: &str) -> Result<bool> {
+    let script = "if application \"Spotify\" is running then\n tell application \"Spotify\" to if player state is playing then return \"playing\"\nend if\nif application \"Music\" is running then\n tell application \"Music\" to if player state is playing then return \"playing\"\nend if";
+    let out = std::process::Command::new("osascript").args(["-e", script]).output();
+    Ok(out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().eq_ignore_ascii_case("playing")))
 }

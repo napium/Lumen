@@ -252,7 +252,7 @@ impl Metrics {
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     fn sys_loop(&self, g: u32) {
         let read_cpu = || -> Option<(u64, u64)> {
             let s = std::fs::read_to_string("/proc/stat").ok()?;
@@ -287,6 +287,58 @@ impl Metrics {
                     put(&self.ram, ((total - avail) / total).clamp(0.0, 1.0));
                 }
             }
+        }
+    }
+
+    #[cfg(all(not(windows), not(target_os = "linux")))]
+    fn sys_loop(&self, g: u32) {
+        let ncpu = Command::new("sysctl")
+            .args(["-n", "hw.ncpu"])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<f32>().ok())
+            .unwrap_or(1.0)
+            .max(1.0);
+        let total_mem = Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().ok())
+            .unwrap_or(0.0);
+
+        while self.generation.load(Ordering::Relaxed) == g {
+            if let Ok(o) = Command::new("ps").args(["-A", "-o", "%cpu"]).output() {
+                let sum: f32 = String::from_utf8_lossy(&o.stdout)
+                    .lines()
+                    .skip(1)
+                    .filter_map(|l| l.trim().replace(',', ".").parse::<f32>().ok())
+                    .sum();
+                put(&self.cpu, (sum / (ncpu * 100.0)).clamp(0.0, 1.0));
+            }
+            if total_mem > 0.0 {
+                if let Ok(o) = Command::new("vm_stat").output() {
+                    let s = String::from_utf8_lossy(&o.stdout);
+                    let mut page_size = 4096.0f64;
+                    let mut active = 0.0f64;
+                    let mut wired = 0.0f64;
+                    let mut compressed = 0.0f64;
+                    for line in s.lines() {
+                        if let Some(p) = line.split("page size of ").nth(1) {
+                            if let Some(n) = p.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()) {
+                                page_size = n;
+                            }
+                        } else if let Some((k, v)) = line.split_once(':') {
+                            let val = v.trim().trim_end_matches('.').parse::<f64>().unwrap_or(0.0);
+                            if k.contains("Pages active") { active = val; }
+                            else if k.contains("Pages wired down") { wired = val; }
+                            else if k.contains("Pages occupied by compressor") { compressed = val; }
+                        }
+                    }
+                    let used = (active + wired + compressed) * page_size;
+                    put(&self.ram, (used / total_mem).clamp(0.0, 1.0) as f32);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1000));
         }
     }
 

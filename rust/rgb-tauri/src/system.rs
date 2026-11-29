@@ -289,10 +289,22 @@ mod imp {
 
     pub fn running_processes() -> BTreeSet<String> {
         let mut out = BTreeSet::new();
+        #[cfg(target_os = "linux")]
         if let Ok(entries) = std::fs::read_dir("/proc") {
             for e in entries.flatten() {
                 if let Ok(comm) = std::fs::read_to_string(e.path().join("comm")) {
                     let s = comm.trim().to_ascii_lowercase();
+                    if !s.is_empty() {
+                        out.insert(s);
+                    }
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Ok(o) = std::process::Command::new("ps").args(["-eo", "comm="]).output() {
+            for line in String::from_utf8_lossy(&o.stdout).lines() {
+                if let Some(name) = line.trim().rsplit('/').next() {
+                    let s = name.to_ascii_lowercase();
                     if !s.is_empty() {
                         out.insert(s);
                     }

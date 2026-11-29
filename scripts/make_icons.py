@@ -162,7 +162,17 @@ def write_icons():
 
     with open(os.path.join(OUT_DIR, "icon.ico"), "wb") as f:
         f.write(header + entries + payload)
-    print(f"Icons geschrieben nach {OUT_DIR} ({sizes})")
+
+    # Apple ICNS (PNG-Chunks: ic07=128px, ic08=256px, ic09=512px)
+    icns_specs = [(b"ic07", 128), (b"ic08", 256), (b"ic09", 512)]
+    icns_body = bytearray()
+    for tag, sz in icns_specs:
+        data = pngs.get(sz) or encode_png(render_rgba(sz), sz)
+        icns_body.extend(tag + struct.pack(">I", 8 + len(data)) + data)
+    with open(os.path.join(OUT_DIR, "icon.icns"), "wb") as f:
+        f.write(b"icns" + struct.pack(">I", 8 + len(icns_body)) + icns_body)
+
+    print(f"Icons geschrieben nach {OUT_DIR} ({sizes} + icon.icns)")
 
 
 if __name__ == "__main__":
