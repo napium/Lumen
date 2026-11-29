@@ -540,6 +540,28 @@ impl Default for PluginsSettings {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
+pub struct WindowBounds {
+    pub width: u32,
+    pub height: u32,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub maximized: bool,
+}
+
+impl Default for WindowBounds {
+    fn default() -> Self {
+        Self {
+            width: 1180,
+            height: 740,
+            x: None,
+            y: None,
+            maximized: false,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
 pub struct ProfileStore {
     pub active_profile: String,
     pub profiles: Vec<Profile>,
@@ -550,6 +572,7 @@ pub struct ProfileStore {
     pub cooling: CoolingSettings,
     pub nanoleaf: NanoleafSettings,
     pub plugins: PluginsSettings,
+    pub window: WindowBounds,
 }
 
 impl Default for ProfileStore {
@@ -636,6 +659,7 @@ impl Default for ProfileStore {
             cooling: CoolingSettings::default(),
             nanoleaf: NanoleafSettings::default(),
             plugins: PluginsSettings::default(),
+            window: WindowBounds::default(),
         }
     }
 }

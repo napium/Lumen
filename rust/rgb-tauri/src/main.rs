@@ -20,7 +20,7 @@ use smarthome::HaLightInfo;
 use state::{
     export_card_specs, AutomationSettings, CoolingSettings, EffectConfig, HardwareSettings,
     ModuleConfig, NanoleafDeviceConfig, NanoleafSettings, PluginsSettings, Profile, ProfileStore,
-    SmartHomeSettings,
+    SmartHomeSettings, WindowBounds,
 };
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -29,13 +29,13 @@ use std::net::{TcpListener, TcpStream};
 use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 use std::process::Command;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, Wry, WindowEvent};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow, Wry, WindowEvent};
 
 struct AppHandleState {
     engine: Arc<Engine>,
@@ -759,9 +759,62 @@ fn start_preview_stream(state: State<'_, AppHandleState>, channel: Channel<Previ
         .ok();
 }
 
+fn apply_window_bounds(win: &WebviewWindow, bounds: &WindowBounds) {
+    let monitors = win.available_monitors().unwrap_or_default();
+    let target_mon = bounds
+        .x
+        .zip(bounds.y)
+        .and_then(|(x, y)| {
+            monitors.iter().find(|m| {
+                let p = m.position();
+                let s = m.size();
+                x + 40 >= p.x && x < p.x + s.width as i32 && y + 40 >= p.y && y < p.y + s.height as i32
+            })
+        })
+        .cloned()
+        .or_else(|| win.current_monitor().ok().flatten())
+        .or_else(|| win.primary_monitor().ok().flatten());
+
+    if let Some(mon) = target_mon {
+        let sf = mon.scale_factor().max(1.0);
+        let m_pos = mon.position();
+        let m_size = mon.size();
+        let mon_log_w = m_size.width as f64 / sf;
+        let mon_log_h = m_size.height as f64 / sf;
+
+        // Platz für Taskleiste / Fensterrand berücksichtigen
+        let max_w = (mon_log_w - 16.0).max(520.0);
+        let max_h = (mon_log_h - 48.0).max(400.0);
+        let min_w = 920.0_f64.min(max_w);
+        let min_h = 580.0_f64.min(max_h);
+        let _ = win.set_min_size(Some(LogicalSize::new(min_w, min_h)));
+
+        let target_w = (bounds.width as f64).clamp(min_w, max_w);
+        let target_h = (bounds.height as f64).clamp(min_h, max_h);
+        let _ = win.set_size(LogicalSize::new(target_w, target_h));
+
+        if let (Some(sx), Some(sy)) = (bounds.x, bounds.y) {
+            let phys_w = (target_w * sf) as i32;
+            let phys_h = (target_h * sf) as i32;
+            let max_x = (m_pos.x + m_size.width as i32 - phys_w).max(m_pos.x);
+            let max_y = (m_pos.y + m_size.height as i32 - phys_h).max(m_pos.y);
+            let cx = sx.clamp(m_pos.x, max_x);
+            let cy = sy.clamp(m_pos.y, max_y);
+            let _ = win.set_position(PhysicalPosition::new(cx, cy));
+        }
+        if bounds.maximized {
+            let _ = win.maximize();
+        }
+    } else {
+        let _ = win.set_size(LogicalSize::new(bounds.width.max(920) as f64, bounds.height.max(580) as f64));
+    }
+}
+
 fn show_main_window(app: &AppHandle, eng: &Engine) {
     eng.ui_visible.store(true, Ordering::Relaxed);
     if let Some(win) = app.get_webview_window("main") {
+        let bounds = eng.store.read().unwrap().window.clone();
+        apply_window_bounds(&win, &bounds);
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
@@ -839,6 +892,7 @@ fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
                 show_main_window(app, &eng_menu);
             } else if id == "quit" {
                 logger::info("SpectraSync wird über Tray beendet");
+                let _ = eng_menu.persist();
                 eng_menu.shutdown();
                 app.exit(0);
             } else if id == "toggle_audio" {
@@ -953,6 +1007,11 @@ fn main() {
     let eng_setup = engine.clone();
     let eng_events = engine.clone();
     let eng_wake = engine.clone();
+    let eng_win_save = engine.clone();
+    let win_ready = Arc::new(AtomicBool::new(false));
+    let win_ready_setup = win_ready.clone();
+    let win_save_seq = Arc::new(AtomicU64::new(0));
+    let win_save_seq_ev = win_save_seq.clone();
 
     tauri::Builder::default()
         .manage(AppHandleState {
@@ -968,6 +1027,41 @@ fn main() {
             openrgb::start_worker(eng_setup.clone());
             plugins::start_worker(eng_setup.clone());
             build_tray(app.handle(), eng_setup.clone())?;
+            if let Some(win) = app.get_webview_window("main") {
+                let bounds = eng_setup.store.read().unwrap().window.clone();
+                apply_window_bounds(&win, &bounds);
+                if start_minimized {
+                    let _ = win.hide();
+                }
+            }
+            win_ready_setup.store(true, Ordering::Relaxed);
+
+            // Debounced Speicher-Thread für Fenstergröße & Position
+            let seq_watch = win_save_seq.clone();
+            std::thread::Builder::new()
+                .name("rgb-win-bounds".into())
+                .spawn(move || {
+                    let mut saved_seq = 0u64;
+                    let mut pending_since: Option<(u64, Instant)> = None;
+                    while !eng_win_save.stop.load(Ordering::Relaxed) {
+                        let cur = seq_watch.load(Ordering::Relaxed);
+                        if cur != saved_seq {
+                            match pending_since {
+                                Some((s, _)) if s != cur => pending_since = Some((cur, Instant::now())),
+                                None => pending_since = Some((cur, Instant::now())),
+                                Some((s, ts)) if ts.elapsed() >= Duration::from_millis(400) => {
+                                    let _ = eng_win_save.persist();
+                                    saved_seq = s;
+                                    pending_since = None;
+                                }
+                                _ => {}
+                            }
+                        }
+                        std::thread::sleep(Duration::from_millis(120));
+                    }
+                })
+                .ok();
+
             let wake_handle = app.handle().clone();
             std::thread::Builder::new()
                 .name("rgb-single-instance".into())
@@ -983,11 +1077,6 @@ fn main() {
                     }
                 })
                 .ok();
-            if start_minimized {
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.hide();
-                }
-            }
             Ok(())
         })
         .on_window_event(move |window, event| {
@@ -997,9 +1086,32 @@ fn main() {
                     let _ = window.hide();
                     eng_events.ui_visible.store(false, Ordering::Relaxed);
                 }
-                WindowEvent::Resized(_) => {
-                    if let Ok(min) = window.is_minimized() {
-                        eng_events.ui_visible.store(!min, Ordering::Relaxed);
+                WindowEvent::Resized(phys_size) => {
+                    let is_min = window.is_minimized().unwrap_or(false);
+                    eng_events.ui_visible.store(!is_min, Ordering::Relaxed);
+                    if win_ready.load(Ordering::Relaxed) && !is_min && phys_size.width > 0 && phys_size.height > 0 {
+                        let is_max = window.is_maximized().unwrap_or(false);
+                        let sf = window.scale_factor().unwrap_or(1.0).max(1.0);
+                        let log = phys_size.to_logical::<f64>(sf);
+                        if let Ok(mut st) = eng_events.store.write() {
+                            st.window.maximized = is_max;
+                            if !is_max {
+                                st.window.width = log.width.round().max(520.0) as u32;
+                                st.window.height = log.height.round().max(400.0) as u32;
+                            }
+                        }
+                        win_save_seq_ev.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                WindowEvent::Moved(phys_pos) => {
+                    let is_min = window.is_minimized().unwrap_or(false);
+                    let is_max = window.is_maximized().unwrap_or(false);
+                    if win_ready.load(Ordering::Relaxed) && !is_min && !is_max && phys_pos.x > -10000 && phys_pos.y > -10000 {
+                        if let Ok(mut st) = eng_events.store.write() {
+                            st.window.x = Some(phys_pos.x);
+                            st.window.y = Some(phys_pos.y);
+                        }
+                        win_save_seq_ev.fetch_add(1, Ordering::Relaxed);
                     }
                 }
                 _ => {}
