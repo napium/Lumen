@@ -154,6 +154,19 @@ impl Metrics {
         let row = (((1.0 - y.clamp(0.0, 0.999)) * 4.0) as usize).min(3);
         self.screen_grid.lock().map(|g| g[row][col]).unwrap_or((0, 0, 0))
     }
+    pub fn screen_grid_flat(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 * 4 * 3);
+        if let Ok(g) = self.screen_grid.lock() {
+            for row in g.iter() {
+                for &(r, gr, b) in row.iter() {
+                    out.push(r);
+                    out.push(gr);
+                    out.push(b);
+                }
+            }
+        }
+        out
+    }
     pub fn bands(&self) -> [f32; BANDS] {
         *self.bands.lock().unwrap()
     }

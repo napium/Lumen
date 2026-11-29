@@ -148,6 +148,7 @@ let selectedDeviceIds = new Set();
 let lastClickedDeviceId = null;
 let interactionMode = "move";
 let showChassis = true;
+let showScreenMode = "auto"; // "auto" | "on" | "off"
 let snapEnabled = true;
 let hoverTestEnabled = false;
 let lastFlashedKey = "";
@@ -2771,13 +2772,45 @@ const isExternalPeripheral = (dev) =>
   ["pad", "macropad", "mouse", "keyboard", "headset"].includes(dev?.hw_id) ||
   ["pad", "macropad", "mouse", "keyboard", "headset"].includes(dev?.id);
 
+function hasAmbilightActive() {
+  if (!store) return false;
+  const p = activeProfile();
+  if (p.global?.effect === "ambilight" || p.global?.overlay?.effect === "ambilight") return true;
+  for (const g of Object.values(p.groups || {})) {
+    if (g?.effect === "ambilight" || g?.overlay?.effect === "ambilight") return true;
+  }
+  for (const d of Object.values(p.devices || {})) {
+    if (d?.override_effect?.effect === "ambilight") return true;
+  }
+  return false;
+}
+
+function isScreenVisible() {
+  if (showScreenMode === "off") return false;
+  if (showScreenMode === "on") return true;
+  return Boolean(store?.screen_box) || hasAmbilightActive();
+}
+
 function hasSurroundingRoom(roomNodes) {
-  if (roomNodes.length > 0) return true;
+  if (roomNodes.length > 0 || isScreenVisible()) return true;
   return devices.some((d) => isExternalPeripheral(d) && d.connected);
 }
 
 let chassisHandleRect = null;
 let chassisBoundsCache = null;
+let screenHandleRect = null;
+let screenBoundsCache = null;
+
+function getScreenBounds(W, H) {
+  const raw = Array.isArray(store?.screen_box) && store.screen_box.length >= 4
+    ? store.screen_box
+    : [0.50, 0.20, 0.42, 0.24];
+  const w = Math.max(120, raw[2] * W);
+  const h = Math.max(72, raw[3] * H);
+  const x = Math.max(14, Math.min(W - w - 14, raw[0] * W - w / 2));
+  const y = Math.max(28, Math.min(H - h - 18, raw[1] * H - h / 2));
+  return { x, y, w, h, cx: (x + w / 2) / W, cy: (y + h / 2) / H, wn: w / W, hn: h / H };
+}
 
 function getPcBounds(W, H, hasRoom) {
   const userScale = store?.chassis_scale;
@@ -2830,6 +2863,9 @@ function drawCanvas() {
   }
 
   const roomNodes = store ? getRoomNodes() : [];
+  const screenVis = isScreenVisible();
+  const scrBtn = document.getElementById("btn-toggle-screen");
+  if (scrBtn) scrBtn.classList.toggle("active", screenVis);
   const hasRoom = hasSurroundingRoom(roomNodes);
   const pc = getPcBounds(W, H, hasRoom);
 
@@ -2880,6 +2916,74 @@ function drawCanvas() {
     ctx.moveTo(hx - 5, hy); ctx.lineTo(hx, hy - 5);
     ctx.stroke();
     chassisHandleRect = { x: hx - 16, y: hy - 16, w: 22, h: 22 };
+    ctx.restore();
+  }
+
+  // Optionale Monitor-Zone für Screen-Sync (Ambilight)
+  screenHandleRect = null;
+  screenBoundsCache = null;
+  if (store && screenVis) {
+    const sb = getScreenBounds(W, H);
+    screenBoundsCache = sb;
+    ctx.save();
+    // Monitor-Standfuß unten
+    const standW = Math.min(84, sb.w * 0.28);
+    ctx.fillStyle = "#1c2029";
+    ctx.strokeStyle = "#313848";
+    ctx.lineWidth = 1;
+    ctx.fillRect(sb.x + sb.w / 2 - 5, sb.y + sb.h, 10, 8);
+    roundRect(ctx, sb.x + sb.w / 2 - standW / 2, sb.y + sb.h + 7, standW, 5, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Monitor-Panel
+    ctx.fillStyle = "rgba(12, 15, 22, 0.84)";
+    ctx.strokeStyle = dragState?.type === "screenMove" || dragState?.type === "screenResize" ? "#38bdf8" : "#384152";
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, sb.x, sb.y, sb.w, sb.h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Live 8x4 Ambilight-Vorschau im Monitor (wenn Screen-Sync aktiv ist)
+    const sg = latestPreview?.screen_grid;
+    const ambOn = hasAmbilightActive();
+    if (ambOn && Array.isArray(sg) && sg.length >= 8 * 4 * 3) {
+      const ix = sb.x + 6;
+      const iy = sb.y + 22;
+      const iw = sb.w - 12;
+      const ih = sb.h - 28;
+      const cw = iw / 8;
+      const ch = ih / 4;
+      ctx.save();
+      ctx.globalAlpha = 0.65;
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 8; c++) {
+          const idx = (r * 8 + c) * 3;
+          ctx.fillStyle = `rgb(${sg[idx]},${sg[idx + 1]},${sg[idx + 2]})`;
+          ctx.fillRect(ix + c * cw, iy + r * ch, cw + 0.6, ch + 0.6);
+        }
+      }
+      ctx.restore();
+    } else {
+      ctx.strokeStyle = "#222735";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sb.x + 6, sb.y + 22, sb.w - 12, sb.h - 28);
+    }
+
+    ctx.fillStyle = ambOn ? "#7dd3fc" : "#6c768a";
+    ctx.font = "600 10px 'Segoe UI', sans-serif";
+    ctx.fillText(uiLang === "en" ? "⋮⋮ MONITOR · SCREEN-SYNC" : "⋮⋮ MONITOR · SCREEN-SYNC", sb.x + 9, sb.y + 15);
+
+    // Resize-Anfasser unten rechts am Monitor
+    const shx = sb.x + sb.w - 4;
+    const shy = sb.y + sb.h - 4;
+    ctx.strokeStyle = dragState?.type === "screenResize" ? "#38bdf8" : "#495368";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(shx - 10, shy); ctx.lineTo(shx, shy - 10);
+    ctx.moveTo(shx - 5, shy); ctx.lineTo(shx, shy - 5);
+    ctx.stroke();
+    screenHandleRect = { x: shx - 16, y: shy - 16, w: 22, h: 22 };
     ctx.restore();
   }
 
@@ -3272,6 +3376,19 @@ canvas.addEventListener("mousedown", (e) => {
     }
   }
 
+  if (screenHandleRect && interactionMode === "move" && !e.shiftKey) {
+    if (
+      mx >= screenHandleRect.x &&
+      mx <= screenHandleRect.x + screenHandleRect.w &&
+      my >= screenHandleRect.y &&
+      my <= screenHandleRect.y + screenHandleRect.h
+    ) {
+      dragState = { type: "screenResize", startBounds: { ...screenBoundsCache } };
+      canvas.style.cursor = "nwse-resize";
+      return;
+    }
+  }
+
   for (let ri = roomNodeRects.length - 1; ri >= 0; ri--) {
     const nr = roomNodeRects[ri];
     if (mx >= nr.x && mx <= nr.x + nr.w && my >= nr.y && my <= nr.y + nr.h) {
@@ -3354,6 +3471,17 @@ canvas.addEventListener("mousedown", (e) => {
         oy: my - chassisBoundsCache.y,
         w: chassisBoundsCache.w,
         h: chassisBoundsCache.h,
+      };
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+    if (screenBoundsCache && mx >= screenBoundsCache.x && mx <= screenBoundsCache.x + screenBoundsCache.w && my >= screenBoundsCache.y && my <= screenBoundsCache.y + screenBoundsCache.h) {
+      dragState = {
+        type: "screenMove",
+        ox: mx - screenBoundsCache.x,
+        oy: my - screenBoundsCache.y,
+        w: screenBoundsCache.w,
+        h: screenBoundsCache.h,
       };
       canvas.style.cursor = "grabbing";
       return;
@@ -3599,9 +3727,15 @@ window.addEventListener("mousemove", (e) => {
     const onChassisHandle = showChassis && chassisHandleRect && interactionMode === "move" &&
       mx >= chassisHandleRect.x && mx <= chassisHandleRect.x + chassisHandleRect.w &&
       my >= chassisHandleRect.y && my <= chassisHandleRect.y + chassisHandleRect.h;
-    const onChassisMove = !onChassisHandle && interactionMode === "move" && isOnChassisMoveZone(mx, my);
-    canvas.style.cursor = onChassisHandle ? "nwse-resize" : onChassisMove ? "move" : "";
-    if (hoverTestEnabled && !spacePanActive && !onChassisHandle && !onChassisMove) {
+    const onScreenHandle = screenHandleRect && interactionMode === "move" &&
+      mx >= screenHandleRect.x && mx <= screenHandleRect.x + screenHandleRect.w &&
+      my >= screenHandleRect.y && my <= screenHandleRect.y + screenHandleRect.h;
+    const onChassisMove = !onChassisHandle && !onScreenHandle && interactionMode === "move" && isOnChassisMoveZone(mx, my);
+    const onScreenMove = !onChassisHandle && !onScreenHandle && !onChassisMove && interactionMode === "move" &&
+      screenBoundsCache && mx >= screenBoundsCache.x && mx <= screenBoundsCache.x + screenBoundsCache.w &&
+      my >= screenBoundsCache.y && my <= screenBoundsCache.y + screenBoundsCache.h;
+    canvas.style.cursor = (onChassisHandle || onScreenHandle) ? "nwse-resize" : (onChassisMove || onScreenMove) ? "move" : "";
+    if (hoverTestEnabled && !spacePanActive && !onChassisHandle && !onScreenHandle && !onChassisMove && !onScreenMove) {
       for (let di = deviceRects.length - 1; di >= 0; di--) {
         const dr = deviceRects[di];
         for (const led of dr.leds) {
@@ -3647,6 +3781,39 @@ window.addEventListener("mousemove", (e) => {
       store.chassis_pos = [
         Number(((nxPx + dragState.w / 2) / W).toFixed(3)),
         Number(((nyPx + dragState.h / 2) / H).toFixed(3)),
+      ];
+    }
+    return;
+  }
+
+  if (dragState.type === "screenMove") {
+    const W = wrap.clientWidth;
+    const H = wrap.clientHeight;
+    const nxPx = Math.max(14, Math.min(W - dragState.w - 14, mx - dragState.ox));
+    const nyPx = Math.max(28, Math.min(H - dragState.h - 18, my - dragState.oy));
+    if (store) {
+      store.screen_box = [
+        Number(((nxPx + dragState.w / 2) / W).toFixed(3)),
+        Number(((nyPx + dragState.h / 2) / H).toFixed(3)),
+        Number((dragState.w / W).toFixed(3)),
+        Number((dragState.h / H).toFixed(3)),
+      ];
+    }
+    return;
+  }
+
+  if (dragState.type === "screenResize") {
+    const W = wrap.clientWidth;
+    const H = wrap.clientHeight;
+    const sb = dragState.startBounds;
+    const nw = Math.max(120, Math.min(W - sb.x - 14, mx - sb.x));
+    const nh = Math.max(72, Math.min(H - sb.y - 18, my - sb.y));
+    if (store) {
+      store.screen_box = [
+        Number(((sb.x + nw / 2) / W).toFixed(3)),
+        Number(((sb.y + nh / 2) / H).toFixed(3)),
+        Number((nw / W).toFixed(3)),
+        Number((nh / H).toFixed(3)),
       ];
     }
     return;
@@ -3853,6 +4020,13 @@ window.addEventListener("mouseup", async () => {
     return;
   }
 
+  if (st.type === "screenMove" || st.type === "screenResize") {
+    if (store && store.screen_box) {
+      store = await invoke("set_screen_box", { screenBox: store.screen_box });
+    }
+    return;
+  }
+
   if (st.type === "card") {
     const idsToSave = st.multiStart && Object.keys(st.multiStart).length > 1 ? Object.keys(st.multiStart) : [st.id];
     for (const id of idsToSave) {
@@ -4036,6 +4210,18 @@ document.getElementById("btn-redo").onclick = doRedo;
 document.getElementById("btn-toggle-chassis").onclick = (e) => {
   showChassis = !showChassis;
   e.currentTarget.classList.toggle("active", showChassis);
+};
+document.getElementById("btn-toggle-screen").onclick = async () => {
+  const currentlyVisible = isScreenVisible();
+  if (currentlyVisible) {
+    showScreenMode = "off";
+  } else {
+    showScreenMode = "on";
+    if (store && !store.screen_box) {
+      store = await invoke("set_screen_box", { screenBox: [0.50, 0.20, 0.42, 0.24] });
+    }
+  }
+  document.getElementById("btn-toggle-screen").classList.toggle("active", isScreenVisible());
 };
 document.getElementById("btn-toggle-snap").onclick = (e) => {
   snapEnabled = !snapEnabled;

@@ -1,6 +1,6 @@
 use crate::engine::Engine;
 use crate::logger;
-use crate::state::EffectConfig;
+use crate::state::{map_pos_to_screen, EffectConfig};
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::{parse_color, scale, Rgb};
@@ -168,7 +168,7 @@ pub fn start_worker(eng: Arc<Engine>) {
             let t0 = Instant::now();
 
             while !eng.stop.load(Ordering::Relaxed) {
-                let (enabled, stealth, audio_on, cfg, global_eff, groups_eff, audio_mode, audio_excl) = {
+                let (enabled, stealth, audio_on, cfg, global_eff, groups_eff, audio_mode, audio_excl, screen_box) = {
                     let st = eng.store.read().unwrap();
                     let p = st.active();
                     (
@@ -180,6 +180,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         p.groups.clone(),
                         p.audio_mode.clone(),
                         p.audio_excluded_groups.clone(),
+                        st.screen_box,
                     )
                 };
 
@@ -223,8 +224,11 @@ pub fn start_worker(eng: Arc<Engine>) {
                         fx_cache.insert(key.clone(), effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS));
                     }
                     if let Some(Some(fx)) = fx_cache.get(&key) {
-                        let x0 = pos[0].clamp(0.0, 1.0);
-                        let y0 = (1.0 - pos[1]).clamp(0.0, 1.0);
+                        let (x0, y0) = if eff_cfg.effect == "ambilight" {
+                            map_pos_to_screen(pos, screen_box)
+                        } else {
+                            (pos[0].clamp(0.0, 1.0), (1.0 - pos[1]).clamp(0.0, 1.0))
+                        };
                         let (rx, ry) = apply_direction(x0, y0, &eff_cfg.direction);
                         let c = fx(t, rx, ry, "room");
                         let combined_br = ((eff_cfg.brightness as u16 * dev_br as u16) / 255) as u8;

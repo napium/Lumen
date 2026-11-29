@@ -1,5 +1,5 @@
 use crate::logger;
-use crate::state::{load_card_specs, load_store, save_store, AutoRule, CoolingSettings, DeviceConfig, EffectConfig, HardwareCardSpec, ProfileStore};
+use crate::state::{load_card_specs, load_store, map_pos_to_screen, save_store, AutoRule, CoolingSettings, DeviceConfig, EffectConfig, HardwareCardSpec, ProfileStore};
 use crate::system::{local_minutes_of_day, running_processes, start_power_monitor, SystemState};
 use rgb_core::board::Board;
 use rgb_core::discovery::{enumerate_unknown_rgb_hid, UnknownHidDevice};
@@ -69,6 +69,7 @@ pub struct PreviewPacket {
     pub temp_warning: bool,
     pub stealth_active: bool,
     pub room_colors: HashMap<String, Vec<[u8; 3]>>,
+    pub screen_grid: Vec<u8>,
 }
 
 #[derive(Serialize, Clone)]
@@ -1022,7 +1023,7 @@ impl Engine {
                     let audio_on = eng.audio_active.load(Ordering::Relaxed);
                     let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
                     let notify_hit = eng.active_notify();
-                    let (prof_name, dev_cfg, eff_cfg): (String, DeviceConfig, EffectConfig) = {
+                    let (prof_name, dev_cfg, eff_cfg, screen_box): (String, DeviceConfig, EffectConfig, Option<[f32; 4]>) = {
                         let st = eng.store.read().unwrap();
                         let prof = st.active();
                         let d_cfg = prof.devices.get("pad").cloned().unwrap_or_default();
@@ -1038,7 +1039,7 @@ impl Engine {
                             eff.effect = prof.audio_mode.clone();
                             eff.brightness = prof.global.brightness;
                         }
-                        (prof.name.clone(), d_cfg, eff)
+                        (prof.name.clone(), d_cfg, eff, st.screen_box)
                     };
 
                     let tkey = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
@@ -1066,7 +1067,11 @@ impl Engine {
                     } else if let Some(hex) = dev_cfg.led_overrides.get(&0) {
                         scale(parse_color(hex).unwrap_or((0, 0, 0)), eff_br)
                     } else if let Some(fx) = &cached_fx {
-                        let (x, y) = (cpos[0].clamp(0.0, 1.0), (1.0 - cpos[1]).clamp(0.0, 1.0));
+                        let (x, y) = if eff_cfg.effect == "ambilight" {
+                            map_pos_to_screen(cpos, screen_box)
+                        } else {
+                            (cpos[0].clamp(0.0, 1.0), (1.0 - cpos[1]).clamp(0.0, 1.0))
+                        };
                         let (rx, ry) = match eff_cfg.direction.as_str() {
                             "backward" => (1.0 - x, y),
                             "vertical" => (y, x),
@@ -1216,7 +1221,7 @@ impl Engine {
                     let audio_on = eng.audio_active.load(Ordering::Relaxed);
                     let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
                     let notify_hit = eng.active_notify();
-                    let (prof_name, dev_cfg, eff_cfg): (String, DeviceConfig, EffectConfig) = {
+                    let (prof_name, dev_cfg, eff_cfg, screen_box): (String, DeviceConfig, EffectConfig, Option<[f32; 4]>) = {
                         let st = eng.store.read().unwrap();
                         let prof = st.active();
                         let d_cfg = prof.devices.get("macropad").cloned().unwrap_or_default();
@@ -1232,7 +1237,7 @@ impl Engine {
                             eff.effect = prof.audio_mode.clone();
                             eff.brightness = prof.global.brightness;
                         }
-                        (prof.name.clone(), d_cfg, eff)
+                        (prof.name.clone(), d_cfg, eff, st.screen_box)
                     };
 
                     let tkey = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
@@ -1265,8 +1270,13 @@ impl Engine {
                             scale(parse_color(hex).unwrap_or((0, 0, 0)), eff_br)
                         } else if let Some(fx) = &cached_fx {
                             let loc = local.get(i).copied().unwrap_or([0.5, 0.5]);
-                            let x = (cpos[0] + (loc[0] - 0.5) * spec.canvas_span[0]).clamp(0.0, 1.0);
-                            let y = (1.0 - (cpos[1] + (loc[1] - 0.5) * spec.canvas_span[1])).clamp(0.0, 1.0);
+                            let raw_x = (cpos[0] + (loc[0] - 0.5) * spec.canvas_span[0]).clamp(0.0, 1.0);
+                            let raw_y_c = (cpos[1] + (loc[1] - 0.5) * spec.canvas_span[1]).clamp(0.0, 1.0);
+                            let (x, y) = if eff_cfg.effect == "ambilight" {
+                                map_pos_to_screen([raw_x, raw_y_c], screen_box)
+                            } else {
+                                (raw_x, (1.0 - raw_y_c).clamp(0.0, 1.0))
+                            };
                             let (rx, ry) = match eff_cfg.direction.as_str() {
                                 "backward" => (1.0 - x, y),
                                 "vertical" => (y, x),
@@ -1833,6 +1843,7 @@ impl Engine {
             temp_warning: self.temp_warning_active.load(Ordering::Relaxed),
             stealth_active: self.stealth_active.load(Ordering::Relaxed),
             room_colors,
+            screen_grid: METRICS.screen_grid_flat(),
         }
     }
 

@@ -1,6 +1,6 @@
 use crate::engine::Engine;
 use crate::logger;
-use crate::state::{NanoleafDeviceConfig, NanoleafPanel};
+use crate::state::{map_pos_to_screen, NanoleafDeviceConfig, NanoleafPanel};
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::{parse_color, scale, Rgb};
@@ -158,7 +158,7 @@ pub fn start_worker(eng: Arc<Engine>) {
             let t0 = Instant::now();
 
             while !eng.stop.load(Ordering::Relaxed) {
-                let (enabled, stealth, audio_on, devs, global_eff, groups_eff, audio_mode, audio_excl) = {
+                let (enabled, stealth, audio_on, devs, global_eff, groups_eff, audio_mode, audio_excl, screen_box) = {
                     let st = eng.store.read().unwrap();
                     let p = st.active();
                     (
@@ -170,6 +170,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         p.groups.clone(),
                         p.audio_mode.clone(),
                         p.audio_excluded_groups.clone(),
+                        st.screen_box,
                     )
                 };
 
@@ -215,8 +216,13 @@ pub fn start_worker(eng: Arc<Engine>) {
                         let rgb = if stealth {
                             (0, 0, 0)
                         } else if let Some(fx) = fx_opt {
-                            let x0 = (nd.sample_pos[0] + (p.x - 0.5) * 0.35).clamp(0.0, 1.0);
-                            let y0 = (1.0 - (nd.sample_pos[1] + (p.y - 0.5) * 0.30)).clamp(0.0, 1.0);
+                            let raw_x = (nd.sample_pos[0] + (p.x - 0.5) * 0.35).clamp(0.0, 1.0);
+                            let raw_y_canvas = (nd.sample_pos[1] + (p.y - 0.5) * 0.30).clamp(0.0, 1.0);
+                            let (x0, y0) = if eff_cfg.effect == "ambilight" {
+                                map_pos_to_screen([raw_x, raw_y_canvas], screen_box)
+                            } else {
+                                (raw_x, (1.0 - raw_y_canvas).clamp(0.0, 1.0))
+                            };
                             let (rx, ry) = match eff_cfg.direction.as_str() {
                                 "backward" => (1.0 - x0, y0),
                                 "vertical" => (y0, x0),

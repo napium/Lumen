@@ -592,6 +592,16 @@ pub struct ProfileStore {
     pub window: WindowBounds,
     pub chassis_scale: Option<f32>,
     pub chassis_pos: Option<[f32; 2]>,
+    pub screen_box: Option<[f32; 4]>,
+}
+
+pub fn map_pos_to_screen(pos: [f32; 2], screen_box: Option<[f32; 4]>) -> (f32, f32) {
+    let [cx, cy, w, h] = screen_box.unwrap_or([0.50, 0.20, 0.42, 0.24]);
+    let x0 = cx - w * 0.5;
+    let y0 = cy - h * 0.5;
+    let sx = ((pos[0] - x0) / w.max(0.05)).clamp(0.0, 1.0);
+    let sy_canvas = ((pos[1] - y0) / h.max(0.05)).clamp(0.0, 1.0);
+    (sx, (1.0 - sy_canvas).clamp(0.0, 1.0))
 }
 
 impl Default for ProfileStore {
@@ -682,6 +692,7 @@ impl Default for ProfileStore {
             window: WindowBounds::default(),
             chassis_scale: None,
             chassis_pos: None,
+            screen_box: None,
         }
     }
 }
