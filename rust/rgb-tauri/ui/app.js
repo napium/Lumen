@@ -2393,19 +2393,21 @@ function resizeCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-function drawSilhouette(dev, bx, by, bw, bh, isSel) {
+function drawSilhouette(dev, bx, by, bw, bh, isSel, sc = 1) {
   ctx.save();
   ctx.fillStyle = "#17191f";
   ctx.strokeStyle = isSel ? "#8e96a8" : "#262a33";
   ctx.lineWidth = isSel ? 1.5 : 1;
-  roundRect(ctx, bx, by, bw, bh, 9);
+  roundRect(ctx, bx, by, bw, bh, Math.max(5, 9 * sc));
   ctx.fill();
   ctx.stroke();
 
-  const padTop = 26;
-  const areaW = bw - 20;
-  const areaH = bh - padTop - 10;
-  const ax = bx + 10;
+  const padX = Math.round(10 * sc);
+  const padTop = Math.round(26 * sc);
+  const padBot = Math.round(10 * sc);
+  const areaW = bw - padX * 2;
+  const areaH = bh - padTop - padBot;
+  const ax = bx + padX;
   const ay = by + padTop;
 
   ctx.strokeStyle = "#222630";
@@ -2415,7 +2417,7 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel) {
   if (dev.id === "fans_rear" || dev.id === "fans_top" || dev.id === "fans_front") {
     const count = dev.id === "fans_rear" ? 1 : dev.id === "fans_top" ? 2 : 3;
     const spin = (performance.now() / 1800) % (Math.PI * 2);
-    const r = 33;
+    const r = 33 * sc;
     for (let f = 0; f < count; f++) {
       let cx, cy;
       if (dev.id === "fans_rear") {
@@ -2449,10 +2451,11 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel) {
   } else if (dev.id === "ram") {
     const sticks = Math.max(1, Math.round(dev.led_count / 10));
     const denom = Math.max(1, sticks - 1);
+    const sw = 18 * sc;
     for (let m = 0; m < sticks; m++) {
       const ratio = sticks === 1 ? 0.5 : 0.20 + (0.60 * m) / denom;
-      const mx = ax + areaW * ratio - 9;
-      roundRect(ctx, mx, ay + 4, 18, areaH - 8, 3);
+      const mx = ax + areaW * ratio - sw * 0.5;
+      roundRect(ctx, mx, ay + 4 * sc, sw, areaH - 8 * sc, 3 * sc);
       ctx.fill();
       ctx.stroke();
     }
@@ -2468,25 +2471,25 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel) {
     ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2);
     ctx.stroke();
   } else if (dev.id === "gpu") {
-    roundRect(ctx, ax + 4, ay + 8, areaW - 8, areaH - 16, 5);
+    roundRect(ctx, ax + 4 * sc, ay + 8 * sc, areaW - 8 * sc, areaH - 16 * sc, 5 * sc);
     ctx.fill();
     ctx.stroke();
   } else if (dev.id === "board") {
-    roundRect(ctx, ax + 14, ay + 2, areaW - 28, areaH - 4, 4);
+    roundRect(ctx, ax + 14 * sc, ay + 2 * sc, areaW - 28 * sc, areaH - 4 * sc, 4 * sc);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeRect(ax + 22, ay + 8, 18, 18);
+    ctx.strokeRect(ax + 22 * sc, ay + 8 * sc, 18 * sc, 18 * sc);
   } else if (dev.id === "pad") {
-    roundRect(ctx, ax + 18, ay + 4, areaW - 36, areaH - 10, 12);
+    roundRect(ctx, ax + 18 * sc, ay + 4 * sc, areaW - 36 * sc, areaH - 10 * sc, 12 * sc);
     ctx.fill();
     ctx.stroke();
   } else if (dev.id === "macropad") {
-    roundRect(ctx, ax + 4, ay + 2, areaW - 8, areaH - 4, 5);
+    roundRect(ctx, ax + 4 * sc, ay + 2 * sc, areaW - 8 * sc, areaH - 4 * sc, 5 * sc);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeRect(ax + 12, ay + 8, 34, 14);
+    ctx.strokeRect(ax + 12 * sc, ay + 8 * sc, 34 * sc, 14 * sc);
     ctx.beginPath();
-    ctx.arc(ax + areaW - 22, ay + 16, 9, 0, Math.PI * 2);
+    ctx.arc(ax + areaW - 22 * sc, ay + 16 * sc, 9 * sc, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
@@ -2502,8 +2505,8 @@ function hasSurroundingRoom(roomNodes) {
 }
 
 function getPcBounds(W, H, hasRoom) {
-  if (!hasRoom) return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84, hasRoom: false };
-  return { x: W * 0.13, y: H * 0.13, w: W * 0.74, h: H * 0.74, hasRoom: true };
+  if (!hasRoom) return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84, hasRoom: false, scale: 1 };
+  return { x: W * 0.22, y: H * 0.20, w: W * 0.56, h: H * 0.60, hasRoom: true, scale: 0.68 };
 }
 
 function drawCanvas() {
@@ -2614,9 +2617,12 @@ function drawCanvas() {
   deviceRects = [];
 
   for (const dev of devices) {
-    const [bw, bh] = getBoxSize(dev);
+    const [rawW, rawH] = getBoxSize(dev);
     const pos = getCanvasPos(dev);
     const inPc = hasRoom && !isExternalPeripheral(dev);
+    const sc = inPc ? pc.scale : 1;
+    const bw = Math.round(rawW * sc);
+    const bh = Math.round(rawH * sc);
     const cxTarget = inPc ? pc.x + pos[0] * pc.w : pos[0] * W;
     const cyTarget = inPc ? pc.y + pos[1] * pc.h : pos[1] * H;
     const minX = inPc ? pc.x + 6 : 14;
@@ -2627,21 +2633,32 @@ function drawCanvas() {
     const by = Math.round(Math.max(minY, Math.min(maxY, cyTarget - bh / 2)));
     const isSel = (scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id;
 
-    drawSilhouette(dev, bx, by, bw, bh, isSel);
+    drawSilhouette(dev, bx, by, bw, bh, isSel, sc);
+
+    const padX = Math.round(10 * sc);
+    const padTop = Math.round(26 * sc);
+    const padBot = Math.round(10 * sc);
 
     // Kopfzeile
     ctx.fillStyle = dev.connected ? "#d8dde7" : "#676e7b";
-    ctx.font = "600 11px 'Segoe UI', sans-serif";
-    ctx.fillText(dev.label, bx + 10, by + 17);
+    ctx.font = `600 ${sc < 1 ? 9.5 : 11}px 'Segoe UI', sans-serif`;
+    let lblTxt = dev.label;
+    const maxLblW = bw - padX * 2;
+    if (ctx.measureText(lblTxt).width > maxLblW) {
+      while (lblTxt.length > 3 && ctx.measureText(lblTxt + "…").width > maxLblW) {
+        lblTxt = lblTxt.slice(0, -1);
+      }
+      lblTxt += "…";
+    }
+    ctx.fillText(lblTxt, bx + padX, by + Math.round(16 * sc) + (sc < 1 ? 1 : 1));
     if (!dev.connected) {
       ctx.fillStyle = "#676e7b";
-      ctx.font = "10px 'Segoe UI', sans-serif";
-      ctx.fillText("Getrennt", bx + 10, by + bh - 7);
+      ctx.font = `${sc < 1 ? 8.5 : 10}px 'Segoe UI', sans-serif`;
+      ctx.fillText("Getrennt", bx + padX, by + bh - Math.max(4, Math.round(7 * sc)));
     }
 
-    const padTop = 26;
-    const areaW = bw - 20;
-    const areaH = bh - padTop - 10;
+    const areaW = bw - padX * 2;
+    const areaH = bh - padTop - padBot;
     const leds = [];
     const baseOff = dev.slot_index !== null && dev.slot_index !== undefined
       ? slotOffsets[dev.slot_index] + dev.led_offset * 3
@@ -2650,9 +2667,9 @@ function drawCanvas() {
 
     for (let i = 0; i < dev.local_leds.length; i++) {
       const [lx, ly] = dev.local_leds[i];
-      const cx = bx + 10 + lx * areaW;
+      const cx = bx + padX + lx * areaW;
       const cy = by + padTop + ly * areaH;
-      const radius = 4.6;
+      const radius = 4.6 * sc;
 
       let r = 38, g = 42, b = 50;
       if (dev.connected && rgbBuf && baseOff >= 0 && baseOff + i * 3 + 2 < rgbBuf.length) {
