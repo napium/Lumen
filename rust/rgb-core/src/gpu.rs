@@ -1,6 +1,6 @@
 //! Gigabyte RX 7800 XT Gaming OC (RGB Fusion 2, I2C 0x62) über AMD ADL (siehe gigabyte_gpu.py, amd_adl.py).
 
-use crate::{scale, Device, Fx, HardwareLighting, HardwareMode, Rgb};
+use crate::{scale, Device, Fx, HardwareInfo, HardwareLighting, HardwareMode, Rgb};
 use anyhow::{anyhow, Result};
 
 pub const X_GPU: f32 = 0.50;
@@ -25,7 +25,6 @@ mod imp {
     const REG_SAVE: u8 = 0xAA;
     const BRIGHTNESS_MAX: u8 = 0x63;
     const ADAPTER_INFO_SIZE: usize = 1572;
-    const SUBSYS: (&str, &str, &str, &str) = ("1002", "747E", "2413", "1458");
 
     #[repr(C)]
     struct AdlI2c {
@@ -68,7 +67,7 @@ mod imp {
             }
         }
 
-        fn find_adapter(&self) -> Result<c_int> {
+        fn find_adapter(&self) -> Result<(c_int, String)> {
             unsafe {
                 let count_fn: Symbol<unsafe extern "system" fn(*mut c_void, *mut c_int) -> c_int> = self.lib.get(b"ADL2_Adapter_NumberOfAdapters_Get")?;
                 let info_fn: Symbol<unsafe extern "system" fn(*mut c_void, *mut u8, c_int) -> c_int> = self.lib.get(b"ADL2_Adapter_AdapterInfo_Get")?;
@@ -78,23 +77,35 @@ mod imp {
                 if info_fn(self.ctx, buf.as_mut_ptr(), buf.len() as c_int) != 0 {
                     bail!("ADL2_Adapter_AdapterInfo_Get fehlgeschlagen");
                 }
+                let mut candidates = Vec::new();
                 for raw in buf.chunks(ADAPTER_INFO_SIZE) {
                     let idx = i32::from_le_bytes(raw[4..8].try_into().unwrap());
+                    let name_raw = &raw[280..536];
+                    let nend = name_raw.iter().position(|&b| b == 0).unwrap_or(name_raw.len());
+                    let name = String::from_utf8_lossy(&name_raw[..nend]).trim().to_string();
                     let pnp_raw = &raw[1312..1568];
                     let end = pnp_raw.iter().position(|&b| b == 0).unwrap_or(pnp_raw.len());
                     let pnp = String::from_utf8_lossy(&pnp_raw[..end]).to_uppercase();
-                    let want = format!("VEN_{}&DEV_{}&SUBSYS_{}{}", SUBSYS.0, SUBSYS.1, SUBSYS.2, SUBSYS.3);
-                    if !pnp.contains(&want) {
+                    if !pnp.contains("VEN_1002") {
                         continue;
                     }
-                    for _ in 0..60 {
-                        let _ = self.write(idx, &[0xAB, 0, 0, 0, 0, 0, 0, 0]);
-                        if let Some(d) = self.read(idx, 4) {
+                    // Gigabyte Subsystem (1458) priorisieren
+                    let is_gigabyte = pnp.contains("1458");
+                    if is_gigabyte {
+                        candidates.push((idx, name));
+                    }
+                }
+                for (i, (idx, name)) in candidates.iter().enumerate() {
+                    let attempts = if i == 0 { 40 } else { 8 };
+                    for _ in 0..attempts {
+                        let _ = self.write(*idx, &[0xAB, 0, 0, 0, 0, 0, 0, 0]);
+                        if let Some(d) = self.read(*idx, 4) {
                             if d[0] == 0xAB && d[1..4] != [0xAB, 0xAB, 0xAB] {
-                                return Ok(idx);
+                                let label = if name.is_empty() { "Gigabyte AMD GPU".into() } else { name.clone() };
+                                return Ok((*idx, label));
                             }
                         }
-                        std::thread::sleep(Duration::from_millis(50));
+                        std::thread::sleep(Duration::from_millis(40));
                     }
                 }
             }
@@ -144,14 +155,15 @@ mod imp {
     pub struct Gpu {
         adl: Adl,
         adapter: c_int,
+        adapter_name: String,
         zone_color: [Rgb; 4],
     }
 
     impl Gpu {
         pub fn open() -> Result<Self> {
             let adl = Adl::open()?;
-            let adapter = adl.find_adapter()?;
-            Ok(Self { adl, adapter, zone_color: [(0, 0, 0); 4] })
+            let (adapter, adapter_name) = adl.find_adapter()?;
+            Ok(Self { adl, adapter, adapter_name, zone_color: [(0, 0, 0); 4] })
         }
 
         fn w(&self, pkt: &[u8]) -> Result<()> {
@@ -207,6 +219,16 @@ mod imp {
             (0..ZONES)
                 .map(|z| (0.38 + 0.24 * (z as f32 / (ZONES - 1) as f32), 0.05))
                 .collect()
+        }
+
+        fn info(&self) -> HardwareInfo {
+            HardwareInfo {
+                hw_id: "gpu".into(),
+                product_name: self.adapter_name.clone(),
+                protocol: "Gigabyte RGB Fusion 2 GPU I2C".into(),
+                bus_info: format!("ADL Adapter #{} (I2C 0x62)", self.adapter),
+                led_count: ZONES,
+            }
         }
 
         fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {

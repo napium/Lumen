@@ -2,12 +2,26 @@
 
 mod api;
 mod engine;
+mod forge;
 mod logger;
+mod nanoleaf;
+mod openrgb;
+mod plugins;
+mod smarthome;
 mod state;
 mod system;
 
-use engine::{DeviceMeta, DiagnosticsReport, Engine, HardwareApplyReport, PreviewPacket, TelemetrySnapshot};
-use state::{export_card_specs, AutomationSettings, EffectConfig, HardwareSettings, Profile, ProfileStore};
+use engine::{DeviceMeta, DiagnosticsReport, Engine, HardwareApplyReport, HardwareDeviceResult, HardwareDiscoveryReport, PreviewPacket, TelemetrySnapshot};
+use forge::{DiscoveredHid, ForgePlan};
+use openrgb::OpenRgbDeviceInfo;
+use plugins::PluginInfo;
+use rgb_core::AioTelemetry;
+use smarthome::HaLightInfo;
+use state::{
+    export_card_specs, AutomationSettings, CoolingSettings, EffectConfig, HardwareSettings,
+    ModuleConfig, NanoleafDeviceConfig, NanoleafSettings, PluginsSettings, Profile, ProfileStore,
+    SmartHomeSettings,
+};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -387,6 +401,136 @@ fn export_hardware_layout() -> Result<String, String> {
 }
 
 #[tauri::command]
+fn set_modules(state: State<'_, AppHandleState>, modules: ModuleConfig) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.modules = modules;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_smarthome_settings(state: State<'_, AppHandleState>, smarthome: SmartHomeSettings) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.smarthome = smarthome;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+async fn discover_ha_lights(url: String, token: String) -> Result<Vec<HaLightInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || smarthome::discover_ha_lights(&url, &token))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn set_cooling_settings(state: State<'_, AppHandleState>, cooling: CoolingSettings) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.cooling = cooling;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+async fn apply_cooling_now(state: State<'_, AppHandleState>) -> Result<(), String> {
+    let eng = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.apply_cooling_now())
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_aio_telemetry(state: State<'_, AppHandleState>) -> Option<AioTelemetry> {
+    state.engine.aio_telemetry.read().unwrap().clone()
+}
+
+#[tauri::command]
+fn set_nanoleaf_settings(state: State<'_, AppHandleState>, nanoleaf: NanoleafSettings) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.nanoleaf = nanoleaf;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+async fn pair_nanoleaf_device(ip: String, token: Option<String>) -> Result<NanoleafDeviceConfig, String> {
+    tauri::async_runtime::spawn_blocking(move || nanoleaf::pair_and_load(&ip, token.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn set_plugins_settings(state: State<'_, AppHandleState>, plugins: PluginsSettings) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.plugins = plugins;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+async fn probe_openrgb_devices(host: String, port: u16) -> Result<Vec<OpenRgbDeviceInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || openrgb::probe_devices(&host, port))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn list_plugins_cmd(state: State<'_, AppHandleState>) -> Vec<PluginInfo> {
+    let disabled = state.engine.store.read().unwrap().plugins.disabled_plugins.clone();
+    plugins::list_plugins(&disabled)
+}
+
+#[tauri::command]
+fn create_sample_plugins_cmd() -> Result<String, String> {
+    plugins::create_sample_plugins()
+}
+
+#[tauri::command]
+fn open_plugins_folder() -> Result<(), String> {
+    let dir = plugins::plugins_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    {
+        Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn forge_scan_local() -> Result<Vec<DiscoveredHid>, String> {
+    forge::scan_local_hid()
+}
+
+#[tauri::command]
+fn forge_generate(
+    app_name: String,
+    scan_json: Option<String>,
+    fan_leds_per_fan: usize,
+    fan_count: usize,
+) -> Result<ForgePlan, String> {
+    forge::generate_plan(&app_name, scan_json.as_deref(), fan_leds_per_fan, fan_count)
+}
+
+#[tauri::command]
+fn forge_export(plan: ForgePlan) -> Result<String, String> {
+    forge::export_bundle(&plan)
+}
+
+#[tauri::command]
 fn get_diagnostics(state: State<'_, AppHandleState>) -> DiagnosticsReport {
     state.engine.diagnostics()
 }
@@ -460,6 +604,34 @@ async fn apply_hardware_now(state: State<'_, AppHandleState>) -> Result<Hardware
     tauri::async_runtime::spawn_blocking(move || eng.apply_hardware_now())
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn scan_hardware(state: State<'_, AppHandleState>) -> Result<HardwareDiscoveryReport, String> {
+    let eng = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.rescan_hardware())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn test_hardware(state: State<'_, AppHandleState>, hw_ids: Vec<String>) -> Result<Vec<HardwareDeviceResult>, String> {
+    let eng = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.test_hardware_ids(&hw_ids))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_fans_leds(state: State<'_, AppHandleState>, leds: usize) -> Result<ProfileStore, String> {
+    let clamped = leds.clamp(6, 204);
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.hardware.fans_leds = clamped;
+    }
+    state.engine.apply_fans_led_layout(clamped);
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
 }
 
 #[cfg(windows)]
@@ -791,6 +963,10 @@ fn main() {
         .setup(move |app| {
             eng_setup.set_app_handle(app.handle().clone());
             api::start_server(eng_setup.clone(), app.handle().clone());
+            smarthome::start_worker(eng_setup.clone());
+            nanoleaf::start_worker(eng_setup.clone());
+            openrgb::start_worker(eng_setup.clone());
+            plugins::start_worker(eng_setup.clone());
             build_tray(app.handle(), eng_setup.clone())?;
             let wake_handle = app.handle().clone();
             std::thread::Builder::new()
@@ -857,7 +1033,26 @@ fn main() {
             reset_canvas_layout,
             set_hardware_settings,
             set_automation_settings,
+            set_modules,
+            set_smarthome_settings,
+            discover_ha_lights,
+            set_cooling_settings,
+            apply_cooling_now,
+            get_aio_telemetry,
+            set_nanoleaf_settings,
+            pair_nanoleaf_device,
+            set_plugins_settings,
+            probe_openrgb_devices,
+            list_plugins_cmd,
+            create_sample_plugins_cmd,
+            open_plugins_folder,
+            forge_scan_local,
+            forge_generate,
+            forge_export,
             apply_hardware_now,
+            scan_hardware,
+            test_hardware,
+            set_fans_leds,
             get_autostart,
             set_autostart,
             start_preview_stream,

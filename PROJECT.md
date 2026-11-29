@@ -197,3 +197,23 @@ Alle fünf Ausbauphasen (A–E) sind implementiert und verifiziert:
 - **Phase D (System-Intelligenz):** Windows-Lock-Screen-/Standby-Stealth (`system.rs`), Auto-Reconnect für alle Treiber, Multi-Player-Audio (`*` / Liste), Wassertemp-Wächter und Regel-Engine (Prozess/Uhrzeit/Temperatur).
 - **Phase E (Baukasten & API):** Deklarative `hardware.json`, lokale HTTP-API (`127.0.0.1:27182`: `/status`, `/profile`, `/brightness`, `/notify`, `/off`), 7-Zonen-Board & 5-Zonen-GPU, veraltete `rgb-gui` entfernt.
 - **Weiterhin pausiert (niedrige Priorität):** Slipstream-Headset (`0x1B1C:0x0A40`, erfordert USBPcap-Mitschnitt von iCUE).
+
+### Ausbau-Plan Phase F–J (Modulare Plattform)
+Alle Zusatzmodule lassen sich im Einstellungs-Reiter **Module** gezielt ein- und ausschalten (damit Nutzer/Freunde nur das sehen und ausführen, was auf ihrem System vorhanden ist):
+
+- **Phase F – Modul-Schalter & Release-Fix:**
+  * Einstellungs-Dialog auf saubere **Tabs** umstellen (*Allgemein*, *Module*, *Automatisierung*, *Cooling*, *Smart Home*, *Nanoleaf*, *Plugins & Forge*).
+  * `ModuleConfig` in `rgb_profiles.json` (`smarthome`, `h150i_cooling`, `nanoleaf`, `openrgb_bridge`, `wasm_plugins`, `forge`, `local_api`, `ambilight`, `audio_pro`).
+  * `.github/workflows/release.yml`: `artifacts` vor `sha256sum`/`gh release` flach in `release_files/` sammeln.
+- **Phase G – Raum- & Smart-Home-Ökosystem (Home Assistant, Yeelight & WLED):**
+  * **Home Assistant:** REST-Sync (`light.*` Entitäten, z. B. Yeelight Stripes & Leuchten), automatische Entity-Erkennung (`GET /api/states`), gedrosselte Updates mit Änderungs-Schwelle, freie Zuordnung zu Canvas-Position/Global.
+  * **Yeelight LAN & WLED/DDP:** Direkte TCP-LAN-Steuerung (Port `55443`) und WLED-DDP-UDP-Streaming (Port `4048`) sowie Darstellung als Raum-Karten im 2D-Canvas.
+- **Phase H – H150i Cooling & Lüfter-/Pumpenkurven:**
+  * CoolIT/Platinum-Protokoll (`CMD_SET_COOLING = 0x14`) in `h150i.rs`: Auslesen von Pump-/Lüfter-RPM & Duty, Pumpenmodus (*Leise* / *Ausbalanciert* / *Extrem*), Festwert oder 7-Punkt-Kurve (`°C -> %`) pro Lüfterkanal.
+  * Interaktiver Kurven-Editor + Live-RPM-Telemetrie im Cooling-Tab.
+- **Phase I – Direkte Nanoleaf-Steuerung (ohne Home Assistant):**
+  * Lokale OpenAPI (`Port 16021`): 1-Klick-Pairing (`POST /api/v1/new`), Auslesen des echten Wand-Layouts (`panelLayout/layout`) und Echtzeit-UDP-Streaming (`extControl v2`, Port `60222`) inklusive Darstellung der realen Panel-Geometrie im 2D-Canvas.
+- **Phase J – Cross-Vendor-Plugin-System (OpenRGB + WASM) & „SpectraSync Forge“:**
+  * **OpenRGB-SDK-Bridge:** Nativer TCP-Client (Port `6742`, `ORGB`-Protokoll) bindet beliebige Dritt-Hardware (ASUS, MSI, Razer, …) direkt in Canvas & Effekte ein.
+  * **Plugin-Loader (`plugins/`):** Sandboxed WebAssembly-Plugins (`.wasm` via `wasmi`) für eigene Effekte/Protokolle sowie deklarative `.rgbplugin.json` HID-Treiber.
+  * **SpectraSync Forge:** In-App-Generator & Scanner (`discover_local_hardware` / `discover.json`-Upload), automatisches Hardware-Mapping, Export von `hardware.json` + Forge-Build-Konfig und GitHub-Actions-Workflow (`.github/workflows/forge.yml`) für maßgeschneiderte Freunde-Releases.

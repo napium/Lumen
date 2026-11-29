@@ -1,31 +1,64 @@
 //! Gigabyte IT5702 Mainboard-RGB (048D:5702) per Feature-Report (siehe gigabyte_b550.py).
 
-use crate::{scale, Device, Fx, HardwareLighting, HardwareMode, Rgb};
+use crate::{scale, Device, Fx, HardwareInfo, HardwareLighting, HardwareMode, Rgb};
 use anyhow::{anyhow, Result};
 use hidapi::{HidApi, HidDevice};
 use std::time::Duration;
 
 const VID: u16 = 0x048D;
-const PID: u16 = 0x5702;
+pub const PIDS: &[u16] = &[0x5702, 0x5711, 0x8297, 0x8950];
 const REPORT_ID: u8 = 0xCC;
 const ZONES: [u8; 7] = [0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26];
 pub const X_BOARD: f32 = 0.30;
 
 pub struct Board {
     dev: HidDevice,
+    pid: u16,
+    product_name: String,
 }
 
 impl Board {
     pub fn open() -> Result<Self> {
         let api = HidApi::new()?;
-        let info = api
+        let mut candidates: Vec<_> = api
             .device_list()
-            .filter(|d| d.vendor_id() == VID && d.product_id() == PID)
-            .find(|d| d.usage_page() == 0xFF89 && d.usage() == 0xCC)
-            .or_else(|| api.device_list().find(|d| d.vendor_id() == VID && d.product_id() == PID))
-            .ok_or_else(|| anyhow!("Gigabyte IT5702 nicht gefunden"))?;
+            .filter(|d| d.vendor_id() == VID && PIDS.contains(&d.product_id()))
+            .collect();
+        candidates.sort_by_key(|d| !(d.usage_page() == 0xFF89 && d.usage() == 0xCC));
+        let info = candidates
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow!("Gigabyte ITE RGB-Controller (048D:5702/5711/8297) nicht gefunden"))?;
+        let pid = info.product_id();
+        let mut product_name = info
+            .product_string()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("Gigabyte ITE RGB ({pid:04X})"));
         let dev = info.open_device(&api)?;
-        Ok(Self { dev })
+        if let Some(fw) = Self::query_firmware(&dev) {
+            product_name = fw;
+        }
+        Ok(Self { dev, pid, product_name })
+    }
+
+    fn query_firmware(dev: &HidDevice) -> Option<String> {
+        let mut cmd = [0u8; 65];
+        cmd[0] = REPORT_ID;
+        cmd[1] = 0x60;
+        dev.send_feature_report(&cmd).ok()?;
+        std::thread::sleep(Duration::from_millis(10));
+        let mut res = [0u8; 65];
+        res[0] = REPORT_ID;
+        let n = dev.get_feature_report(&mut res).ok()?;
+        if n <= 12 {
+            return None;
+        }
+        let raw = &res[12..n];
+        let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
+        let s = String::from_utf8_lossy(&raw[..end]).trim().to_string();
+        (!s.is_empty()).then_some(s)
     }
 
     fn set_zone(&self, ch: u8, (r, g, b): Rgb) -> Result<()> {
@@ -146,6 +179,16 @@ impl Device for Board {
 
     fn close(&mut self) -> Result<()> {
         self.set_all((0, 0, 0))
+    }
+
+    fn info(&self) -> HardwareInfo {
+        HardwareInfo {
+            hw_id: "board".into(),
+            product_name: self.product_name.clone(),
+            protocol: "Gigabyte RGB Fusion 2 USB-HID".into(),
+            bus_info: format!("USB-HID {:04X}:{:04X}", VID, self.pid),
+            led_count: 1,
+        }
     }
 
     fn apply_hardware(&mut self, cfg: &HardwareLighting, persist: bool) -> Result<()> {

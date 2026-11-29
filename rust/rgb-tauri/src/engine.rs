@@ -1,11 +1,17 @@
 use crate::logger;
-use crate::state::{load_card_specs, load_store, save_store, AutoRule, DeviceConfig, EffectConfig, HardwareCardSpec, ProfileStore};
+use crate::state::{load_card_specs, load_store, save_store, AutoRule, CoolingSettings, DeviceConfig, EffectConfig, HardwareCardSpec, ProfileStore};
 use crate::system::{local_minutes_of_day, running_processes, start_power_monitor, SystemState};
+use rgb_core::board::Board;
+use rgb_core::discovery::{enumerate_unknown_rgb_hid, UnknownHidDevice};
 use rgb_core::dualsense::DualSense;
 use rgb_core::effects::{self, Boxed};
+use rgb_core::gpu::Gpu;
+use rgb_core::h150i::H150i;
 use rgb_core::metrics::METRICS;
+use rgb_core::nodecore::NodeCore;
+use rgb_core::ram::Ram;
 use rgb_core::vialrgb::VialRgb;
-use rgb_core::{open_devices, parse_color, player, scale, Device, Rgb};
+use rgb_core::{parse_color, player, scale, AioCoolingProfile, AioFanMode, AioPumpMode, AioTelemetry, Device, HardwareInfo, Rgb};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f32::consts::PI;
@@ -88,6 +94,57 @@ pub struct HardwareApplyReport {
     pub results: Vec<HardwareDeviceResult>,
 }
 
+#[derive(Serialize, Clone)]
+pub struct DiscoveredController {
+    pub hw_id: String,
+    pub label: String,
+    pub connected: bool,
+    pub newly_connected: bool,
+    pub tested_ok: Option<bool>,
+    pub test_error: Option<String>,
+    pub product_name: String,
+    pub protocol: String,
+    pub bus_info: String,
+    pub led_count: usize,
+    pub last_error: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct HardwareDiscoveryReport {
+    pub supported: Vec<DiscoveredController>,
+    pub unknown_usb: Vec<UnknownHidDevice>,
+    pub fans_leds: usize,
+    pub auto_test_new_hardware: bool,
+}
+
+const ALL_HW_IDS: &[&str] = &["board", "gpu", "fans", "ram", "aio", "pad", "macropad"];
+
+fn hw_family_label(hw_id: &str) -> &'static str {
+    match hw_id {
+        "board" => "Mainboard (Gigabyte ITE)",
+        "gpu" => "GPU (Gigabyte RGB Fusion 2)",
+        "fans" => "Lüfter (Corsair Lighting Node)",
+        "ram" => "RAM (Corsair SMBus)",
+        "aio" => "AIO-Pumpe (Corsair CoolIT)",
+        "pad" => "Controller (Sony DualSense)",
+        "macropad" => "Tastatur / Makropad (VialRGB)",
+        _ => "Gerät",
+    }
+}
+
+fn open_single_device(hw_id: &str, fans_leds: usize) -> anyhow::Result<Box<dyn Device>> {
+    match hw_id {
+        "fans" => Ok(Box::new(NodeCore::open_with_leds(fans_leds)?)),
+        "aio" => Ok(Box::new(H150i::open()?)),
+        "board" => Ok(Box::new(Board::open()?)),
+        "ram" => Ok(Box::new(Ram::open()?)),
+        "gpu" => Ok(Box::new(Gpu::open()?)),
+        "pad" => Ok(Box::new(DualSense::open()?)),
+        "macropad" => Ok(Box::new(VialRgb::open_any()?)),
+        _ => Err(anyhow::anyhow!("Unbekannte Hardware-ID: {hw_id}")),
+    }
+}
+
 /// Lokale 2D-Koordinaten innerhalb der Geräte-Kachel (0..1) für eine anschauliche Canvas-Darstellung.
 fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
     match id {
@@ -100,47 +157,58 @@ fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
             [0.52, 0.86], // d_led1
             [0.72, 0.20], // d_led2
         ],
-        "fans_rear" => (0..count)
-            .map(|i| {
-                let a = 2.0 * PI * (i % 8) as f32 / 8.0 - PI / 4.0;
-                [0.5 + 0.34 * a.cos(), 0.5 + 0.34 * a.sin()]
-            })
-            .collect(),
-        "fans_top" => (0..count)
-            .map(|i| {
-                // LEDs 0..8 (= HW 32..40) rechts, LEDs 8..16 (= HW 40..48) links
-                let cx = if i < 8 { 0.72 } else { 0.28 };
-                let a = 2.0 * PI * (i % 8) as f32 / 8.0 - PI / 4.0;
-                [cx + 0.17 * a.cos(), 0.50 + 0.31 * a.sin()]
-            })
-            .collect(),
-        "fans_front" => (0..count)
-            .map(|i| {
-                // LEDs 0..8 unten, 8..16 mitte, 16..24 oben
-                let cy = match i / 8 {
-                    0 => 0.82,
-                    1 => 0.50,
-                    _ => 0.18,
-                };
-                let a = 2.0 * PI * (i % 8) as f32 / 8.0 - PI / 4.0;
-                [0.50 + 0.31 * a.cos(), cy + 0.125 * a.sin()]
-            })
-            .collect(),
+        "fans_rear" => {
+            let n = count.max(1);
+            (0..n)
+                .map(|i| {
+                    let a = 2.0 * PI * i as f32 / n as f32 - PI / 4.0;
+                    [0.5 + 0.34 * a.cos(), 0.5 + 0.34 * a.sin()]
+                })
+                .collect()
+        }
+        "fans_top" => {
+            let per = (count / 2).max(1);
+            (0..count)
+                .map(|i| {
+                    let cx = if i < per { 0.72 } else { 0.28 };
+                    let a = 2.0 * PI * (i % per) as f32 / per as f32 - PI / 4.0;
+                    [cx + 0.17 * a.cos(), 0.50 + 0.31 * a.sin()]
+                })
+                .collect()
+        }
+        "fans_front" => {
+            let per = (count / 3).max(1);
+            (0..count)
+                .map(|i| {
+                    let cy = match i / per {
+                        0 => 0.82,
+                        1 => 0.50,
+                        _ => 0.18,
+                    };
+                    let a = 2.0 * PI * (i % per) as f32 / per as f32 - PI / 4.0;
+                    [0.50 + 0.31 * a.cos(), cy + 0.125 * a.sin()]
+                })
+                .collect()
+        }
         "aio" => (0..count)
             .map(|i| {
                 let a = 2.0 * PI * i as f32 / count.max(1) as f32;
                 [0.5 + 0.34 * a.cos(), 0.5 + 0.34 * a.sin()]
             })
             .collect(),
-        "ram" => (0..count)
-            .map(|i| {
-                let stick = i / 10;
-                let led = i % 10;
-                let x = 0.20 + 0.60 * (stick as f32 / 3.0);
-                let y = 0.88 - 0.76 * (led as f32 / 9.0);
-                [x, y]
-            })
-            .collect(),
+        "ram" => {
+            let sticks = (count / 10).max(1);
+            let denom = (sticks - 1).max(1) as f32;
+            (0..count)
+                .map(|i| {
+                    let stick = i / 10;
+                    let led = i % 10;
+                    let x = if sticks == 1 { 0.5 } else { 0.20 + 0.60 * (stick as f32 / denom) };
+                    let y = 0.88 - 0.76 * (led as f32 / 9.0);
+                    [x, y]
+                })
+                .collect()
+        }
         "gpu" => (0..count)
             .map(|i| [0.14 + 0.72 * (i as f32 / (count.saturating_sub(1).max(1)) as f32), 0.5])
             .collect(),
@@ -159,6 +227,25 @@ fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
                 .collect()
         }
         _ => vec![[0.5, 0.5]; count.max(1)],
+    }
+}
+
+fn to_aio_cooling(cfg: &CoolingSettings) -> AioCoolingProfile {
+    let pump_mode = match cfg.pump_mode.as_str() {
+        "quiet" => AioPumpMode::Quiet,
+        "extreme" => AioPumpMode::Extreme,
+        _ => AioPumpMode::Balanced,
+    };
+    let map_fan = |f: &crate::state::FanChannelCurve| -> AioFanMode {
+        if f.mode == "fixed" {
+            AioFanMode::Fixed(f.fixed_duty.min(100))
+        } else {
+            AioFanMode::Curve(f.points.iter().map(|p| (p[0], p[1])).collect())
+        }
+    };
+    AioCoolingProfile {
+        pump_mode,
+        fans: [map_fan(&cfg.fans[0]), map_fan(&cfg.fans[1]), map_fan(&cfg.fans[2])],
     }
 }
 
@@ -215,8 +302,10 @@ const CROSSFADE_MS: u64 = 380;
 
 pub struct Engine {
     pub store: RwLock<ProfileStore>,
-    pub devices_meta: Vec<DeviceMeta>,
+    pub devices_meta: RwLock<Vec<DeviceMeta>>,
+    pub card_specs: RwLock<Vec<HardwareCardSpec>>,
     pub connected_hw: RwLock<BTreeSet<String>>,
+    pub hw_info: RwLock<HashMap<String, HardwareInfo>>,
     pub audio_active: AtomicBool,
     pub stealth_active: AtomicBool,
     pub temp_warning_active: AtomicBool,
@@ -234,46 +323,60 @@ pub struct Engine {
     hw_apply_seq: AtomicU64,
     hw_apply_state: Mutex<(u64, HashMap<String, Result<(), String>>)>,
     hw_apply_cond: Condvar,
+    probe_seq: AtomicU64,
+    probe_state: Mutex<(u64, BTreeSet<String>)>,
+    probe_cond: Condvar,
+    test_seq: AtomicU64,
+    test_requests: Mutex<HashMap<String, u64>>,
+    test_results: Mutex<HashMap<String, (u64, Result<(), String>)>>,
+    test_cond: Condvar,
+    pub aio_telemetry: RwLock<Option<AioTelemetry>>,
+    cooling_seq: AtomicU64,
+    cooling_result: Mutex<(u64, Result<(), String>)>,
+    cooling_cond: Condvar,
     handles: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Engine {
     pub fn start() -> Arc<Self> {
         let store = load_store();
+        let fans_leds = store.hardware.fans_leds.clamp(1, 204);
         let card_specs = load_card_specs();
         let sys_state = SystemState::new();
         start_power_monitor(sys_state.clone());
 
         // Alle festen Hardware-Slots immer anlegen (für Hotplug & Auto-Reconnect)
         let fixed_specs: &[(&str, usize, f32)] = &[
-            ("fans", 48, 30.0),
+            ("fans", fans_leds, 30.0),
             ("aio", 16, 20.0),
             ("board", 7, 8.0),
             ("ram", 40, 20.0),
             ("gpu", 5, 4.0),
         ];
-        let fixed_names: Vec<String> = fixed_specs.iter().map(|(n, _, _)| (*n).into()).collect();
-        let opened = open_devices(Some(&fixed_names));
-
-        let mut by_name: HashMap<String, Box<dyn Device>> = HashMap::new();
-        for d in opened {
-            by_name.insert(d.name().to_string(), d);
-        }
 
         let mut meta = Vec::new();
         let mut active_devs: Vec<(String, usize, usize, f32, Option<Box<dyn Device>>)> = Vec::new();
         let mut initial_slots = Vec::new();
         let mut hw_slots: HashMap<String, (usize, usize, f32)> = HashMap::new();
         let mut connected_hw = BTreeSet::new();
+        let mut hw_info_map: HashMap<String, HardwareInfo> = HashMap::new();
+        let mut init_errors: HashMap<String, String> = HashMap::new();
 
         for &(hw_id, def_count, def_rate) in fixed_specs {
             let slot = initial_slots.len();
-            let dev_opt = by_name.remove(hw_id);
-            let (count, rate) = match &dev_opt {
-                Some(d) => {
+            let dev_opt = match open_single_device(hw_id, fans_leds) {
+                Ok(d) => {
                     connected_hw.insert(hw_id.to_string());
-                    (d.led_count(), d.rate())
+                    hw_info_map.insert(hw_id.to_string(), d.info());
+                    Some(d)
                 }
+                Err(e) => {
+                    init_errors.insert(hw_id.to_string(), e.to_string());
+                    None
+                }
+            };
+            let (count, rate) = match &dev_opt {
+                Some(d) => (d.led_count(), d.rate()),
                 None => (def_count, def_rate),
             };
             initial_slots.push(vec![0u8; count * 3]);
@@ -284,19 +387,34 @@ impl Engine {
         // Hotplug-Geräte bekommen immer einen eigenen Preview-Slot
         let pad_slot = initial_slots.len();
         initial_slots.push(vec![0u8; 3]);
-        let initial_pad = DualSense::open().ok();
-        if initial_pad.is_some() {
-            connected_hw.insert("pad".into());
-        }
+        let initial_pad = match DualSense::open() {
+            Ok(d) => {
+                connected_hw.insert("pad".into());
+                hw_info_map.insert("pad".into(), d.info());
+                Some(d)
+            }
+            Err(e) => {
+                init_errors.insert("pad".into(), e.to_string());
+                None
+            }
+        };
         hw_slots.insert("pad".into(), (pad_slot, 1, 30.0));
 
         let macro_slot = initial_slots.len();
-        initial_slots.push(vec![0u8; 12 * 3]);
-        let initial_macro = VialRgb::open_1337().ok();
-        if initial_macro.is_some() {
-            connected_hw.insert("macropad".into());
-        }
-        hw_slots.insert("macropad".into(), (macro_slot, 12, 25.0));
+        let initial_macro = match VialRgb::open_any() {
+            Ok(d) => {
+                connected_hw.insert("macropad".into());
+                hw_info_map.insert("macropad".into(), d.info());
+                Some(d)
+            }
+            Err(e) => {
+                init_errors.insert("macropad".into(), e.to_string());
+                None
+            }
+        };
+        let macro_count = initial_macro.as_ref().map(|d| d.led_count()).unwrap_or(12);
+        initial_slots.push(vec![0u8; macro_count * 3]);
+        hw_slots.insert("macropad".into(), (macro_slot, macro_count, 25.0));
 
         let mut diag_map = BTreeMap::new();
         for spec in &card_specs {
@@ -305,6 +423,7 @@ impl Engine {
             diag_map.entry(spec.hw_id.clone()).or_insert_with(|| HwDiag {
                 hw_id: spec.hw_id.clone(),
                 connected: is_conn,
+                last_error: init_errors.get(&spec.hw_id).cloned(),
                 ..Default::default()
             });
             meta.push(DeviceMeta {
@@ -328,8 +447,10 @@ impl Engine {
 
         let engine = Arc::new(Self {
             store: RwLock::new(store),
-            devices_meta: meta,
+            devices_meta: RwLock::new(meta),
+            card_specs: RwLock::new(card_specs.clone()),
             connected_hw: RwLock::new(connected_hw),
+            hw_info: RwLock::new(hw_info_map),
             audio_active: AtomicBool::new(false),
             stealth_active: AtomicBool::new(false),
             temp_warning_active: AtomicBool::new(false),
@@ -347,8 +468,33 @@ impl Engine {
             hw_apply_seq: AtomicU64::new(0),
             hw_apply_state: Mutex::new((0, HashMap::new())),
             hw_apply_cond: Condvar::new(),
+            probe_seq: AtomicU64::new(0),
+            probe_state: Mutex::new((0, BTreeSet::new())),
+            probe_cond: Condvar::new(),
+            test_seq: AtomicU64::new(0),
+            test_requests: Mutex::new(HashMap::new()),
+            test_results: Mutex::new(HashMap::new()),
+            test_cond: Condvar::new(),
+            aio_telemetry: RwLock::new(None),
+            cooling_seq: AtomicU64::new(0),
+            cooling_result: Mutex::new((0, Ok(()))),
+            cooling_cond: Condvar::new(),
             handles: Mutex::new(Vec::new()),
         });
+
+        // Dynamische LED-Anzahlen & Layouts für geöffnete Geräte beim Start abgleichen
+        for (hw_id, slot, _, _, dev_opt) in &active_devs {
+            if let Some(d) = dev_opt {
+                engine.sync_device_meta(hw_id, *slot, d.as_ref());
+            }
+        }
+        if let Some(d) = &initial_pad {
+            engine.sync_device_meta("pad", pad_slot, d);
+        }
+        if let Some(d) = &initial_macro {
+            engine.sync_device_meta("macropad", macro_slot, d);
+        }
+        engine.apply_fans_led_layout(fans_leds);
 
         let mut handles = Vec::new();
         let t0 = Instant::now();
@@ -443,15 +589,6 @@ impl Engine {
         let fps_owner_slot = active_devs.first().map(|(_, s, _, _, _)| *s);
         for (hw_id, slot, def_count, def_rate, initial_dev) in active_devs {
             let eng = engine.clone();
-            let segments: Vec<(HardwareCardSpec, Vec<[f32; 2]>)> = card_specs
-                .iter()
-                .filter(|s| s.hw_id == hw_id)
-                .cloned()
-                .map(|s| {
-                    let loc = local_layout(&s.id, s.default_leds);
-                    (s, loc)
-                })
-                .collect();
 
             if let Ok(h) = std::thread::Builder::new().name(format!("rgb-{hw_id}")).spawn(move || {
                 let mut dev_opt = initial_dev;
@@ -462,12 +599,15 @@ impl Engine {
                 let period = Duration::from_secs_f32(1.0 / def_rate.max(1.0));
                 let mut cached_fx: HashMap<String, (String, Option<Boxed>)> = HashMap::new();
                 let mut cached_ov: HashMap<String, (String, Option<Boxed>)> = HashMap::new();
-                let mut prev_colors = vec![(0u8, 0u8, 0u8); def_count];
+                let mut prev_colors = vec![(0u8, 0u8, 0u8); hw_positions.len()];
                 let mut seg_transition_keys: HashMap<String, String> = HashMap::new();
                 let mut fade_from: Option<(Instant, Vec<Rgb>)> = None;
                 let mut frame_count: u32 = 0;
                 let mut fps_window = Instant::now();
                 let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                let mut seen_cooling_seq = eng.cooling_seq.load(Ordering::Relaxed);
+                let mut cooling_init_done = false;
+                let mut seen_probe_seq = eng.probe_seq.load(Ordering::Relaxed);
                 let mut seen_epoch = eng.sys_state.reconnect_epoch.load(Ordering::Relaxed);
                 let mut last_probe = Instant::now() - Duration::from_secs(5);
                 let mut consec_errors = 0u32;
@@ -483,25 +623,66 @@ impl Engine {
                         last_probe = Instant::now() - Duration::from_secs(5);
                     }
 
+                    let req_probe = eng.probe_seq.load(Ordering::Relaxed);
+                    let force_probe = req_probe != seen_probe_seq;
+                    if force_probe {
+                        seen_probe_seq = req_probe;
+                    }
+
                     if dev_opt.is_none() {
                         let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
                         if req_seq != seen_hw_seq {
                             seen_hw_seq = req_seq;
                             eng.record_hw_apply(req_seq, &hw_id, Err(anyhow::anyhow!("{hw_id} nicht verbunden")));
                         }
-                        if last_probe.elapsed() >= Duration::from_millis(2000) {
+                        if force_probe || last_probe.elapsed() >= Duration::from_millis(2000) {
                             last_probe = Instant::now();
-                            let opened = open_devices(Some(&[hw_id.clone()]));
-                            if let Some(d) = opened.into_iter().next() {
-                                hw_positions = d.led_positions();
-                                dev_opt = Some(d);
-                                consec_errors = 0;
-                                eng.set_hw_connected(&hw_id, true);
+                            let desired_fans = eng.store.read().unwrap().hardware.fans_leds.clamp(1, 204);
+                            match open_single_device(&hw_id, desired_fans) {
+                                Ok(d) => {
+                                    hw_positions = d.led_positions();
+                                    prev_colors.resize(hw_positions.len(), (0, 0, 0));
+                                    fade_from = None;
+                                    eng.sync_device_meta(&hw_id, slot, d.as_ref());
+                                    dev_opt = Some(d);
+                                    consec_errors = 0;
+                                    eng.set_hw_connected(&hw_id, true);
+                                }
+                                Err(e) => {
+                                    if force_probe {
+                                        eng.set_hw_error(&hw_id, e.to_string());
+                                    }
+                                }
                             }
                         }
+                        if force_probe {
+                            eng.record_probe_done(req_probe, &hw_id);
+                        }
                         if dev_opt.is_none() {
-                            std::thread::sleep(Duration::from_millis(250));
+                            std::thread::sleep(Duration::from_millis(120));
                             continue;
+                        }
+                    } else if force_probe {
+                        eng.record_probe_done(req_probe, &hw_id);
+                    }
+
+                    if hw_id == "fans" {
+                        let desired_fans = eng.store.read().unwrap().hardware.fans_leds.clamp(1, 204);
+                        if let Some(ref mut d) = dev_opt {
+                            if d.led_count() != desired_fans && d.set_led_count(desired_fans).is_ok() {
+                                hw_positions = d.led_positions();
+                                prev_colors.resize(hw_positions.len(), (0, 0, 0));
+                                fade_from = None;
+                                eng.sync_device_meta("fans", slot, d.as_ref());
+                                eng.apply_fans_led_layout(desired_fans);
+                            }
+                        }
+                    }
+
+                    if let Some(t_seq) = eng.take_test_request(&hw_id) {
+                        if let Some(ref mut d) = dev_opt {
+                            let res = run_device_test(d.as_mut(), &eng, slot);
+                            eng.record_test_result(&hw_id, t_seq, res);
                         }
                     }
 
@@ -515,6 +696,33 @@ impl Engine {
                         }
                     }
 
+                    if hw_id == "aio" {
+                        let req_cool = eng.cooling_seq.load(Ordering::Relaxed);
+                        let (apply_on_start, cooling_enabled, cooling_cfg) = {
+                            let st = eng.store.read().unwrap();
+                            (st.cooling.apply_on_start, st.modules.h150i_cooling, st.cooling.clone())
+                        };
+                        let should_apply_start = !cooling_init_done && cooling_enabled && apply_on_start && dev_opt.is_some();
+                        if req_cool != seen_cooling_seq || should_apply_start {
+                            cooling_init_done = true;
+                            if req_cool != seen_cooling_seq {
+                                seen_cooling_seq = req_cool;
+                            }
+                            if let Some(ref mut d) = dev_opt {
+                                let res = if cooling_enabled {
+                                    d.apply_cooling(&to_aio_cooling(&cooling_cfg))
+                                } else {
+                                    Err(anyhow::anyhow!("H150i-Cooling-Modul ist deaktiviert"))
+                                };
+                                if req_cool > 0 {
+                                    eng.record_cooling_result(req_cool, res);
+                                }
+                            } else if req_cool > 0 {
+                                eng.record_cooling_result(req_cool, Err(anyhow::anyhow!("AIO nicht verbunden")));
+                            }
+                        }
+                    }
+
                     let frame_start = Instant::now();
                     let audio_on = eng.audio_active.load(Ordering::Relaxed);
                     let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
@@ -525,6 +733,7 @@ impl Engine {
                     let mut any_mode_changed = false;
                     let flash_hit = eng.active_flash();
                     let notify_hit = eng.active_notify();
+                    let segments = eng.segments_for_hw(&hw_id);
 
                     for (spec, local) in &segments {
                         let (prof_name, dev_cfg, eff_cfg): (String, DeviceConfig, EffectConfig) = {
@@ -646,7 +855,7 @@ impl Engine {
                     }
                     if let Some((started, ref from)) = fade_from {
                         let frac = started.elapsed().as_secs_f32() / (CROSSFADE_MS as f32 / 1000.0);
-                        if frac < 1.0 {
+                        if frac < 1.0 && from.len() == total_leds {
                             for i in 0..total_leds {
                                 colors[i] = lerp_rgb(from[i], colors[i], frac);
                             }
@@ -684,6 +893,11 @@ impl Engine {
                         } else {
                             consec_errors = 0;
                             eng.record_hw_frame(&hw_id, wr_start.elapsed().as_secs_f32() * 1000.0, None);
+                            if hw_id == "aio" {
+                                if let Ok(Some(tel)) = d.cooling_status() {
+                                    *eng.aio_telemetry.write().unwrap() = Some(tel);
+                                }
+                            }
                         }
                     }
 
@@ -737,27 +951,53 @@ impl Engine {
                 let mut fade_from: Option<(Instant, Rgb)> = None;
                 let period = Duration::from_secs_f32(1.0 / 30.0);
                 let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                let mut seen_probe_seq = eng.probe_seq.load(Ordering::Relaxed);
 
                 while !eng.stop.load(Ordering::Relaxed) {
                     let frame_start = Instant::now();
+                    let req_probe = eng.probe_seq.load(Ordering::Relaxed);
+                    let force_probe = req_probe != seen_probe_seq;
+                    if force_probe {
+                        seen_probe_seq = req_probe;
+                    }
                     if pad_dev.is_none() {
                         let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
                         if req_seq != seen_hw_seq {
                             seen_hw_seq = req_seq;
                             eng.record_hw_apply(req_seq, "pad", Err(anyhow::anyhow!("DualSense nicht verbunden")));
                         }
-                        if last_probe.elapsed() >= Duration::from_millis(1500) {
+                        if force_probe || last_probe.elapsed() >= Duration::from_millis(1500) {
                             last_probe = Instant::now();
-                            if let Ok(d) = DualSense::open() {
-                                if d.set_color((0, 0, 0)).is_ok() {
-                                    pad_dev = Some(d);
-                                    eng.set_hw_connected("pad", true);
+                            match DualSense::open() {
+                                Ok(d) => {
+                                    if d.set_color((0, 0, 0)).is_ok() {
+                                        eng.sync_device_meta("pad", pad_slot, &d);
+                                        pad_dev = Some(d);
+                                        eng.set_hw_connected("pad", true);
+                                    }
+                                }
+                                Err(e) => {
+                                    if force_probe {
+                                        eng.set_hw_error("pad", e.to_string());
+                                    }
                                 }
                             }
                         }
+                        if force_probe {
+                            eng.record_probe_done(req_probe, "pad");
+                        }
                         if pad_dev.is_none() {
-                            std::thread::sleep(Duration::from_millis(200));
+                            std::thread::sleep(Duration::from_millis(120));
                             continue;
+                        }
+                    } else if force_probe {
+                        eng.record_probe_done(req_probe, "pad");
+                    }
+
+                    if let Some(t_seq) = eng.take_test_request("pad") {
+                        if let Some(ref mut d) = pad_dev {
+                            let res = run_device_test(d, &eng, pad_slot);
+                            eng.record_test_result("pad", t_seq, res);
                         }
                     }
 
@@ -879,7 +1119,7 @@ impl Engine {
             }
         }
 
-        // Dedizierter Hotplug-Worker für das 0xCB 1337 Makropad ("macropad")
+        // Dedizierter Hotplug-Worker für VialRGB-Tastaturen / Makropads ("macropad")
         {
             let eng = engine.clone();
             let spec = card_specs
@@ -887,36 +1127,70 @@ impl Engine {
                 .find(|s| s.id == "macropad")
                 .cloned()
                 .unwrap_or_else(|| HardwareCardSpec { id: "macropad".into(), hw_id: "macropad".into(), default_leds: 12, default_pos: [0.80, 0.78], canvas_span: [0.14, 0.12], ..Default::default() });
-            let local = local_layout("macropad", 12);
             if let Ok(h) = std::thread::Builder::new().name("rgb-macropad".into()).spawn(move || {
                 let mut macro_dev = initial_macro;
                 let mut last_probe = Instant::now() - Duration::from_secs(5);
                 let mut cached_key = String::new();
                 let mut cached_fx: Option<Boxed> = None;
-                let mut prev_colors = vec![(0u8, 0u8, 0u8); 12];
+                let mut macro_leds = macro_dev.as_ref().map(|d| d.led_count()).unwrap_or(12);
+                let mut local = macro_dev
+                    .as_ref()
+                    .map(|d| d.led_positions().into_iter().map(|(x, y)| [x.clamp(0.08, 0.92), (1.0 - y).clamp(0.12, 0.88)]).collect::<Vec<_>>())
+                    .unwrap_or_else(|| local_layout("macropad", 12));
+                let mut prev_colors = vec![(0u8, 0u8, 0u8); macro_leds];
                 let mut last_tkey = String::new();
                 let mut fade_from: Option<(Instant, Vec<Rgb>)> = None;
                 let period = Duration::from_secs_f32(1.0 / 25.0);
                 let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
+                let mut seen_probe_seq = eng.probe_seq.load(Ordering::Relaxed);
 
                 while !eng.stop.load(Ordering::Relaxed) {
                     let frame_start = Instant::now();
+                    let req_probe = eng.probe_seq.load(Ordering::Relaxed);
+                    let force_probe = req_probe != seen_probe_seq;
+                    if force_probe {
+                        seen_probe_seq = req_probe;
+                    }
                     if macro_dev.is_none() {
                         let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
                         if req_seq != seen_hw_seq {
                             seen_hw_seq = req_seq;
-                            eng.record_hw_apply(req_seq, "macropad", Err(anyhow::anyhow!("0xCB 1337 nicht verbunden")));
+                            eng.record_hw_apply(req_seq, "macropad", Err(anyhow::anyhow!("Kein VialRGB-Gerät verbunden")));
                         }
-                        if last_probe.elapsed() >= Duration::from_millis(1500) {
+                        if force_probe || last_probe.elapsed() >= Duration::from_millis(1500) {
                             last_probe = Instant::now();
-                            if let Ok(d) = VialRgb::open_1337() {
-                                macro_dev = Some(d);
-                                eng.set_hw_connected("macropad", true);
+                            match VialRgb::open_any() {
+                                Ok(d) => {
+                                    macro_leds = d.led_count();
+                                    local = d.led_positions().into_iter().map(|(x, y)| [x.clamp(0.08, 0.92), (1.0 - y).clamp(0.12, 0.88)]).collect();
+                                    prev_colors = vec![(0u8, 0u8, 0u8); macro_leds];
+                                    fade_from = None;
+                                    eng.sync_device_meta("macropad", macro_slot, &d);
+                                    macro_dev = Some(d);
+                                    eng.set_hw_connected("macropad", true);
+                                }
+                                Err(e) => {
+                                    if force_probe {
+                                        eng.set_hw_error("macropad", e.to_string());
+                                    }
+                                }
                             }
                         }
+                        if force_probe {
+                            eng.record_probe_done(req_probe, "macropad");
+                        }
                         if macro_dev.is_none() {
-                            std::thread::sleep(Duration::from_millis(200));
+                            std::thread::sleep(Duration::from_millis(120));
                             continue;
+                        }
+                    } else if force_probe {
+                        eng.record_probe_done(req_probe, "macropad");
+                    }
+
+                    if let Some(t_seq) = eng.take_test_request("macropad") {
+                        if let Some(ref mut d) = macro_dev {
+                            let res = run_device_test(d, &eng, macro_slot);
+                            eng.record_test_result("macropad", t_seq, res);
                         }
                     }
 
@@ -968,11 +1242,11 @@ impl Engine {
                     let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
                     let cpos = dev_cfg.canvas_pos.unwrap_or(spec.default_pos);
                     let t = t0.elapsed().as_secs_f32();
-                    let mut colors = Vec::with_capacity(12);
-                    let mut raw = Vec::with_capacity(12 * 3);
+                    let mut colors = Vec::with_capacity(macro_leds);
+                    let mut raw = Vec::with_capacity(macro_leds * 3);
                     let flash_hit = eng.active_flash();
 
-                    for i in 0..12 {
+                    for i in 0..macro_leds {
                         let mut rgb: Rgb = if flash_hit.as_ref().is_some_and(|(fid, fi)| fid == "macropad" && *fi == i) {
                             (255, 255, 255)
                         } else if stealth_on || !dev_cfg.enabled {
@@ -1001,7 +1275,7 @@ impl Engine {
 
                     if let Some((started, ref from)) = fade_from {
                         let frac = started.elapsed().as_secs_f32() / (CROSSFADE_MS as f32 / 1000.0);
-                        if frac < 1.0 {
+                        if frac < 1.0 && from.len() == colors.len() {
                             for i in 0..colors.len() {
                                 colors[i] = lerp_rgb(from[i], colors[i], frac);
                             }
@@ -1027,7 +1301,7 @@ impl Engine {
                             last_probe = Instant::now();
                             if let Ok(mut slots) = eng.preview_slots.lock() {
                                 if let Some(s) = slots.get_mut(macro_slot) {
-                                    *s = vec![0u8; 12 * 3];
+                                    *s = vec![0u8; macro_leds * 3];
                                 }
                             }
                         }
@@ -1228,9 +1502,287 @@ impl Engine {
         }
     }
 
+    pub fn set_hw_error(&self, hw_id: &str, err: String) {
+        if let Ok(mut diag) = self.diag.lock() {
+            if let Some(d) = diag.get_mut(hw_id) {
+                d.last_error = Some(err);
+            }
+        }
+    }
+
+    pub fn sync_device_meta(&self, hw_id: &str, slot: usize, dev: &dyn Device) {
+        let info = dev.info();
+        let count = dev.led_count();
+        if let Ok(mut map) = self.hw_info.write() {
+            map.insert(hw_id.to_string(), info.clone());
+        }
+        if let Ok(mut diag) = self.diag.lock() {
+            if let Some(d) = diag.get_mut(hw_id) {
+                d.last_error = None;
+            }
+        }
+        if let Ok(mut slots) = self.preview_slots.lock() {
+            if let Some(s) = slots.get_mut(slot) {
+                if s.len() != count * 3 {
+                    *s = vec![0u8; count * 3];
+                }
+            }
+        }
+        if hw_id == "ram" {
+            if let Ok(mut specs) = self.card_specs.write() {
+                for s in specs.iter_mut().filter(|s| s.hw_id == "ram") {
+                    s.default_leds = count;
+                }
+            }
+            if let Ok(mut meta) = self.devices_meta.write() {
+                for m in meta.iter_mut().filter(|m| m.hw_id == "ram") {
+                    m.led_count = count;
+                    m.local_leds = local_layout("ram", count);
+                    m.label = info.product_name.clone();
+                }
+            }
+        } else if hw_id == "macropad" {
+            let locs: Vec<[f32; 2]> = dev
+                .led_positions()
+                .into_iter()
+                .map(|(x, y)| [x.clamp(0.08, 0.92), (1.0 - y).clamp(0.12, 0.88)])
+                .collect();
+            if let Ok(mut specs) = self.card_specs.write() {
+                for s in specs.iter_mut().filter(|s| s.hw_id == "macropad") {
+                    s.default_leds = count;
+                    s.label = info.product_name.clone();
+                }
+            }
+            if let Ok(mut meta) = self.devices_meta.write() {
+                for m in meta.iter_mut().filter(|m| m.hw_id == "macropad") {
+                    m.led_count = count;
+                    m.local_leds = locs.clone();
+                    m.label = info.product_name.clone();
+                }
+            }
+        } else if hw_id == "gpu" || hw_id == "aio" {
+            if let Ok(mut meta) = self.devices_meta.write() {
+                for m in meta.iter_mut().filter(|m| m.hw_id == hw_id) {
+                    if !info.product_name.is_empty() {
+                        m.label = info.product_name.clone();
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn apply_fans_led_layout(&self, total_leds: usize) {
+        let total = total_leds.clamp(6, 204);
+        if total % 6 != 0 {
+            return;
+        }
+        let per = total / 6;
+        let updates = [
+            ("fans_front", per * 3, 0usize),
+            ("fans_rear", per, per * 3),
+            ("fans_top", per * 2, per * 4),
+        ];
+        if let Ok(mut specs) = self.card_specs.write() {
+            for s in specs.iter_mut() {
+                if let Some(&(_, cnt, off)) = updates.iter().find(|&&(id, _, _)| id == s.id) {
+                    s.default_leds = cnt;
+                    s.led_offset = off;
+                }
+            }
+        }
+        if let Ok(mut meta) = self.devices_meta.write() {
+            for m in meta.iter_mut() {
+                if let Some(&(id, cnt, off)) = updates.iter().find(|&&(id, _, _)| id == m.id) {
+                    m.led_count = cnt;
+                    m.led_offset = off;
+                    m.local_leds = local_layout(id, cnt);
+                }
+            }
+        }
+    }
+
+    pub fn segments_for_hw(&self, hw_id: &str) -> Vec<(HardwareCardSpec, Vec<[f32; 2]>)> {
+        self.card_specs
+            .read()
+            .unwrap()
+            .iter()
+            .filter(|s| s.hw_id == hw_id)
+            .cloned()
+            .map(|s| {
+                let loc = local_layout(&s.id, s.default_leds);
+                (s, loc)
+            })
+            .collect()
+    }
+
+    pub fn record_probe_done(&self, seq: u64, hw_id: &str) {
+        if let Ok(mut st) = self.probe_state.lock() {
+            if st.0 != seq {
+                st.0 = seq;
+                st.1.clear();
+            }
+            st.1.insert(hw_id.to_string());
+            self.probe_cond.notify_all();
+        }
+    }
+
+    pub fn take_test_request(&self, hw_id: &str) -> Option<u64> {
+        let mut reqs = self.test_requests.lock().ok()?;
+        reqs.remove(hw_id)
+    }
+
+    pub fn record_test_result(&self, hw_id: &str, seq: u64, res: anyhow::Result<()>) {
+        if let Ok(mut map) = self.test_results.lock() {
+            map.insert(hw_id.to_string(), (seq, res.map_err(|e| e.to_string())));
+            self.test_cond.notify_all();
+        }
+    }
+
+    pub fn test_hardware_ids(&self, hw_ids: &[String]) -> Vec<HardwareDeviceResult> {
+        let connected = self.connected_hw.read().unwrap().clone();
+        let mut requested = Vec::new();
+        let seq = self.test_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        {
+            let mut reqs = self.test_requests.lock().unwrap();
+            for hw_id in hw_ids {
+                if connected.contains(hw_id) {
+                    reqs.insert(hw_id.clone(), seq);
+                    requested.push(hw_id.clone());
+                }
+            }
+        }
+        if requested.is_empty() {
+            return hw_ids
+                .iter()
+                .map(|hw_id| HardwareDeviceResult {
+                    hw_id: hw_id.clone(),
+                    ok: false,
+                    error: Some("Gerät nicht verbunden".into()),
+                })
+                .collect();
+        }
+
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let mut res_map = self.test_results.lock().unwrap();
+        while !requested
+            .iter()
+            .all(|id| res_map.get(id).is_some_and(|(s, _)| *s == seq))
+        {
+            let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            let (next, wait_res) = self.test_cond.wait_timeout(res_map, rem).unwrap();
+            res_map = next;
+            if wait_res.timed_out() {
+                break;
+            }
+        }
+
+        hw_ids
+            .iter()
+            .map(|hw_id| {
+                if !connected.contains(hw_id) {
+                    HardwareDeviceResult {
+                        hw_id: hw_id.clone(),
+                        ok: false,
+                        error: Some("Gerät nicht verbunden".into()),
+                    }
+                } else if let Some((s, r)) = res_map.get(hw_id) {
+                    if *s == seq {
+                        match r {
+                            Ok(()) => HardwareDeviceResult { hw_id: hw_id.clone(), ok: true, error: None },
+                            Err(e) => HardwareDeviceResult { hw_id: hw_id.clone(), ok: false, error: Some(e.clone()) },
+                        }
+                    } else {
+                        HardwareDeviceResult { hw_id: hw_id.clone(), ok: false, error: Some("Zeitüberschreitung".into()) }
+                    }
+                } else {
+                    HardwareDeviceResult { hw_id: hw_id.clone(), ok: false, error: Some("Zeitüberschreitung".into()) }
+                }
+            })
+            .collect()
+    }
+
+    pub fn rescan_hardware(&self) -> HardwareDiscoveryReport {
+        let prev_connected = self.connected_hw.read().unwrap().clone();
+        let seq = self.probe_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let deadline = Instant::now() + Duration::from_millis(3200);
+        {
+            let mut st = self.probe_state.lock().unwrap();
+            while !ALL_HW_IDS.iter().all(|id| st.0 == seq && st.1.contains(*id)) {
+                let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                    break;
+                };
+                let (next, wait_res) = self.probe_cond.wait_timeout(st, rem).unwrap();
+                st = next;
+                if wait_res.timed_out() {
+                    break;
+                }
+            }
+        }
+
+        let now_connected = self.connected_hw.read().unwrap().clone();
+        let newly_connected: Vec<String> = now_connected
+            .iter()
+            .filter(|id| !prev_connected.contains(*id))
+            .cloned()
+            .collect();
+
+        let (fans_leds, auto_test) = {
+            let st = self.store.read().unwrap();
+            (st.hardware.fans_leds, st.hardware.auto_test_new_hardware)
+        };
+
+        let mut auto_test_map: HashMap<String, HardwareDeviceResult> = HashMap::new();
+        if auto_test && !newly_connected.is_empty() {
+            for r in self.test_hardware_ids(&newly_connected) {
+                auto_test_map.insert(r.hw_id.clone(), r);
+            }
+        }
+
+        let info_map = self.hw_info.read().unwrap().clone();
+        let diag_map = self.diag.lock().unwrap().clone();
+
+        let supported = ALL_HW_IDS
+            .iter()
+            .map(|&hw_id| {
+                let is_conn = now_connected.contains(hw_id);
+                let is_new = newly_connected.iter().any(|x| x == hw_id);
+                let info = info_map.get(hw_id);
+                let diag = diag_map.get(hw_id);
+                let trest = auto_test_map.get(hw_id);
+                DiscoveredController {
+                    hw_id: hw_id.to_string(),
+                    label: hw_family_label(hw_id).to_string(),
+                    connected: is_conn,
+                    newly_connected: is_new,
+                    tested_ok: trest.map(|r| r.ok),
+                    test_error: trest.and_then(|r| r.error.clone()),
+                    product_name: info
+                        .map(|i| i.product_name.clone())
+                        .unwrap_or_else(|| if is_conn { hw_family_label(hw_id).into() } else { "Nicht erkannt".into() }),
+                    protocol: info.map(|i| i.protocol.clone()).unwrap_or_default(),
+                    bus_info: info.map(|i| i.bus_info.clone()).unwrap_or_default(),
+                    led_count: info.map(|i| i.led_count).unwrap_or(0),
+                    last_error: if is_conn { None } else { diag.and_then(|d| d.last_error.clone()) },
+                }
+            })
+            .collect();
+
+        let unknown_usb = enumerate_unknown_rgb_hid(&[]);
+        HardwareDiscoveryReport {
+            supported,
+            unknown_usb,
+            fans_leds,
+            auto_test_new_hardware: auto_test,
+        }
+    }
+
     pub fn devices_snapshot(&self) -> Vec<DeviceMeta> {
         let set = self.connected_hw.read().unwrap();
         self.devices_meta
+            .read()
+            .unwrap()
             .iter()
             .map(|d| {
                 let mut c = d.clone();
@@ -1266,8 +1818,9 @@ impl Engine {
 
     pub fn telemetry(&self) -> TelemetrySnapshot {
         let set = self.connected_hw.read().unwrap();
+        let meta = self.devices_meta.read().unwrap();
         let mut hw_seen = BTreeSet::new();
-        for d in &self.devices_meta {
+        for d in meta.iter() {
             hw_seen.insert(d.hw_id.as_str());
         }
         let connected = hw_seen.iter().filter(|id| set.contains(**id)).count();
@@ -1334,11 +1887,90 @@ impl Engine {
         HardwareApplyReport { results }
     }
 
+    pub fn record_cooling_result(&self, seq: u64, res: anyhow::Result<()>) {
+        if let Ok(mut st) = self.cooling_result.lock() {
+            *st = (seq, res.map_err(|e| e.to_string()));
+            self.cooling_cond.notify_all();
+        }
+    }
+
+    pub fn apply_cooling_now(&self) -> Result<(), String> {
+        if !self.connected_hw.read().unwrap().contains("aio") {
+            return Err("Corsair H150i / AIO nicht verbunden".into());
+        }
+        let seq = self.cooling_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut st = self.cooling_result.lock().unwrap();
+        while st.0 != seq {
+            let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
+                return Err("Zeitüberschreitung beim Übernehmen der Kühlkurve".into());
+            };
+            let (next, wr) = self.cooling_cond.wait_timeout(st, rem).unwrap();
+            st = next;
+            if wr.timed_out() {
+                return Err("Zeitüberschreitung beim Übernehmen der Kühlkurve".into());
+            }
+        }
+        st.1.clone()
+    }
+
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Relaxed);
         let handles = std::mem::take(&mut *self.handles.lock().unwrap());
         for h in handles {
             let _ = h.join();
         }
+    }
+}
+
+fn run_device_test(dev: &mut dyn Device, eng: &Engine, slot: usize) -> anyhow::Result<()> {
+    let count = dev.led_count().max(1);
+    let steps: [Rgb; 4] = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)];
+    let fast = dev.rate() >= 15.0;
+    for rgb in steps {
+        let colors = vec![rgb; count];
+        let mut raw = Vec::with_capacity(count * 3);
+        for _ in 0..count {
+            raw.extend_from_slice(&[rgb.0, rgb.1, rgb.2]);
+        }
+        if let Ok(mut slots) = eng.preview_slots.lock() {
+            if let Some(s) = slots.get_mut(slot) {
+                *s = raw;
+            }
+        }
+        dev.show_colors(&colors)?;
+        if fast {
+            for _ in 0..3 {
+                std::thread::sleep(Duration::from_millis(100));
+                if eng.stop.load(Ordering::Relaxed) {
+                    return Ok(());
+                }
+                dev.show_colors(&colors)?;
+            }
+        } else {
+            std::thread::sleep(Duration::from_millis(350));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_layout_scales_ram_and_fans_counts() {
+        let ram_two = local_layout("ram", 20);
+        assert_eq!(ram_two.len(), 20);
+        assert!((ram_two[0][0] - 0.20).abs() < 1e-4);
+        assert!((ram_two[10][0] - 0.80).abs() < 1e-4);
+
+        let ram_one = local_layout("ram", 10);
+        assert_eq!(ram_one.len(), 10);
+        assert!((ram_one[0][0] - 0.50).abs() < 1e-4);
+
+        let front_ll = local_layout("fans_front", 48);
+        assert_eq!(front_ll.len(), 48);
+        assert!(front_ll.iter().all(|p| p[0].is_finite() && p[1].is_finite()));
     }
 }

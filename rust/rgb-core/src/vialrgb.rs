@@ -1,9 +1,9 @@
 //! Generischer QMK/VialRGB Direct-Mode-Treiber über VIA Raw HID (0xFF60 / 0x0061).
 //! Unterstützt z. B. das 0xCB 1337 Makropad (0xCB00:0x1337, 12 LEDs).
 
-use crate::{Device, Fx, Rgb};
+use crate::{Device, Fx, HardwareInfo, Rgb};
 use anyhow::{anyhow, Result};
-use hidapi::{HidApi, HidDevice};
+use hidapi::{HidApi, HidDevice, DeviceInfo};
 
 const CMD_LIGHTING_SET: u8 = 0x07;
 const CMD_LIGHTING_GET: u8 = 0x08;
@@ -41,23 +41,32 @@ fn rgb_to_qmk_hsv((r, g, b): Rgb, max_val: u8) -> (u8, u8, u8) {
 pub struct VialRgb {
     dev: HidDevice,
     name: &'static str,
+    vid: u16,
+    pid: u16,
+    product_name: String,
     max_brightness: u8,
     positions: Vec<(f32, f32)>,
     direct_active: bool,
 }
 
 impl VialRgb {
-    pub fn open(vid: u16, pid: u16, name: &'static str) -> Result<Self> {
-        let api = HidApi::new()?;
-        let info = api
-            .device_list()
-            .find(|d| d.vendor_id() == vid && d.product_id() == pid && d.usage_page() == 0xFF60 && d.usage() == 0x0061)
-            .ok_or_else(|| anyhow!("{name} (0x{vid:04X}:0x{pid:04X}) nicht gefunden"))?;
-        let dev = info.open_device(&api)?;
+    fn open_from_info(api: &HidApi, info: &DeviceInfo, name: &'static str) -> Result<Self> {
+        let vid = info.vendor_id();
+        let pid = info.product_id();
+        let product_name = info
+            .product_string()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("VialRGB ({vid:04X}:{pid:04X})"));
+        let dev = info.open_device(api)?;
 
         let mut me = Self {
             dev,
             name,
+            vid,
+            pid,
+            product_name,
             max_brightness: 255,
             positions: Vec::new(),
             direct_active: false,
@@ -87,8 +96,33 @@ impl VialRgb {
         Ok(me)
     }
 
+    pub fn open(vid: u16, pid: u16, name: &'static str) -> Result<Self> {
+        let api = HidApi::new()?;
+        let info = api
+            .device_list()
+            .find(|d| d.vendor_id() == vid && d.product_id() == pid && d.usage_page() == 0xFF60 && d.usage() == 0x0061)
+            .ok_or_else(|| anyhow!("{name} (0x{vid:04X}:0x{pid:04X}) nicht gefunden"))?;
+        Self::open_from_info(&api, info, name)
+    }
+
+    /// Sucht automatisch nach einem beliebigen VialRGB-Gerät (QMK VIA Raw HID 0xFF60:0x0061).
+    pub fn open_any() -> Result<Self> {
+        let api = HidApi::new()?;
+        let mut candidates: Vec<_> = api
+            .device_list()
+            .filter(|d| d.usage_page() == 0xFF60 && d.usage() == 0x0061)
+            .collect();
+        candidates.sort_by_key(|d| !(d.vendor_id() == 0xCB00 && d.product_id() == 0x1337));
+        for info in candidates {
+            if let Ok(dev) = Self::open_from_info(&api, info, "macropad") {
+                return Ok(dev);
+            }
+        }
+        Err(anyhow!("Kein VialRGB-Gerät (0xFF60:0x0061) gefunden"))
+    }
+
     pub fn open_1337() -> Result<Self> {
-        Self::open(0xCB00, 0x1337, "macropad")
+        Self::open_any()
     }
 
     fn xfer(&self, payload: &[u8]) -> Result<[u8; 32]> {
@@ -165,6 +199,16 @@ impl Device for VialRgb {
 
     fn led_positions(&self) -> Vec<(f32, f32)> {
         self.positions.clone()
+    }
+
+    fn info(&self) -> HardwareInfo {
+        HardwareInfo {
+            hw_id: self.name.to_string(),
+            product_name: self.product_name.clone(),
+            protocol: "QMK / VialRGB HID".into(),
+            bus_info: format!("USB-HID {:04X}:{:04X}", self.vid, self.pid),
+            led_count: self.positions.len(),
+        }
     }
 
     fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {

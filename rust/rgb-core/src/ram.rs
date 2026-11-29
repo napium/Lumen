@@ -1,6 +1,6 @@
-//! Corsair Vengeance RGB Pro (4 Module) über PIIX4-SMBus und PawnIO (siehe corsair_vengeance.py, smbus_scan.py).
+//! Corsair Vengeance RGB Pro / DRAM über SMBus und PawnIO (siehe corsair_vengeance.py, smbus_scan.py).
 
-use crate::{scale, Device, Fx, HardwareLighting, HardwareMode, Rgb};
+use crate::{scale, Device, Fx, HardwareInfo, HardwareLighting, HardwareMode, Rgb};
 use anyhow::{anyhow, Result};
 
 pub const LEDS: usize = 10;
@@ -17,7 +17,7 @@ mod imp {
     const DLL: &str = r"C:\Program Files\PawnIO\PawnIOLib.dll";
     const MUTEX_NAME: &str = "Global\\Access_SMBUS.HTP.Method";
 
-    const ADDRESSES: [u64; 4] = [0x58, 0x59, 0x5A, 0x5B];
+    const CANDIDATE_ADDRESSES: [u64; 8] = [0x58, 0x59, 0x5A, 0x5B, 0x5C, 0x5D, 0x5E, 0x5F];
     const I2C_WRITE: u64 = 0;
     const I2C_READ: u64 = 1;
     const PROTO_BYTE_DATA: u64 = 2;
@@ -27,7 +27,9 @@ mod imp {
     const REG_BINARY_START: u64 = 0x21;
     const REG_STATUS: u64 = 0x30;
     const REG_COLOR_BLOCK_1: u64 = 0x31;
+    const REG_GET_BINARY_DATA: u64 = 0x40;
     const REG_GET_CHECKSUM: u64 = 0x42;
+    const REG_GET_DEVICE_INFO: u64 = 0x61;
     const REG_WRITE_CONFIGURATION: u64 = 0x82;
     const ID_EFFECT_CONFIGURATION: u64 = 1;
     const ID_COLOR_DATA: u64 = 2;
@@ -44,37 +46,44 @@ mod imp {
     type ExecFn = unsafe extern "system" fn(*mut c_void, *const u8, *const u64, usize, *mut u64, usize, *mut usize) -> i32;
     type CloseFn = unsafe extern "system" fn(*mut c_void);
 
-    fn find_module() -> Result<Vec<u8>> {
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Ok(exe) = std::env::current_exe() {
-            let mut dir = exe.parent().map(|p| p.to_path_buf());
-            while let Some(d) = dir {
-                candidates.push(d.join("pawnio").join("SmbusPIIX4.bin"));
-                dir = d.parent().map(|p| p.to_path_buf());
+    fn find_modules() -> Result<Vec<(String, Vec<u8>)>> {
+        let mut found = Vec::new();
+        for name in ["SmbusPIIX4.bin", "SmbusI801.bin"] {
+            let mut candidates: Vec<PathBuf> = Vec::new();
+            if let Ok(exe) = std::env::current_exe() {
+                let mut dir = exe.parent().map(|p| p.to_path_buf());
+                while let Some(d) = dir {
+                    candidates.push(d.join("pawnio").join(name));
+                    dir = d.parent().map(|p| p.to_path_buf());
+                }
+            }
+            candidates.push(PathBuf::from("pawnio").join(name));
+            candidates.push(PathBuf::from(r"C:\Program Files\PawnIO").join(name));
+            for p in &candidates {
+                if let Ok(bytes) = std::fs::read(p) {
+                    found.push((name.to_string(), bytes));
+                    break;
+                }
             }
         }
-        candidates.push(PathBuf::from("pawnio").join("SmbusPIIX4.bin"));
-        candidates.push(PathBuf::from(r"C:\Program Files\PawnIO\SmbusPIIX4.bin"));
-        for p in &candidates {
-            if let Ok(bytes) = std::fs::read(p) {
-                return Ok(bytes);
-            }
+        if found.is_empty() {
+            bail!("pawnio\\SmbusPIIX4.bin (oder SmbusI801.bin) nicht gefunden");
         }
-        bail!("pawnio\\SmbusPIIX4.bin nicht gefunden")
+        Ok(found)
     }
 
     struct PawnIo {
         lib: Library,
         handle: *mut c_void,
         mutex: *mut c_void,
+        module_name: String,
     }
 
     // Das Handle wird nur aus dem Thread benutzt, dem das Gerät gehört.
     unsafe impl Send for PawnIo {}
 
     impl PawnIo {
-        fn open() -> Result<Self> {
-            let module = find_module()?;
+        fn open_with(module_name: String, module: &[u8]) -> Result<Self> {
             unsafe {
                 let lib = Library::new(DLL).map_err(|e| anyhow!("PawnIOLib.dll nicht ladbar ({e}); winget install namazso.PawnIO"))?;
                 let mut handle: *mut c_void = std::ptr::null_mut();
@@ -86,11 +95,14 @@ mod imp {
                 let load: Symbol<LoadFn> = lib.get(b"pawnio_load")?;
                 let hr = load(handle, module.as_ptr(), module.len());
                 if hr < 0 {
-                    bail!("pawnio_load: 0x{:08X}", hr as u32);
+                    if let Ok(close) = lib.get::<CloseFn>(b"pawnio_close") {
+                        close(handle);
+                    }
+                    bail!("pawnio_load ({module_name}): 0x{:08X}", hr as u32);
                 }
                 let name: Vec<u16> = MUTEX_NAME.encode_utf16().chain(Some(0)).collect();
                 let mutex = CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr());
-                Ok(Self { lib, handle, mutex })
+                Ok(Self { lib, handle, mutex, module_name })
             }
         }
 
@@ -167,11 +179,56 @@ mod imp {
 
     pub struct Ram {
         io: PawnIo,
+        addresses: Vec<u64>,
     }
 
     impl Ram {
+        fn probe_corsair_stick(io: &PawnIo, addr: u64) -> bool {
+            if io.smbus_read_byte(addr, REG_STATUS).is_err() {
+                return false;
+            }
+            if io.smbus_write_byte(addr, REG_GET_DEVICE_INFO, 0x00).is_err()
+                || io.smbus_write_byte(addr, REG_BINARY_START, 0x00).is_err()
+            {
+                return false;
+            }
+            let mut info = [0u8; 32];
+            for b in &mut info {
+                match io.smbus_read_byte(addr, REG_GET_BINARY_DATA) {
+                    Ok(v) => *b = v,
+                    Err(_) => return false,
+                }
+            }
+            let Ok(crc) = io.smbus_read_byte(addr, REG_GET_CHECKSUM) else {
+                return false;
+            };
+            if crc != crc8(&info) {
+                return false;
+            }
+            let vid = u16::from_le_bytes([info[0], info[1]]);
+            vid == 0x1B1C
+        }
+
         pub fn open() -> Result<Self> {
-            Ok(Self { io: PawnIo::open()? })
+            let modules = find_modules()?;
+            let mut last_err = None;
+            for (name, bytes) in modules {
+                match PawnIo::open_with(name, &bytes) {
+                    Ok(io) => {
+                        let addresses: Vec<u64> = CANDIDATE_ADDRESSES
+                            .iter()
+                            .copied()
+                            .filter(|&a| Self::probe_corsair_stick(&io, a))
+                            .collect();
+                        if !addresses.is_empty() {
+                            return Ok(Self { io, addresses });
+                        }
+                        last_err = Some(anyhow!("Kein Corsair-RGB-RAM auf SMBus 0x58–0x5F gefunden"));
+                    }
+                    Err(e) => last_err = Some(e),
+                }
+            }
+            Err(last_err.unwrap_or_else(|| anyhow!("PawnIO RAM-Erkennung fehlgeschlagen")))
         }
 
         fn set_direct(&self, addr: u64, colors: &[Rgb]) -> Result<()> {
@@ -255,13 +312,17 @@ mod imp {
     impl Device for Ram {
         fn name(&self) -> &'static str { "ram" }
         fn rate(&self) -> f32 { 20.0 }
-        fn led_count(&self) -> usize { ADDRESSES.len() * LEDS }
+        fn led_count(&self) -> usize { self.addresses.len() * LEDS }
 
         fn led_positions(&self) -> Vec<(f32, f32)> {
-            let n = (ADDRESSES.len() - 1) as f32;
-            let mut out = Vec::with_capacity(ADDRESSES.len() * LEDS);
-            for m in 0..ADDRESSES.len() {
-                let x = X_RAM.0 + (X_RAM.1 - X_RAM.0) * m as f32 / n;
+            let count = self.addresses.len();
+            let mut out = Vec::with_capacity(count * LEDS);
+            for m in 0..count {
+                let x = if count <= 1 {
+                    (X_RAM.0 + X_RAM.1) * 0.5
+                } else {
+                    X_RAM.0 + (X_RAM.1 - X_RAM.0) * m as f32 / (count - 1) as f32
+                };
                 for i in 0..LEDS {
                     out.push((x, i as f32 / (LEDS - 1) as f32));
                 }
@@ -269,8 +330,19 @@ mod imp {
             out
         }
 
+        fn info(&self) -> HardwareInfo {
+            let addrs: Vec<String> = self.addresses.iter().map(|a| format!("0x{a:02X}")).collect();
+            HardwareInfo {
+                hw_id: "ram".into(),
+                product_name: format!("{}× Corsair Vengeance RGB", self.addresses.len()),
+                protocol: format!("Corsair DRAM SMBus ({})", self.io.module_name),
+                bus_info: format!("SMBus {}", addrs.join(", ")),
+                led_count: self.addresses.len() * LEDS,
+            }
+        }
+
         fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
-            for (m, &addr) in ADDRESSES.iter().enumerate() {
+            for (m, &addr) in self.addresses.iter().enumerate() {
                 let start = m * LEDS;
                 let end = (start + LEDS).min(colors.len());
                 let mut chunk = [(0, 0, 0); LEDS];
@@ -283,9 +355,13 @@ mod imp {
         }
 
         fn show(&mut self, fx: Fx, t: f32) -> Result<()> {
-            let n = (ADDRESSES.len() - 1) as f32;
-            for (m, &addr) in ADDRESSES.iter().enumerate() {
-                let x = X_RAM.0 + (X_RAM.1 - X_RAM.0) * m as f32 / n;
+            let count = self.addresses.len();
+            for (m, &addr) in self.addresses.iter().enumerate() {
+                let x = if count <= 1 {
+                    (X_RAM.0 + X_RAM.1) * 0.5
+                } else {
+                    X_RAM.0 + (X_RAM.1 - X_RAM.0) * m as f32 / (count - 1) as f32
+                };
                 let colors: Vec<Rgb> = (0..LEDS).map(|i| fx(t, x, i as f32 / (LEDS - 1) as f32, "ram")).collect();
                 self.set_direct(addr, &colors)?;
             }
@@ -293,7 +369,7 @@ mod imp {
         }
 
         fn close(&mut self) -> Result<()> {
-            for &addr in &ADDRESSES {
+            for &addr in &self.addresses {
                 self.set_direct(addr, &[(0, 0, 0); LEDS])?;
             }
             Ok(())
@@ -301,7 +377,7 @@ mod imp {
 
         fn apply_hardware(&mut self, cfg: &HardwareLighting, _persist: bool) -> Result<()> {
             let mut first_err = None;
-            for &addr in &ADDRESSES {
+            for &addr in &self.addresses {
                 if let Err(e) = self.apply_hw_stick(addr, cfg) {
                     if first_err.is_none() {
                         first_err = Some(e);

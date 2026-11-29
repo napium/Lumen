@@ -1,0 +1,82 @@
+name: SpectraSync Forge (Custom Build)
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_name:
+        description: "Name der maßgeschneiderten App (z. B. LukasRGB)"
+        required: true
+        default: "SpectraSync-Custom"
+      fan_leds:
+        description: "Gesamt-LED-Zahl für Node CORE (z. B. 48 oder 96)"
+        required: false
+        default: "48"
+      hardware_json_b64:
+        description: "Optionales hardware.json (Base64) aus dem Forge-Wizard"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  forge-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Apply Forge Overrides
+        shell: pwsh
+        run: |
+          $name = "${{ github.event.inputs.app_name }}".Trim()
+          if ($name) {
+            (Get-Content rust/rgb-tauri/tauri.conf.json -Raw) -replace '"productName":\s*"[^"]+"', "`"productName`": `"$name`"" | Set-Content rust/rgb-tauri/tauri.conf.json -NoNewline
+          }
+          $b64 = "${{ github.event.inputs.hardware_json_b64 }}".Trim()
+          if ($b64) {
+            [IO.File]::WriteAllBytes("hardware.json", [Convert]::FromBase64String($b64))
+          }
+
+      - name: Build Custom Windows Binary
+        working-directory: rust/rgb-tauri
+        run: |
+          cargo install tauri-cli --version "^2" --locked
+          cargo tauri build --bundles nsis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-windows-${{ github.event.inputs.app_name }}
+          path: |
+            rust/target/release/SpectraSync.exe
+            rust/target/release/bundle/nsis/*-setup.exe
+            hardware.json
+
+  forge-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libudev-dev libusb-1.0-0-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build Custom Linux AppImage
+        working-directory: rust/rgb-tauri
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          cargo install tauri-cli --version "^2" --locked
+          cargo tauri build --bundles appimage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forge-linux-${{ github.event.inputs.app_name }}
+          path: rust/target/release/bundle/appimage/*.AppImage

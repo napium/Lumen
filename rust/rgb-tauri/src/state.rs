@@ -44,10 +44,22 @@ impl HardwareEffectConfig {
     }
 }
 
+fn default_fans_leds() -> usize {
+    48
+}
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct HardwareSettings {
     pub apply_on_exit: bool,
+    #[serde(default = "default_fans_leds")]
+    pub fans_leds: usize,
+    #[serde(default = "default_true")]
+    pub auto_test_new_hardware: bool,
     pub global: HardwareEffectConfig,
     /// Optionale Ausnahmen pro physischem Hardware-Controller (`board`, `gpu`, `fans`, `ram`, `aio`, `pad`)
     pub overrides: BTreeMap<String, HardwareEffectConfig>,
@@ -57,6 +69,8 @@ impl Default for HardwareSettings {
     fn default() -> Self {
         Self {
             apply_on_exit: true,
+            fans_leds: default_fans_leds(),
+            auto_test_new_hardware: true,
             global: HardwareEffectConfig::default(),
             overrides: BTreeMap::new(),
         }
@@ -307,11 +321,235 @@ impl Default for AutomationSettings {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
+pub struct ModuleConfig {
+    pub smarthome: bool,
+    pub h150i_cooling: bool,
+    pub nanoleaf: bool,
+    pub openrgb_bridge: bool,
+    pub wasm_plugins: bool,
+    pub forge: bool,
+    pub local_api: bool,
+}
+
+impl Default for ModuleConfig {
+    fn default() -> Self {
+        Self {
+            smarthome: true,
+            h150i_cooling: true,
+            nanoleaf: true,
+            openrgb_bridge: true,
+            wasm_plugins: true,
+            forge: true,
+            local_api: true,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct HaEntityTarget {
+    pub entity_id: String,
+    pub label: String,
+    pub enabled: bool,
+    /// Canvas X/Y-Sampling-Position (0..1)
+    pub sample_pos: [f32; 2],
+}
+
+impl Default for HaEntityTarget {
+    fn default() -> Self {
+        Self {
+            entity_id: String::new(),
+            label: String::new(),
+            enabled: true,
+            sample_pos: [0.5, 0.5],
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct YeelightTarget {
+    pub ip: String,
+    pub name: String,
+    pub enabled: bool,
+    pub sample_pos: [f32; 2],
+}
+
+impl Default for YeelightTarget {
+    fn default() -> Self {
+        Self {
+            ip: String::new(),
+            name: "Yeelight".into(),
+            enabled: true,
+            sample_pos: [0.5, 0.5],
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct WledTarget {
+    pub host: String,
+    pub name: String,
+    pub led_count: usize,
+    pub enabled: bool,
+    pub sample_pos: [f32; 2],
+}
+
+impl Default for WledTarget {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            name: "WLED".into(),
+            led_count: 60,
+            enabled: true,
+            sample_pos: [0.5, 0.2],
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct SmartHomeSettings {
+    pub ha_url: String,
+    pub ha_token: String,
+    pub ha_entities: Vec<HaEntityTarget>,
+    pub yeelights: Vec<YeelightTarget>,
+    pub wleds: Vec<WledTarget>,
+    pub sync_interval_ms: u64,
+}
+
+impl Default for SmartHomeSettings {
+    fn default() -> Self {
+        Self {
+            ha_url: "http://homeassistant.local:8123".into(),
+            ha_token: String::new(),
+            ha_entities: Vec::new(),
+            yeelights: Vec::new(),
+            wleds: Vec::new(),
+            sync_interval_ms: 300,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct FanChannelCurve {
+    /// "curve" | "fixed"
+    pub mode: String,
+    pub fixed_duty: u8,
+    /// Bis zu 7 Punkte: [Temp °C, Duty %]
+    pub points: Vec<[u8; 2]>,
+}
+
+impl Default for FanChannelCurve {
+    fn default() -> Self {
+        Self {
+            mode: "curve".into(),
+            fixed_duty: 50,
+            points: vec![[25, 30], [30, 40], [35, 55], [40, 75], [45, 90], [50, 100], [60, 100]],
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct CoolingSettings {
+    pub apply_on_start: bool,
+    /// "quiet" | "balanced" | "extreme"
+    pub pump_mode: String,
+    pub fans: [FanChannelCurve; 3],
+}
+
+impl Default for CoolingSettings {
+    fn default() -> Self {
+        Self {
+            apply_on_start: false,
+            pump_mode: "balanced".into(),
+            fans: [FanChannelCurve::default(), FanChannelCurve::default(), FanChannelCurve::default()],
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct NanoleafPanel {
+    pub panel_id: u16,
+    pub x: f32,
+    pub y: f32,
+    pub shape_type: u16,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct NanoleafDeviceConfig {
+    pub id: String,
+    pub name: String,
+    pub ip: String,
+    pub token: String,
+    pub enabled: bool,
+    pub brightness: u8,
+    pub sample_pos: [f32; 2],
+    pub panels: Vec<NanoleafPanel>,
+}
+
+impl Default for NanoleafDeviceConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: "Nanoleaf".into(),
+            ip: String::new(),
+            token: String::new(),
+            enabled: true,
+            brightness: 200,
+            sample_pos: [0.5, 0.25],
+            panels: Vec::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct NanoleafSettings {
+    pub devices: Vec<NanoleafDeviceConfig>,
+}
+
+impl Default for NanoleafSettings {
+    fn default() -> Self {
+        Self { devices: Vec::new() }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct PluginsSettings {
+    pub openrgb_host: String,
+    pub openrgb_port: u16,
+    pub disabled_plugins: Vec<String>,
+}
+
+impl Default for PluginsSettings {
+    fn default() -> Self {
+        Self {
+            openrgb_host: "127.0.0.1".into(),
+            openrgb_port: 6742,
+            disabled_plugins: Vec::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
 pub struct ProfileStore {
     pub active_profile: String,
     pub profiles: Vec<Profile>,
     pub hardware: HardwareSettings,
     pub automation: AutomationSettings,
+    pub modules: ModuleConfig,
+    pub smarthome: SmartHomeSettings,
+    pub cooling: CoolingSettings,
+    pub nanoleaf: NanoleafSettings,
+    pub plugins: PluginsSettings,
 }
 
 impl Default for ProfileStore {
@@ -378,6 +616,8 @@ impl Default for ProfileStore {
         };
         let hardware = HardwareSettings {
             apply_on_exit: true,
+            fans_leds: default_fans_leds(),
+            auto_test_new_hardware: true,
             global: HardwareEffectConfig {
                 mode: "static".into(),
                 color: base_hw_color,
@@ -391,6 +631,11 @@ impl Default for ProfileStore {
             profiles: vec![std_profile, gaming, work, stealth],
             hardware,
             automation: AutomationSettings::default(),
+            modules: ModuleConfig::default(),
+            smarthome: SmartHomeSettings::default(),
+            cooling: CoolingSettings::default(),
+            nanoleaf: NanoleafSettings::default(),
+            plugins: PluginsSettings::default(),
         }
     }
 }
@@ -463,6 +708,8 @@ mod tests {
         let legacy_json = r#"{"active_profile":"Standard","profiles":[{"name":"Standard"}]}"#;
         let store: ProfileStore = serde_json::from_str(legacy_json).unwrap();
         assert!(store.hardware.apply_on_exit);
+        assert_eq!(store.hardware.fans_leds, 48);
+        assert!(store.hardware.auto_test_new_hardware);
         assert_eq!(store.hardware.global.mode, "static");
         assert!(store.hardware.overrides.is_empty());
     }

@@ -1,0 +1,213 @@
+use crate::engine::Engine;
+use crate::logger;
+use crate::state::{NanoleafDeviceConfig, NanoleafPanel};
+use rgb_core::effects::{self, Boxed};
+use rgb_core::metrics::METRICS;
+use rgb_core::{parse_color, scale, Rgb};
+use std::collections::HashMap;
+use std::net::UdpSocket;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+pub fn pair_device(ip: &str) -> Result<String, String> {
+    let ip = ip.trim();
+    if ip.is_empty() {
+        return Err("IP-Adresse fehlt".into());
+    }
+    let url = format!("http://{ip}:16021/api/v1/new");
+    let resp = ureq::post(&url)
+        .timeout(Duration::from_secs(4))
+        .call()
+        .map_err(|e| format!("Nanoleaf-Pairing fehlgeschlagen (Power-Button 5-7s gedrückt halten!): {e}"))?;
+    let val: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
+    val.get("auth_token")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| "Kein auth_token in Nanoleaf-Antwort".into())
+}
+
+pub fn fetch_layout(ip: &str, token: &str) -> Result<(String, Vec<NanoleafPanel>), String> {
+    let ip = ip.trim();
+    let token = token.trim();
+    let url = format!("http://{ip}:16021/api/v1/{token}/");
+    let resp = ureq::get(&url)
+        .timeout(Duration::from_secs(4))
+        .call()
+        .map_err(|e| format!("Nanoleaf-Layout konnte nicht geladen werden: {e}"))?;
+    let val: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
+    let name = val
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Nanoleaf")
+        .to_string();
+
+    let pos_arr = val
+        .pointer("/panelLayout/layout/positionData")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "Keine positionData im Nanoleaf-Layout".to_string())?;
+
+    let mut raw: Vec<(u16, f32, f32, u16)> = Vec::new();
+    for item in pos_arr {
+        let pid = item.get("panelId").and_then(|v| v.as_u64()).unwrap_or(0) as u16;
+        let shape = item.get("shapeType").and_then(|v| v.as_u64()).unwrap_or(0) as u16;
+        // shapeType 1 = Control Square/Rhythm Controller ohne eigene LED
+        if pid == 0 || shape == 1 {
+            continue;
+        }
+        let x = item.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let y = item.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        raw.push((pid, x, y, shape));
+    }
+    if raw.is_empty() {
+        return Err("Keine leuchtenden Nanoleaf-Panels gefunden".into());
+    }
+
+    let min_x = raw.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+    let max_x = raw.iter().map(|p| p.1).fold(f32::MIN, f32::max);
+    let min_y = raw.iter().map(|p| p.2).fold(f32::MAX, f32::min);
+    let max_y = raw.iter().map(|p| p.2).fold(f32::MIN, f32::max);
+    let span_x = (max_x - min_x).max(1.0);
+    let span_y = (max_y - min_y).max(1.0);
+
+    let panels = raw
+        .into_iter()
+        .map(|(panel_id, x, y, shape_type)| NanoleafPanel {
+            panel_id,
+            x: (x - min_x) / span_x,
+            y: 1.0 - (y - min_y) / span_y, // Nanoleaf Y zeigt nach oben; Canvas Y zeigt nach unten
+            shape_type,
+        })
+        .collect();
+    Ok((name, panels))
+}
+
+fn enable_ext_control(ip: &str, token: &str) -> Result<(), String> {
+    let url = format!("http://{}/api/v1/{}/effects", ip.trim(), token.trim());
+    ureq::put(&url)
+        .timeout(Duration::from_secs(3))
+        .send_json(serde_json::json!({
+            "write": {
+                "command": "display",
+                "animType": "extControl",
+                "extControlVersion": "v2"
+            }
+        }))
+        .map_err(|e| format!("Nanoleaf extControl v2: {e}"))?;
+    Ok(())
+}
+
+fn send_udp_v2(sock: &UdpSocket, ip: &str, panels: &[(u16, Rgb)]) {
+    if panels.is_empty() {
+        return;
+    }
+    let n = panels.len() as u16;
+    let mut pkt = Vec::with_capacity(2 + panels.len() * 8);
+    pkt.extend_from_slice(&n.to_be_bytes());
+    for &(pid, (r, g, b)) in panels {
+        pkt.extend_from_slice(&pid.to_be_bytes());
+        pkt.push(r);
+        pkt.push(g);
+        pkt.push(b);
+        pkt.push(0); // W
+        pkt.extend_from_slice(&1u16.to_be_bytes()); // transition 100ms
+    }
+    let _ = sock.send_to(&pkt, format!("{}:60222", ip.trim()));
+}
+
+pub fn pair_and_load(ip: &str, token: Option<&str>) -> Result<NanoleafDeviceConfig, String> {
+    let tok = match token {
+        Some(t) if !t.trim().is_empty() => t.trim().to_string(),
+        _ => pair_device(ip)?,
+    };
+    let (name, panels) = fetch_layout(ip, &tok)?;
+    Ok(NanoleafDeviceConfig {
+        id: format!("nano-{}", ip.trim().replace('.', "_")),
+        name,
+        ip: ip.trim().to_string(),
+        token: tok,
+        enabled: true,
+        brightness: 200,
+        sample_pos: [0.5, 0.25],
+        panels,
+    })
+}
+
+pub fn start_worker(eng: Arc<Engine>) {
+    std::thread::Builder::new()
+        .name("rgb-nanoleaf".into())
+        .spawn(move || {
+            let mut cached_key = String::new();
+            let mut cached_fx: Option<Boxed> = None;
+            let mut ext_enabled: HashMap<String, Instant> = HashMap::new();
+            let udp = UdpSocket::bind("0.0.0.0:0").ok();
+            let t0 = Instant::now();
+
+            while !eng.stop.load(Ordering::Relaxed) {
+                let (enabled, stealth, devs, eff_cfg) = {
+                    let st = eng.store.read().unwrap();
+                    let p = st.active();
+                    let mut eff = p.global.clone();
+                    if eng.audio_active.load(Ordering::Relaxed) {
+                        eff.effect = p.audio_mode.clone();
+                    }
+                    (
+                        st.modules.nanoleaf,
+                        eng.stealth_active.load(Ordering::Relaxed),
+                        st.nanoleaf.devices.clone(),
+                        eff,
+                    )
+                };
+
+                if !enabled || devs.is_empty() {
+                    std::thread::sleep(Duration::from_millis(350));
+                    continue;
+                }
+
+                let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
+                if key != cached_key || cached_fx.is_none() {
+                    let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
+                    let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
+                    cached_fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
+                    cached_key = key;
+                }
+
+                let t = t0.elapsed().as_secs_f32();
+                if let Some(ref sock) = udp {
+                    for nd in &devs {
+                        if !nd.enabled || nd.ip.trim().is_empty() || nd.token.trim().is_empty() || nd.panels.is_empty() {
+                            continue;
+                        }
+                        // extControl v2 bei Bedarf aktivieren / alle 60s auffrischen
+                        if ext_enabled.get(&nd.ip).is_none_or(|ts| ts.elapsed() > Duration::from_secs(60)) {
+                            if let Err(e) = enable_ext_control(&nd.ip, &nd.token) {
+                                logger::warn(&e);
+                                ext_enabled.insert(nd.ip.clone(), Instant::now() - Duration::from_secs(50));
+                                continue;
+                            }
+                            ext_enabled.insert(nd.ip.clone(), Instant::now());
+                        }
+
+                        let br = ((eff_cfg.brightness as u16 * nd.brightness as u16) / 255) as u8;
+                        let mut frame = Vec::with_capacity(nd.panels.len());
+                        for p in &nd.panels {
+                            let rgb = if stealth {
+                                (0, 0, 0)
+                            } else if let Some(fx) = &cached_fx {
+                                let x = (nd.sample_pos[0] + (p.x - 0.5) * 0.35).clamp(0.0, 1.0);
+                                let y = (1.0 - (nd.sample_pos[1] + (p.y - 0.5) * 0.30)).clamp(0.0, 1.0);
+                                scale(fx(t, x, y, "nanoleaf"), br)
+                            } else {
+                                (0, 0, 0)
+                            };
+                            frame.push((p.panel_id, rgb));
+                        }
+                        send_udp_v2(sock, &nd.ip, &frame);
+                    }
+                }
+
+                std::thread::sleep(Duration::from_millis(45));
+            }
+        })
+        .ok();
+}

@@ -1,9 +1,11 @@
 //! Gemeinsame Typen: Farbe, Effekt-Signatur und das `Device`-Trait aller Geräte.
 
 use anyhow::Result;
+use serde::Serialize;
 
 pub mod board;
 pub mod config;
+pub mod discovery;
 pub mod player;
 pub mod dualsense;
 pub mod effects;
@@ -16,6 +18,43 @@ pub mod tetris;
 pub mod vialrgb;
 
 pub type Rgb = (u8, u8, u8);
+
+#[derive(Clone, Debug, Serialize)]
+pub struct HardwareInfo {
+    pub hw_id: String,
+    pub product_name: String,
+    pub protocol: String,
+    pub bus_info: String,
+    pub led_count: usize,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct AioTelemetry {
+    pub liquid_temp_c: f32,
+    pub pump_rpm: u16,
+    pub pump_duty: u8,
+    pub fan_rpms: Vec<u16>,
+    pub fan_duties: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AioPumpMode {
+    Quiet,
+    Balanced,
+    Extreme,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AioFanMode {
+    Fixed(u8),
+    Curve(Vec<(u8, u8)>),
+}
+
+#[derive(Clone, Debug)]
+pub struct AioCoolingProfile {
+    pub pump_mode: AioPumpMode,
+    pub fans: [AioFanMode; 3],
+}
 
 /// Modi für eigenständige Hardware-Beleuchtung ohne laufendes Programm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +94,28 @@ pub trait Device: Send {
     fn show(&mut self, fx: Fx, t: f32) -> Result<()>;
     /// Schaltet das Gerät aus bzw. gibt es frei.
     fn close(&mut self) -> Result<()>;
+    /// Metadaten des erkannten physischen Controllers.
+    fn info(&self) -> HardwareInfo {
+        HardwareInfo {
+            hw_id: self.name().to_string(),
+            product_name: self.name().to_string(),
+            protocol: String::new(),
+            bus_info: String::new(),
+            led_count: self.led_count(),
+        }
+    }
+    /// Optionales dynamisches Anpassen der LED-Anzahl zur Laufzeit (z. B. Node CORE).
+    fn set_led_count(&mut self, _count: usize) -> Result<()> {
+        Ok(())
+    }
+    /// Liest optionale Kühlungs-Telemetrie (Pumpen-/Lüfter-RPM & Duty).
+    fn cooling_status(&mut self) -> Result<Option<AioTelemetry>> {
+        Ok(None)
+    }
+    /// Übernimmt Lüfterkurven und Pumpenmodus auf unterstützten AIO-Geräten.
+    fn apply_cooling(&mut self, _cfg: &AioCoolingProfile) -> Result<()> {
+        anyhow::bail!("Kühlungssteuerung wird von '{}' nicht unterstützt", self.name())
+    }
     /// Aktiviert eine eigenständige Hardware-Beleuchtung (für Betrieb ohne laufendes Programm).
     /// Mit `persist = true` wird – soweit unterstützt – zusätzlich in den Controller-Flash gespeichert.
     fn apply_hardware(&mut self, cfg: &HardwareLighting, persist: bool) -> Result<()> {
@@ -144,7 +205,7 @@ pub fn open_devices(only: Option<&[String]>) -> Vec<Box<dyn Device>> {
         }
     }
     if wanted("macropad") {
-        match vialrgb::VialRgb::open_1337() {
+        match vialrgb::VialRgb::open_any() {
             Ok(d) => devices.push(Box::new(d)),
             Err(e) => eprintln!("[-] macropad: {e}"),
         }

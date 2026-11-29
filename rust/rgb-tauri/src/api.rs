@@ -160,7 +160,7 @@ fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
 pub fn start_server(eng: Arc<Engine>, app: AppHandle) {
     let (enabled, port) = {
         let st = eng.store.read().unwrap();
-        (st.automation.api_enabled, st.automation.api_port)
+        (st.modules.local_api && st.automation.api_enabled, st.automation.api_port)
     };
     if !enabled || port == 0 {
         return;
@@ -178,7 +178,7 @@ pub fn start_server(eng: Arc<Engine>, app: AppHandle) {
                 if eng.stop.load(Ordering::Relaxed) {
                     break;
                 }
-                if !eng.store.read().unwrap().automation.api_enabled {
+                if !eng.store.read().unwrap().modules.local_api || !eng.store.read().unwrap().automation.api_enabled {
                     continue;
                 }
                 handle_client(stream, &eng, &app);

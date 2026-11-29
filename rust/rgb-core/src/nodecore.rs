@@ -1,12 +1,12 @@
 //! Corsair Lighting Node CORE (1B1C:0C1A), 6 Lüfter × 8 LEDs (siehe corsair_node_core.py).
 
-use crate::{Device, Fx, HardwareLighting, HardwareMode, Rgb};
+use crate::{Device, Fx, HardwareInfo, HardwareLighting, HardwareMode, Rgb};
 use anyhow::{anyhow, Result};
 use hidapi::{HidApi, HidDevice};
 use std::f32::consts::PI;
 
 const VID: u16 = 0x1B1C;
-const PID: u16 = 0x0C1A;
+pub const PIDS: &[u16] = &[0x0C1A, 0x0C0B];
 const CMD_WRITE_COLORS: u8 = 0x32;
 const CMD_TRIGGER: u8 = 0x33;
 const CMD_BEGIN: u8 = 0x34;
@@ -25,21 +25,52 @@ pub const RING_Y: f32 = 0.08;
 
 pub struct NodeCore {
     dev: HidDevice,
+    pid: u16,
+    product_name: String,
     software_mode: bool,
+    led_count: usize,
     positions: Vec<(f32, f32)>,
 }
 
 impl NodeCore {
     pub fn open() -> Result<Self> {
+        Self::open_with_leds(LEDS)
+    }
+
+    pub fn open_with_leds(led_count: usize) -> Result<Self> {
         let api = HidApi::new()?;
-        let dev = api.open(VID, PID).map_err(|e| anyhow!("Node CORE nicht gefunden: {e}"))?;
-        let positions = (0..LEDS)
+        let info = api
+            .device_list()
+            .find(|d| d.vendor_id() == VID && PIDS.contains(&d.product_id()))
+            .ok_or_else(|| anyhow!("Corsair Lighting Node nicht gefunden"))?;
+        let pid = info.product_id();
+        let product_name = info
+            .product_string()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| if pid == 0x0C0B { "Corsair Lighting Node PRO".into() } else { "Corsair Lighting Node CORE".into() });
+        let dev = info.open_device(&api)?;
+        let count = led_count.clamp(1, 204);
+        Ok(Self {
+            dev,
+            pid,
+            product_name,
+            software_mode: false,
+            led_count: count,
+            positions: Self::build_positions(count),
+        })
+    }
+
+    fn build_positions(count: usize) -> Vec<(f32, f32)> {
+        let per_fan = (count / 6).max(1);
+        (0..count)
             .map(|i| {
-                let a = 2.0 * PI * (i % 8) as f32 / 8.0;
-                (FAN_X[i / 8] + RING * a.cos(), FAN_Y[i / 8] + RING_Y * a.sin())
+                let fan = (i / per_fan).min(5);
+                let a = 2.0 * PI * (i % per_fan) as f32 / per_fan as f32;
+                (FAN_X[fan] + RING * a.cos(), FAN_Y[fan] + RING_Y * a.sin())
             })
-            .collect();
-        Ok(Self { dev, software_mode: false, positions })
+            .collect()
     }
 
     fn send(&self, payload: &[u8]) -> Result<()> {
@@ -82,15 +113,43 @@ impl Device for NodeCore {
     }
 
     fn led_count(&self) -> usize {
-        LEDS
+        self.led_count
     }
 
     fn led_positions(&self) -> Vec<(f32, f32)> {
         self.positions.clone()
     }
 
+    fn info(&self) -> HardwareInfo {
+        HardwareInfo {
+            hw_id: "fans".into(),
+            product_name: self.product_name.clone(),
+            protocol: "Corsair DIY HID".into(),
+            bus_info: format!("USB-HID {:04X}:{:04X}", VID, self.pid),
+            led_count: self.led_count,
+        }
+    }
+
+    fn set_led_count(&mut self, count: usize) -> Result<()> {
+        let next = count.clamp(1, 204);
+        if next != self.led_count {
+            let _ = self.send(&[CMD_CLEAR, 0]);
+            self.led_count = next;
+            self.positions = Self::build_positions(next);
+            self.software_mode = false;
+        }
+        Ok(())
+    }
+
     fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
-        self.set_leds(colors)
+        let n = self.led_count;
+        if colors.len() >= n {
+            self.set_leds(&colors[..n])
+        } else {
+            let mut buf = vec![(0, 0, 0); n];
+            buf[..colors.len()].copy_from_slice(colors);
+            self.set_leds(&buf)
+        }
     }
 
     fn show(&mut self, fx: Fx, t: f32) -> Result<()> {
@@ -99,7 +158,8 @@ impl Device for NodeCore {
     }
 
     fn close(&mut self) -> Result<()> {
-        self.set_leds(&[(0, 0, 0); LEDS])
+        let zeros = vec![(0, 0, 0); self.led_count];
+        self.set_leds(&zeros)
     }
 
     fn apply_hardware(&mut self, cfg: &HardwareLighting, _persist: bool) -> Result<()> {
@@ -127,7 +187,7 @@ impl Device for NodeCore {
             CMD_EFFECT_CONFIG,
             0x00,
             0x00,
-            LEDS as u8,
+            self.led_count.min(255) as u8,
             mode,
             hw_speed,
             0x01,

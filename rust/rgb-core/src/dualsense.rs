@@ -1,14 +1,16 @@
 //! Sony DualSense (PS5) Lightbar über USB, Output-Report 0x02 (siehe dualsense.py).
 
-use crate::{scale, Device, Fx, HardwareLighting, HardwareMode, Rgb, X_PAD};
+use crate::{scale, Device, Fx, HardwareInfo, HardwareLighting, HardwareMode, Rgb, X_PAD};
 use anyhow::{anyhow, Result};
 use hidapi::{HidApi, HidDevice};
 
 const VID: u16 = 0x054C;
-const PID: u16 = 0x0CE6;
+pub const PIDS: &[u16] = &[0x0CE6, 0x0DF2];
 
 pub struct DualSense {
     dev: HidDevice,
+    pid: u16,
+    product_name: String,
 }
 
 impl DualSense {
@@ -16,10 +18,17 @@ impl DualSense {
         let api = HidApi::new()?;
         let info = api
             .device_list()
-            .find(|d| d.vendor_id() == VID && d.product_id() == PID && matches!(d.bus_type(), hidapi::BusType::Usb))
+            .find(|d| d.vendor_id() == VID && PIDS.contains(&d.product_id()) && matches!(d.bus_type(), hidapi::BusType::Usb))
             .ok_or_else(|| anyhow!("DualSense nicht gefunden (per USB verbinden)"))?;
+        let pid = info.product_id();
+        let product_name = info
+            .product_string()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| if pid == 0x0DF2 { "Sony DualSense Edge".into() } else { "Sony DualSense".into() });
         let dev = info.open_device(&api)?;
-        Ok(Self { dev })
+        Ok(Self { dev, pid, product_name })
     }
 
     pub fn set_color(&self, rgb: (u8, u8, u8)) -> Result<()> {
@@ -49,6 +58,16 @@ impl Device for DualSense {
 
     fn led_positions(&self) -> Vec<(f32, f32)> {
         vec![(X_PAD, 0.5)]
+    }
+
+    fn info(&self) -> HardwareInfo {
+        HardwareInfo {
+            hw_id: "pad".into(),
+            product_name: self.product_name.clone(),
+            protocol: "Sony DualSense USB-HID".into(),
+            bus_info: format!("USB-HID {:04X}:{:04X}", VID, self.pid),
+            led_count: 1,
+        }
     }
 
     fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {

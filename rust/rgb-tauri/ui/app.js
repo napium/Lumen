@@ -66,6 +66,13 @@ let hoverTestEnabled = false;
 let lastFlashedKey = "";
 let lastFlashAt = 0;
 
+let settingsTab = "general";
+let haDiscovered = [];
+let aioTelemetry = null;
+let openRgbList = [];
+let pluginsList = [];
+let forgePlan = null;
+
 let cam = { zoom: 1.0, panX: 0, panY: 0 };
 let snapGuides = { x: null, y: null };
 
@@ -1069,10 +1076,49 @@ function buildSlider(label, value, min, max, step, fmt, onCommit, defaultVal = n
   return el;
 }
 
+function getModules() {
+  return Object.assign(
+    { smarthome: true, h150i_cooling: true, nanoleaf: true, openrgb_bridge: true, wasm_plugins: true, forge: true, local_api: true },
+    store?.modules || {}
+  );
+}
+
 function renderSettingsModal() {
   if (!store) return;
+  const tabsEl = document.getElementById("settings-tabs");
   const body = document.getElementById("settings-body");
+  tabsEl.innerHTML = "";
   body.innerHTML = "";
+
+  const mods = getModules();
+  const availTabs = [
+    ["general", "Allgemein"],
+    ["modules", "Module"],
+    ["automation", "Automatisierung"],
+  ];
+  if (mods.h150i_cooling) availTabs.push(["cooling", "Cooling (H150i)"]);
+  if (mods.smarthome) availTabs.push(["smarthome", "Smart Home"]);
+  if (mods.nanoleaf) availTabs.push(["nanoleaf", "Nanoleaf"]);
+  if (mods.openrgb_bridge || mods.wasm_plugins || mods.forge) availTabs.push(["plugins", "Plugins & Forge"]);
+
+  if (!availTabs.some(([id]) => id === settingsTab)) settingsTab = "general";
+
+  for (const [id, label] of availTabs) {
+    const btn = document.createElement("button");
+    btn.className = "tab-btn" + (settingsTab === id ? " active" : "");
+    btn.textContent = label;
+    btn.onclick = async () => {
+      settingsTab = id;
+      if (id === "cooling") {
+        aioTelemetry = await invoke("get_aio_telemetry").catch(() => null);
+      } else if (id === "plugins" && mods.wasm_plugins) {
+        pluginsList = await invoke("list_plugins_cmd").catch(() => []);
+      }
+      renderSettingsModal();
+    };
+    tabsEl.appendChild(btn);
+  }
+
   const prof = activeProfile();
   const hw = structuredClone(store.hardware || {
     apply_on_exit: true,
@@ -1080,333 +1126,621 @@ function renderSettingsModal() {
     overrides: {},
   });
 
-  // Gruppe 1: System & Startverhalten
-  const sysGroup = document.createElement("div");
-  sysGroup.className = "settings-group";
-  sysGroup.innerHTML = `<div class="settings-group-title">System &amp; Verhalten</div>`;
+  if (settingsTab === "general") {
+    const sysGroup = document.createElement("div");
+    sysGroup.className = "settings-group";
+    sysGroup.innerHTML = `<div class="settings-group-title">System &amp; Verhalten</div>`;
 
-  const autoRow = document.createElement("label");
-  autoRow.className = "settings-row";
-  autoRow.innerHTML = `
-    <div class="settings-row-info">
-      <span class="settings-row-title">Autostart</span>
-      <span class="settings-row-desc">SpectraSync beim Windows-Start minimiert im Tray ausführen</span>
-    </div>
-  `;
-  const autoChk = document.createElement("input");
-  autoChk.type = "checkbox";
-  autoChk.checked = autostartEnabled;
-  autoChk.onchange = async () => {
-    const want = autoChk.checked;
-    autoChk.disabled = true;
-    try {
-      autostartEnabled = await invoke("set_autostart", { enabled: want });
-      autoChk.checked = autostartEnabled;
-    } catch (err) {
-      autoChk.checked = autostartEnabled;
-      toast("Autostart konnte nicht geändert werden (Adminrechte nötig): " + err, "err");
-    } finally {
-      autoChk.disabled = false;
+    const mkToggle = (title, desc, checked, onChange) => {
+      const row = document.createElement("label");
+      row.className = "settings-row";
+      row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${title}</span><span class="settings-row-desc">${desc}</span></div>`;
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = checked;
+      chk.onchange = () => onChange(chk);
+      row.appendChild(chk);
+      return row;
+    };
+
+    sysGroup.appendChild(
+      mkToggle("Autostart", "SpectraSync beim Windows-Start minimiert im Tray ausführen", autostartEnabled, async (chk) => {
+        const want = chk.checked;
+        chk.disabled = true;
+        try {
+          autostartEnabled = await invoke("set_autostart", { enabled: want });
+          chk.checked = autostartEnabled;
+        } catch (err) {
+          chk.checked = autostartEnabled;
+          toast("Autostart konnte nicht geändert werden (Adminrechte nötig): " + err, "err");
+        } finally {
+          chk.disabled = false;
+        }
+      })
+    );
+
+    sysGroup.appendChild(
+      mkToggle("Hardware-Beleuchtung beim Beenden", "Offline-Beleuchtung aktivieren, statt beim Beenden alle LEDs auszuschalten", hw.apply_on_exit, async (chk) => {
+        hw.apply_on_exit = chk.checked;
+        store = await invoke("set_hardware_settings", { hardware: hw });
+        if (scope.kind === "hardware") renderInspector();
+      })
+    );
+
+    sysGroup.appendChild(
+      mkToggle("Neue Hardware automatisch testen", "Führt beim Erkennen neuer Geräte automatisch einen kurzen R/G/B/Weiß-Test aus", hw.auto_test_new_hardware !== false, async (chk) => {
+        hw.auto_test_new_hardware = chk.checked;
+        store = await invoke("set_hardware_settings", { hardware: hw });
+      })
+    );
+    body.appendChild(sysGroup);
+
+    const audioGroup = document.createElement("div");
+    audioGroup.className = "settings-group";
+    audioGroup.innerHTML = `<div class="settings-group-title">Auto-Audio (aktives Profil: ${prof.name})</div>`;
+    audioGroup.appendChild(
+      mkToggle("Auto-Audio aktivieren", "Schaltet bei Musikwiedergabe automatisch auf den Audio-Visualizer", prof.auto_audio, async (chk) => {
+        const cur = activeProfile();
+        store = await invoke("set_audio_settings", { autoAudio: chk.checked, player: cur.player, stopDelay: cur.stop_delay });
+      })
+    );
+
+    const playerField = document.createElement("div");
+    playerField.className = "field";
+    playerField.innerHTML = `<label><span>Audio-Erkennung (Prozesse oder * für alle)</span></label>`;
+    const playerInp = document.createElement("input");
+    playerInp.className = "input";
+    playerInp.placeholder = "Spotify.exe, vlc.exe oder *";
+    playerInp.value = prof.player;
+    playerInp.onchange = async () => {
+      const cur = activeProfile();
+      store = await invoke("set_audio_settings", { autoAudio: cur.auto_audio, player: playerInp.value, stopDelay: cur.stop_delay });
+    };
+    playerField.appendChild(playerInp);
+    audioGroup.appendChild(playerField);
+
+    audioGroup.appendChild(
+      buildSlider("Audio-Nachlauf", prof.stop_delay, 1, 30, 1, (v) => `${Math.round(v)} s`, async (v) => {
+        const cur = activeProfile();
+        store = await invoke("set_audio_settings", { autoAudio: cur.auto_audio, player: cur.player, stopDelay: Math.round(v) });
+      })
+    );
+
+    const modeField = document.createElement("div");
+    modeField.className = "field";
+    modeField.innerHTML = `<label><span>Audio-Visualizer Modus</span></label>`;
+    const modeSel = document.createElement("select");
+    for (const [val, lbl] of [["audio", "Spektrum-Welle (Standard)"], ["audio_pulse", "Bass-Pulse"], ["audio_vu", "VU-Pegel (Balken)"]]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = lbl;
+      if ((prof.audio_mode || "audio") === val) opt.selected = true;
+      modeSel.appendChild(opt);
     }
-  };
-  autoRow.appendChild(autoChk);
-  sysGroup.appendChild(autoRow);
-
-  const exitRow = document.createElement("label");
-  exitRow.className = "settings-row";
-  exitRow.innerHTML = `
-    <div class="settings-row-info">
-      <span class="settings-row-title">Hardware-Beleuchtung beim Beenden</span>
-      <span class="settings-row-desc">Offline-Beleuchtung aktivieren, statt beim Beenden alle LEDs auszuschalten</span>
-    </div>
-  `;
-  const exitChk = document.createElement("input");
-  exitChk.type = "checkbox";
-  exitChk.checked = hw.apply_on_exit;
-  exitChk.onchange = async () => {
-    hw.apply_on_exit = exitChk.checked;
-    store = await invoke("set_hardware_settings", { hardware: hw });
-    if (scope.kind === "hardware") renderInspector();
-  };
-  exitRow.appendChild(exitChk);
-  sysGroup.appendChild(exitRow);
-  body.appendChild(sysGroup);
-
-  // Gruppe 2: Auto-Audio
-  const audioGroup = document.createElement("div");
-  audioGroup.className = "settings-group";
-  audioGroup.innerHTML = `<div class="settings-group-title">Auto-Audio (aktives Profil: ${prof.name})</div>`;
-
-  const audioRow = document.createElement("label");
-  audioRow.className = "settings-row";
-  audioRow.innerHTML = `
-    <div class="settings-row-info">
-      <span class="settings-row-title">Auto-Audio aktivieren</span>
-      <span class="settings-row-desc">Schaltet bei Musikwiedergabe automatisch auf den Audio-Visualizer</span>
-    </div>
-  `;
-  const audioChk = document.createElement("input");
-  audioChk.type = "checkbox";
-  audioChk.checked = prof.auto_audio;
-  audioChk.onchange = async () => {
-    const cur = activeProfile();
-    store = await invoke("set_audio_settings", {
-      autoAudio: audioChk.checked,
-      player: cur.player,
-      stopDelay: cur.stop_delay,
-    });
-  };
-  audioRow.appendChild(audioChk);
-  audioGroup.appendChild(audioRow);
-
-  const playerField = document.createElement("div");
-  playerField.className = "field";
-  playerField.innerHTML = `<label><span>Audio-Erkennung (Prozesse oder * für alle)</span></label>`;
-  const playerInp = document.createElement("input");
-  playerInp.className = "input";
-  playerInp.placeholder = "Spotify.exe, vlc.exe oder *";
-  playerInp.value = prof.player;
-  playerInp.onchange = async () => {
-    const cur = activeProfile();
-    store = await invoke("set_audio_settings", {
-      autoAudio: cur.auto_audio,
-      player: playerInp.value,
-      stopDelay: cur.stop_delay,
-    });
-  };
-  playerField.appendChild(playerInp);
-  audioGroup.appendChild(playerField);
-
-  audioGroup.appendChild(
-    buildSlider("Audio-Nachlauf", prof.stop_delay, 1, 30, 1, (v) => `${Math.round(v)} s`, async (v) => {
+    modeSel.onchange = async () => {
       const cur = activeProfile();
-      store = await invoke("set_audio_settings", {
-        autoAudio: cur.auto_audio,
-        player: cur.player,
-        stopDelay: Math.round(v),
-      });
-    })
-  );
-
-  const modeField = document.createElement("div");
-  modeField.className = "field";
-  modeField.innerHTML = `<label><span>Audio-Visualizer Modus</span></label>`;
-  const modeSel = document.createElement("select");
-  for (const [val, lbl] of [["audio", "Spektrum-Welle (Standard)"], ["audio_pulse", "Bass-Pulse"], ["audio_vu", "VU-Pegel (Balken)"]]) {
-    const opt = document.createElement("option");
-    opt.value = val;
-    opt.textContent = lbl;
-    if ((prof.audio_mode || "audio") === val) opt.selected = true;
-    modeSel.appendChild(opt);
-  }
-  modeSel.onchange = async () => {
-    const cur = activeProfile();
-    store = await invoke("set_audio_settings", {
-      autoAudio: cur.auto_audio,
-      player: cur.player,
-      stopDelay: cur.stop_delay,
-      audioMode: modeSel.value,
-    });
-  };
-  modeField.appendChild(modeSel);
-  audioGroup.appendChild(modeField);
-
-  audioGroup.appendChild(
-    buildSlider("Audio-Empfindlichkeit", prof.audio_gain ?? 1.0, 0.3, 2.5, 0.05, (v) => `${v.toFixed(2)}×`, async (v) => {
-      const cur = activeProfile();
-      store = await invoke("set_audio_settings", {
-        autoAudio: cur.auto_audio,
-        player: cur.player,
-        stopDelay: cur.stop_delay,
-        audioGain: v,
-      });
-    }, 1.0)
-  );
-  body.appendChild(audioGroup);
-
-  // Gruppe 2b: Automatisierung & Regeln
-  const autoCfg = structuredClone(store.automation || { lock_stealth: true, temp_warning_c: 45.0, api_enabled: true, api_port: 27182, rules: [] });
-  const saveAuto = async (next) => {
-    store = await invoke("set_automation_settings", { automation: next });
-  };
-  const ruleGroup = document.createElement("div");
-  ruleGroup.className = "settings-group";
-  ruleGroup.innerHTML = `<div class="settings-group-title">Automatisierung &amp; Schutz</div>`;
-
-  const apiRow = document.createElement("label");
-  apiRow.className = "settings-row";
-  apiRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Lokale HTTP-API (127.0.0.1:${autoCfg.api_port || 27182})</span><span class="settings-row-desc">GET /status · POST /profile?name=… · POST /notify · POST /off</span></div>`;
-  const apiChk = document.createElement("input");
-  apiChk.type = "checkbox";
-  apiChk.checked = autoCfg.api_enabled !== false;
-  apiChk.onchange = () => {
-    autoCfg.api_enabled = apiChk.checked;
-    saveAuto(autoCfg);
-  };
-  apiRow.appendChild(apiChk);
-  ruleGroup.appendChild(apiRow);
-
-  const lockRow = document.createElement("label");
-  lockRow.className = "settings-row";
-  lockRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Stealth bei Bildschirmsperre / Standby</span><span class="settings-row-desc">Schaltet LEDs bei Windows-Sperre oder Monitor-Aus automatisch dunkel</span></div>`;
-  const lockChk = document.createElement("input");
-  lockChk.type = "checkbox";
-  lockChk.checked = autoCfg.lock_stealth;
-  lockChk.onchange = () => {
-    autoCfg.lock_stealth = lockChk.checked;
-    saveAuto(autoCfg);
-  };
-  lockRow.appendChild(lockChk);
-  ruleGroup.appendChild(lockRow);
-
-  ruleGroup.appendChild(
-    buildSlider("Wassertemp-Warnung (0 = aus)", autoCfg.temp_warning_c ?? 45, 0, 60, 1, (v) => (v === 0 ? "Aus" : `${Math.round(v)} °C`), (v) => {
-      autoCfg.temp_warning_c = v;
-      saveAuto(autoCfg);
-    }, 45)
-  );
-
-  const rulesHead = document.createElement("div");
-  rulesHead.className = "section-head";
-  rulesHead.innerHTML = `<span>Profil-Regeln (Wenn → Dann)</span>`;
-  const btnAddRule = document.createElement("button");
-  btnAddRule.className = "btn btn-xs";
-  btnAddRule.textContent = "+ Regel";
-  btnAddRule.onclick = async () => {
-    autoCfg.rules.push({
-      id: "r-" + Date.now(),
-      enabled: true,
-      name: "Neue Regel",
-      kind: "process",
-      match_value: "cs2.exe",
-      profile_name: store.profiles[0]?.name || "Standard",
-    });
-    await saveAuto(autoCfg);
-    renderSettingsModal();
-  };
-  rulesHead.appendChild(btnAddRule);
-  ruleGroup.appendChild(rulesHead);
-
-  for (let i = 0; i < autoCfg.rules.length; i++) {
-    const r = autoCfg.rules[i];
-    const card = document.createElement("div");
-    card.className = "hw-override-card";
-
-    const top = document.createElement("div");
-    top.className = "hw-override-head";
-    const enChk = document.createElement("input");
-    enChk.type = "checkbox";
-    enChk.checked = r.enabled;
-    enChk.onchange = () => {
-      r.enabled = enChk.checked;
-      saveAuto(autoCfg);
+      store = await invoke("set_audio_settings", { autoAudio: cur.auto_audio, player: cur.player, stopDelay: cur.stop_delay, audioMode: modeSel.value });
     };
-    const nameInp = document.createElement("input");
-    nameInp.className = "input";
-    nameInp.style.flex = "1";
-    nameInp.value = r.name;
-    nameInp.onchange = () => {
-      r.name = nameInp.value;
-      saveAuto(autoCfg);
+    modeField.appendChild(modeSel);
+    audioGroup.appendChild(modeField);
+
+    audioGroup.appendChild(
+      buildSlider("Audio-Empfindlichkeit", prof.audio_gain ?? 1.0, 0.3, 2.5, 0.05, (v) => `${v.toFixed(2)}×`, async (v) => {
+        const cur = activeProfile();
+        store = await invoke("set_audio_settings", { autoAudio: cur.auto_audio, player: cur.player, stopDelay: cur.stop_delay, audioGain: v });
+      }, 1.0)
+    );
+    body.appendChild(audioGroup);
+
+    const viewGroup = document.createElement("div");
+    viewGroup.className = "settings-group";
+    viewGroup.innerHTML = `<div class="settings-group-title">Werkzeuge &amp; Zurücksetzen</div>`;
+    const actions = document.createElement("div");
+    actions.className = "settings-actions-row";
+    const mkBtn = (txt, fn) => {
+      const b = document.createElement("button");
+      b.className = "btn";
+      b.textContent = txt;
+      b.onclick = fn;
+      return b;
     };
-    const delBtn = document.createElement("button");
-    delBtn.className = "btn btn-xs";
-    delBtn.textContent = "✕";
-    delBtn.onclick = async () => {
-      autoCfg.rules.splice(i, 1);
+    actions.append(
+      mkBtn("Canvas-Layout zurücksetzen", async () => { store = await invoke("reset_canvas_layout"); renderAll(); }),
+      mkBtn("Alle Einzel-LEDs löschen", async () => { store = await invoke("clear_all_led_overrides", { deviceId: null }); renderAll(); }),
+      mkBtn("Benachrichtigungs-Puls testen", () => invoke("trigger_notify", { color: "00E5FF", durationMs: 700 })),
+      mkBtn("Hardware erkennen & testen", () => { closeSettingsModal(); openDiscoveryModal(); }),
+      mkBtn("hardware.json exportieren", async () => {
+        try { toast(`Gespeichert: ${await invoke("export_hardware_layout")}`); } catch (e) { toast(String(e), "err"); }
+      })
+    );
+    viewGroup.appendChild(actions);
+    body.appendChild(viewGroup);
+  } else if (settingsTab === "modules") {
+    const grp = document.createElement("div");
+    grp.className = "settings-group";
+    grp.innerHTML = `<div class="settings-group-title">Optionale Module ein- &amp; ausschalten</div><div class="settings-row-desc">Deaktivierte Module verbrauchen keine Ressourcen und werden in den Einstellungen ausgeblendet.</div>`;
+    const items = [
+      ["smarthome", "Smart Home & Raumlicht", "Home Assistant (Yeelight Stripes & Leuchten), Yeelight LAN TCP und WLED DDP"],
+      ["h150i_cooling", "H150i Cooling & Lüfterkurven", "Pumpenmodus (Leise/Ausbalanciert/Extrem) sowie Lüfter-Temperaturkurven"],
+      ["nanoleaf", "Nanoleaf Direktsteuerung", "Steuerung von Nanoleaf Panels ohne Home Assistant per WLAN (OpenAPI + UDP v2)"],
+      ["openrgb_bridge", "OpenRGB SDK Bridge", "Bindet Drittanbieter-Hardware über einen laufenden OpenRGB SDK-Server ein"],
+      ["wasm_plugins", "WASM & HID-JSON Plugins", "Lädt eigene Effekte (.wasm) und Geräte (.rgbplugin.json) aus plugins/"],
+      ["forge", "SpectraSync Forge", "Hardware-Scanner und Generator für maßgeschneiderte Freunde-Builds"],
+      ["local_api", "Lokale HTTP-API (Port 27182)", "Steuerung per Stream Deck, Home Assistant oder Skript über 127.0.0.1"],
+    ];
+    for (const [key, title, desc] of items) {
+      const row = document.createElement("label");
+      row.className = "settings-row";
+      row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${title}</span><span class="settings-row-desc">${desc}</span></div>`;
+      const chk = document.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = !!mods[key];
+      chk.onchange = async () => {
+        mods[key] = chk.checked;
+        store = await invoke("set_modules", { modules: mods });
+        renderSettingsModal();
+      };
+      row.appendChild(chk);
+      grp.appendChild(row);
+    }
+    body.appendChild(grp);
+  } else if (settingsTab === "automation") {
+    const autoCfg = structuredClone(store.automation || { lock_stealth: true, temp_warning_c: 45.0, api_enabled: true, api_port: 27182, rules: [] });
+    const saveAuto = async (next) => { store = await invoke("set_automation_settings", { automation: next }); };
+    const ruleGroup = document.createElement("div");
+    ruleGroup.className = "settings-group";
+    ruleGroup.innerHTML = `<div class="settings-group-title">Automatisierung &amp; Schutz</div>`;
+
+    if (mods.local_api) {
+      const apiRow = document.createElement("label");
+      apiRow.className = "settings-row";
+      apiRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">HTTP-API aktiv (127.0.0.1:${autoCfg.api_port || 27182})</span><span class="settings-row-desc">GET /status · POST /profile?name=… · POST /notify · POST /off</span></div>`;
+      const apiChk = document.createElement("input");
+      apiChk.type = "checkbox";
+      apiChk.checked = autoCfg.api_enabled !== false;
+      apiChk.onchange = () => { autoCfg.api_enabled = apiChk.checked; saveAuto(autoCfg); };
+      apiRow.appendChild(apiChk);
+      ruleGroup.appendChild(apiRow);
+    }
+
+    const lockRow = document.createElement("label");
+    lockRow.className = "settings-row";
+    lockRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Stealth bei Bildschirmsperre / Standby</span><span class="settings-row-desc">Schaltet LEDs bei Windows-Sperre oder Monitor-Aus automatisch dunkel</span></div>`;
+    const lockChk = document.createElement("input");
+    lockChk.type = "checkbox";
+    lockChk.checked = autoCfg.lock_stealth;
+    lockChk.onchange = () => { autoCfg.lock_stealth = lockChk.checked; saveAuto(autoCfg); };
+    lockRow.appendChild(lockChk);
+    ruleGroup.appendChild(lockRow);
+
+    ruleGroup.appendChild(
+      buildSlider("Wassertemp-Warnung (0 = aus)", autoCfg.temp_warning_c ?? 45, 0, 60, 1, (v) => (v === 0 ? "Aus" : `${Math.round(v)} °C`), (v) => {
+        autoCfg.temp_warning_c = v;
+        saveAuto(autoCfg);
+      }, 45)
+    );
+
+    const rulesHead = document.createElement("div");
+    rulesHead.className = "section-head";
+    rulesHead.innerHTML = `<span>Profil-Regeln (Wenn → Dann)</span>`;
+    const btnAddRule = document.createElement("button");
+    btnAddRule.className = "btn btn-xs";
+    btnAddRule.textContent = "+ Regel";
+    btnAddRule.onclick = async () => {
+      autoCfg.rules.push({ id: "r-" + Date.now(), enabled: true, name: "Neue Regel", kind: "process", match_value: "cs2.exe", profile_name: store.profiles[0]?.name || "Standard" });
       await saveAuto(autoCfg);
       renderSettingsModal();
     };
-    top.append(enChk, nameInp, delBtn);
+    rulesHead.appendChild(btnAddRule);
+    ruleGroup.appendChild(rulesHead);
 
-    const row2 = document.createElement("div");
-    row2.className = "action-row";
-    const kindSel = document.createElement("select");
-    for (const [k, lbl] of [["process", "Prozess (.exe)"], ["time", "Uhrzeit (HH:MM-HH:MM)"], ["temp", "Wassertemp ≥ °C"]]) {
-      const opt = document.createElement("option");
-      opt.value = k;
-      opt.textContent = lbl;
-      if (r.kind === k) opt.selected = true;
-      kindSel.appendChild(opt);
+    for (let i = 0; i < autoCfg.rules.length; i++) {
+      const r = autoCfg.rules[i];
+      const card = document.createElement("div");
+      card.className = "hw-override-card";
+      const top = document.createElement("div");
+      top.className = "hw-override-head";
+      const enChk = document.createElement("input");
+      enChk.type = "checkbox";
+      enChk.checked = r.enabled;
+      enChk.onchange = () => { r.enabled = enChk.checked; saveAuto(autoCfg); };
+      const nameInp = document.createElement("input");
+      nameInp.className = "input";
+      nameInp.style.flex = "1";
+      nameInp.value = r.name;
+      nameInp.onchange = () => { r.name = nameInp.value; saveAuto(autoCfg); };
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn btn-xs";
+      delBtn.textContent = "✕";
+      delBtn.onclick = async () => { autoCfg.rules.splice(i, 1); await saveAuto(autoCfg); renderSettingsModal(); };
+      top.append(enChk, nameInp, delBtn);
+
+      const row2 = document.createElement("div");
+      row2.className = "action-row";
+      const kindSel = document.createElement("select");
+      for (const [k, lbl] of [["process", "Prozess (.exe)"], ["time", "Uhrzeit (HH:MM-HH:MM)"], ["temp", "Wassertemp ≥ °C"]]) {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = lbl;
+        if (r.kind === k) opt.selected = true;
+        kindSel.appendChild(opt);
+      }
+      kindSel.onchange = () => { r.kind = kindSel.value; saveAuto(autoCfg); };
+      const matchInp = document.createElement("input");
+      matchInp.className = "input";
+      matchInp.style.flex = "1";
+      matchInp.value = r.match_value;
+      matchInp.onchange = () => { r.match_value = matchInp.value; saveAuto(autoCfg); };
+      const profSel = document.createElement("select");
+      for (const p of store.profiles) {
+        const opt = document.createElement("option");
+        opt.value = p.name;
+        opt.textContent = p.name;
+        if (r.profile_name === p.name) opt.selected = true;
+        profSel.appendChild(opt);
+      }
+      profSel.onchange = () => { r.profile_name = profSel.value; saveAuto(autoCfg); };
+      row2.append(kindSel, matchInp, profSel);
+      card.append(top, row2);
+      ruleGroup.appendChild(card);
     }
-    kindSel.onchange = () => {
-      r.kind = kindSel.value;
-      saveAuto(autoCfg);
-    };
+    body.appendChild(ruleGroup);
+  } else if (settingsTab === "cooling") {
+    const cool = structuredClone(store.cooling || { apply_on_start: false, pump_mode: "balanced", fans: [] });
+    while ((cool.fans || []).length < 3) cool.fans.push({ mode: "curve", fixed_duty: 50, points: [[25,30],[30,40],[35,55],[40,75],[45,90],[50,100],[60,100]] });
+    const saveCool = async () => { store = await invoke("set_cooling_settings", { cooling: cool }); };
 
-    const matchInp = document.createElement("input");
-    matchInp.className = "input";
-    matchInp.style.flex = "1";
-    matchInp.value = r.match_value;
-    matchInp.placeholder = r.kind === "time" ? "22:00-07:00" : r.kind === "temp" ? "44" : "cs2.exe";
-    matchInp.onchange = () => {
-      r.match_value = matchInp.value;
-      saveAuto(autoCfg);
-    };
+    const tel = aioTelemetry;
+    const stats = document.createElement("div");
+    stats.className = "cooling-stats";
+    const mkStat = (l, v) => `<div class="cooling-stat-box"><span class="cooling-stat-lbl">${l}</span><span class="cooling-stat-val mono">${v}</span></div>`;
+    stats.innerHTML =
+      mkStat("Wasser", tel ? `${tel.liquid_temp_c.toFixed(1)} °C` : `${(latestPreview?.liquid ?? 30).toFixed(1)} °C`) +
+      mkStat("Pumpe", tel ? `${tel.pump_rpm} RPM` : "–") +
+      mkStat("Lüfter 1 / 2", tel ? `${tel.fan_rpms[0] ?? 0} / ${tel.fan_rpms[1] ?? 0}` : "–") +
+      mkStat("Lüfter 3", tel && tel.fan_rpms.length > 2 ? `${tel.fan_rpms[2]} RPM` : "–");
+    body.appendChild(stats);
 
-    const profSel = document.createElement("select");
-    for (const p of store.profiles) {
-      const opt = document.createElement("option");
-      opt.value = p.name;
-      opt.textContent = p.name;
-      if (r.profile_name === p.name) opt.selected = true;
-      profSel.appendChild(opt);
+    const g1 = document.createElement("div");
+    g1.className = "settings-group";
+    g1.innerHTML = `<div class="settings-group-title">H150i Pumpe &amp; Startverhalten</div>`;
+    const pRow = document.createElement("div");
+    pRow.className = "action-row";
+    const pSel = document.createElement("select");
+    for (const [m, lbl] of [["quiet", "Pumpe: Leise"], ["balanced", "Pumpe: Ausbalanciert"], ["extreme", "Pumpe: Extrem"]]) {
+      const o = document.createElement("option");
+      o.value = m; o.textContent = lbl;
+      if (cool.pump_mode === m) o.selected = true;
+      pSel.appendChild(o);
     }
-    profSel.onchange = () => {
-      r.profile_name = profSel.value;
-      saveAuto(autoCfg);
+    pSel.onchange = () => { cool.pump_mode = pSel.value; saveCool(); };
+    const startChkLbl = document.createElement("label");
+    startChkLbl.className = "toggle-chip";
+    const startChk = document.createElement("input");
+    startChk.type = "checkbox";
+    startChk.checked = !!cool.apply_on_start;
+    startChk.onchange = () => { cool.apply_on_start = startChk.checked; saveCool(); };
+    startChkLbl.append(startChk, document.createTextNode("Beim Start automatisch anwenden"));
+    const applyBtn = document.createElement("button");
+    applyBtn.className = "btn btn-primary";
+    applyBtn.textContent = "Auf H150i anwenden";
+    applyBtn.onclick = async () => {
+      applyBtn.disabled = true;
+      try {
+        await invoke("apply_cooling_now");
+        aioTelemetry = await invoke("get_aio_telemetry").catch(() => null);
+        toast("H150i Kühlung übernommen");
+        renderSettingsModal();
+      } catch (e) {
+        toast(String(e), "err");
+      } finally {
+        applyBtn.disabled = false;
+      }
     };
+    pRow.append(pSel, startChkLbl, applyBtn);
+    g1.appendChild(pRow);
+    body.appendChild(g1);
 
-    row2.append(kindSel, matchInp, profSel);
-    card.append(top, row2);
-    ruleGroup.appendChild(card);
+    for (let fi = 0; fi < 3; fi++) {
+      const fc = cool.fans[fi];
+      const fg = document.createElement("div");
+      fg.className = "settings-group";
+      const head = document.createElement("div");
+      head.className = "hw-override-head";
+      head.innerHTML = `<span class="settings-group-title">Radiator-Lüfter ${fi + 1}</span>`;
+      const mSel = document.createElement("select");
+      for (const [mv, ml] of [["curve", "Temperatur-Kurve"], ["fixed", "Feste Drehzahl (%)"]]) {
+        const o = document.createElement("option"); o.value = mv; o.textContent = ml;
+        if (fc.mode === mv) o.selected = true;
+        mSel.appendChild(o);
+      }
+      mSel.onchange = async () => { fc.mode = mSel.value; await saveCool(); renderSettingsModal(); };
+      head.appendChild(mSel);
+      fg.appendChild(head);
+
+      if (fc.mode === "fixed") {
+        fg.appendChild(buildSlider("Feste Leistung", fc.fixed_duty ?? 50, 0, 100, 5, (v) => `${Math.round(v)} %`, (v) => {
+          fc.fixed_duty = Math.round(v);
+          saveCool();
+        }, 50));
+      } else {
+        const grid = document.createElement("div");
+        grid.className = "curve-pts";
+        for (let pi = 0; pi < 7; pi++) {
+          const pt = fc.points[pi] || [25 + pi * 5, 30 + pi * 10];
+          fc.points[pi] = pt;
+          const cell = document.createElement("div");
+          cell.className = "curve-pt";
+          cell.innerHTML = `<span>°C</span>`;
+          const tInp = document.createElement("input");
+          tInp.type = "number"; tInp.min = 15; tInp.max = 60; tInp.value = pt[0];
+          tInp.onchange = () => { pt[0] = Math.max(15, Math.min(60, Number(tInp.value) || 30)); saveCool(); };
+          const dLbl = document.createElement("span"); dLbl.textContent = "%";
+          const dInp = document.createElement("input");
+          dInp.type = "number"; dInp.min = 0; dInp.max = 100; dInp.value = pt[1];
+          dInp.onchange = () => { pt[1] = Math.max(0, Math.min(100, Number(dInp.value) || 50)); saveCool(); };
+          cell.append(tInp, dLbl, dInp);
+          grid.appendChild(cell);
+        }
+        fg.appendChild(grid);
+      }
+      body.appendChild(fg);
+    }
+  } else if (settingsTab === "smarthome") {
+    const sh = structuredClone(store.smarthome || { ha_url: "http://homeassistant.local:8123", ha_token: "", ha_entities: [], yeelights: [], wleds: [], sync_interval_ms: 300 });
+    const saveSh = async () => { store = await invoke("set_smarthome_settings", { smarthome: sh }); };
+
+    const haGrp = document.createElement("div");
+    haGrp.className = "settings-group";
+    haGrp.innerHTML = `<div class="settings-group-title">Home Assistant (Yeelight Stripes &amp; Leuchten)</div>`;
+    const urlInp = document.createElement("input"); urlInp.className = "input"; urlInp.placeholder = "http://homeassistant.local:8123"; urlInp.value = sh.ha_url;
+    urlInp.onchange = () => { sh.ha_url = urlInp.value; saveSh(); };
+    const tokInp = document.createElement("input"); tokInp.className = "input"; tokInp.type = "password"; tokInp.placeholder = "Long-Lived Access Token"; tokInp.value = sh.ha_token;
+    tokInp.onchange = () => { sh.ha_token = tokInp.value; saveSh(); };
+    const haRow = document.createElement("div"); haRow.className = "action-row";
+    const btnFetch = document.createElement("button"); btnFetch.className = "btn btn-primary"; btnFetch.textContent = "Lichter aus HA laden";
+    btnFetch.onclick = async () => {
+      btnFetch.disabled = true;
+      try {
+        haDiscovered = await invoke("discover_ha_lights", { url: sh.ha_url, token: sh.ha_token });
+        toast(`${haDiscovered.length} Licht(er) in Home Assistant gefunden`);
+        renderSettingsModal();
+      } catch (e) {
+        toast(String(e), "err");
+      } finally {
+        btnFetch.disabled = false;
+      }
+    };
+    haRow.append(btnFetch);
+    haGrp.append(urlInp, tokInp, haRow);
+    haGrp.appendChild(buildSlider("Sync-Intervall", sh.sync_interval_ms ?? 300, 150, 2000, 50, (v) => `${Math.round(v)} ms`, (v) => {
+      sh.sync_interval_ms = Math.round(v); saveSh();
+    }, 300));
+
+    // Ausgewählte / entdeckte HA Lichter
+    const knownIds = new Set(sh.ha_entities.map((e) => e.entity_id));
+    for (const d of haDiscovered) {
+      if (!knownIds.has(d.entity_id)) {
+        const row = document.createElement("label");
+        row.className = "settings-row";
+        row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${d.name}</span><span class="settings-row-desc mono">${d.entity_id} (${d.state})</span></div>`;
+        const addBtn = document.createElement("button"); addBtn.className = "btn btn-xs"; addBtn.textContent = "+ Einbinden";
+        addBtn.onclick = async () => {
+          sh.ha_entities.push({ entity_id: d.entity_id, label: d.name, enabled: true, sample_pos: [0.5, 0.5] });
+          await saveSh();
+          renderSettingsModal();
+        };
+        row.appendChild(addBtn);
+        haGrp.appendChild(row);
+      }
+    }
+    for (let i = 0; i < sh.ha_entities.length; i++) {
+      const ent = sh.ha_entities[i];
+      const row = document.createElement("div"); row.className = "hw-override-head";
+      const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = ent.enabled;
+      chk.onchange = () => { ent.enabled = chk.checked; saveSh(); };
+      const lbl = document.createElement("span"); lbl.style.flex = "1"; lbl.textContent = `${ent.label || ent.entity_id} (${ent.entity_id})`;
+      const del = document.createElement("button"); del.className = "btn btn-xs"; del.textContent = "✕";
+      del.onclick = async () => { sh.ha_entities.splice(i, 1); await saveSh(); renderSettingsModal(); };
+      row.append(chk, lbl, del);
+      haGrp.appendChild(row);
+    }
+    body.appendChild(haGrp);
+
+    // Direkte Yeelight TCP + WLED DDP
+    const lanGrp = document.createElement("div");
+    lanGrp.className = "settings-group";
+    lanGrp.innerHTML = `<div class="settings-group-title">Direkt im LAN (Yeelight TCP &amp; WLED DDP)</div>`;
+    const lanActs = document.createElement("div"); lanActs.className = "action-row";
+    const addYee = document.createElement("button"); addYee.className = "btn btn-sm"; addYee.textContent = "+ Yeelight IP";
+    addYee.onclick = async () => {
+      const ip = await openModal("Yeelight IP (LAN-Steuerung muss in App aktiv sein)", "192.168.1.50");
+      if (ip) { sh.yeelights.push({ ip, name: "Yeelight", enabled: true, sample_pos: [0.5, 0.5] }); await saveSh(); renderSettingsModal(); }
+    };
+    const addWled = document.createElement("button"); addWled.className = "btn btn-sm"; addWled.textContent = "+ WLED (DDP)";
+    addWled.onclick = async () => {
+      const host = await openModal("WLED IP / Hostname", "192.168.1.60");
+      if (host) { sh.wleds.push({ host, name: "WLED Strip", led_count: 60, enabled: true, sample_pos: [0.5, 0.2] }); await saveSh(); renderSettingsModal(); }
+    };
+    lanActs.append(addYee, addWled);
+    lanGrp.appendChild(lanActs);
+    sh.yeelights.forEach((y, idx) => {
+      const row = document.createElement("div"); row.className = "hw-override-head";
+      row.innerHTML = `<span class="mono">Yeelight: ${y.ip}</span>`;
+      const del = document.createElement("button"); del.className = "btn btn-xs"; del.textContent = "✕";
+      del.onclick = async () => { sh.yeelights.splice(idx, 1); await saveSh(); renderSettingsModal(); };
+      row.appendChild(del); lanGrp.appendChild(row);
+    });
+    sh.wleds.forEach((w, idx) => {
+      const row = document.createElement("div"); row.className = "hw-override-head";
+      row.innerHTML = `<span class="mono">WLED DDP: ${w.host} (${w.led_count} LEDs)</span>`;
+      const del = document.createElement("button"); del.className = "btn btn-xs"; del.textContent = "✕";
+      del.onclick = async () => { sh.wleds.splice(idx, 1); await saveSh(); renderSettingsModal(); };
+      row.appendChild(del); lanGrp.appendChild(row);
+    });
+    body.appendChild(lanGrp);
+  } else if (settingsTab === "nanoleaf") {
+    const nl = structuredClone(store.nanoleaf || { devices: [] });
+    const saveNl = async () => { store = await invoke("set_nanoleaf_settings", { nanoleaf: nl }); };
+
+    const addGrp = document.createElement("div");
+    addGrp.className = "settings-group";
+    addGrp.innerHTML = `<div class="settings-group-title">Nanoleaf direkt koppeln (ohne Home Assistant)</div><div class="settings-row-desc">Halte den Power-Button am Nanoleaf-Controller 5–7 Sekunden gedrückt bis die LED blinkt, und klicke dann auf „Koppeln“.</div>`;
+    const pairRow = document.createElement("div"); pairRow.className = "action-row";
+    const ipInp = document.createElement("input"); ipInp.className = "input"; ipInp.style.flex = "1"; ipInp.placeholder = "Nanoleaf IP (z. B. 192.168.178.42)";
+    const pairBtn = document.createElement("button"); pairBtn.className = "btn btn-primary"; pairBtn.textContent = "Koppeln & Layout laden";
+    pairBtn.onclick = async () => {
+      pairBtn.disabled = true;
+      try {
+        const dev = await invoke("pair_nanoleaf_device", { ip: ipInp.value, token: null });
+        nl.devices = nl.devices.filter((d) => d.ip !== dev.ip);
+        nl.devices.push(dev);
+        await saveNl();
+        toast(`${dev.name} gekoppelt (${dev.panels.length} Panels)!`);
+        renderSettingsModal();
+      } catch (e) {
+        toast(String(e), "err");
+      } finally {
+        pairBtn.disabled = false;
+      }
+    };
+    pairRow.append(ipInp, pairBtn);
+    addGrp.appendChild(pairRow);
+    body.appendChild(addGrp);
+
+    nl.devices.forEach((d, idx) => {
+      const card = document.createElement("div"); card.className = "settings-group";
+      const head = document.createElement("div"); head.className = "hw-override-head";
+      const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = d.enabled;
+      chk.onchange = () => { d.enabled = chk.checked; saveNl(); };
+      const title = document.createElement("span"); title.style.flex = "1"; title.textContent = `${d.name} (${d.ip} · ${d.panels.length} Panels)`;
+      const del = document.createElement("button"); del.className = "btn btn-xs"; del.textContent = "Entfernen";
+      del.onclick = async () => { nl.devices.splice(idx, 1); await saveNl(); renderSettingsModal(); };
+      head.append(chk, title, del);
+      card.appendChild(head);
+      card.appendChild(buildSlider("Helligkeit", d.brightness, 0, 255, 1, (v) => `${Math.round((v / 255) * 100)}%`, (v) => {
+        d.brightness = Math.round(v); saveNl();
+      }, 200));
+      body.appendChild(card);
+    });
+  } else if (settingsTab === "plugins") {
+    const pCfg = structuredClone(store.plugins || { openrgb_host: "127.0.0.1", openrgb_port: 6742, disabled_plugins: [] });
+    const savePlug = async () => { store = await invoke("set_plugins_settings", { plugins: pCfg }); };
+
+    if (mods.openrgb_bridge) {
+      const og = document.createElement("div"); og.className = "settings-group";
+      og.innerHTML = `<div class="settings-group-title">OpenRGB SDK Bridge (Port 6742)</div>`;
+      const row = document.createElement("div"); row.className = "action-row";
+      const hInp = document.createElement("input"); hInp.className = "input"; hInp.style.flex = "1"; hInp.value = pCfg.openrgb_host;
+      hInp.onchange = () => { pCfg.openrgb_host = hInp.value; savePlug(); };
+      const pInp = document.createElement("input"); pInp.className = "input"; pInp.type = "number"; pInp.style.width = "84px"; pInp.value = pCfg.openrgb_port;
+      pInp.onchange = () => { pCfg.openrgb_port = Number(pInp.value) || 6742; savePlug(); };
+      const testBtn = document.createElement("button"); testBtn.className = "btn btn-primary"; testBtn.textContent = "SDK testen";
+      testBtn.onclick = async () => {
+        try {
+          openRgbList = await invoke("probe_openrgb_devices", { host: pCfg.openrgb_host, port: Number(pCfg.openrgb_port) });
+          toast(`${openRgbList.length} OpenRGB-Gerät(e) gefunden`);
+          renderSettingsModal();
+        } catch (e) { toast(String(e), "err"); }
+      };
+      row.append(hInp, pInp, testBtn);
+      og.appendChild(row);
+      for (const od of openRgbList) {
+        const line = document.createElement("div"); line.className = "settings-row-desc mono";
+        line.textContent = `• [${od.index}] ${od.name} (${od.vendor}) · ${od.led_count} LEDs`;
+        og.appendChild(line);
+      }
+      body.appendChild(og);
+    }
+
+    if (mods.wasm_plugins) {
+      const pg = document.createElement("div"); pg.className = "settings-group";
+      pg.innerHTML = `<div class="settings-group-title">WASM &amp; HID-JSON Plugins</div>`;
+      const pRow = document.createElement("div"); pRow.className = "action-row";
+      const bSample = document.createElement("button"); bSample.className = "btn btn-sm"; bSample.textContent = "Beispiel-Plugins anlegen";
+      bSample.onclick = async () => {
+        try {
+          const dir = await invoke("create_sample_plugins_cmd");
+          pluginsList = await invoke("list_plugins_cmd");
+          toast(`Vorlagen in ${dir}`);
+          renderSettingsModal();
+        } catch (e) { toast(String(e), "err"); }
+      };
+      const bDir = document.createElement("button"); bDir.className = "btn btn-sm"; bDir.textContent = "Plugin-Ordner öffnen";
+      bDir.onclick = () => invoke("open_plugins_folder");
+      pRow.append(bSample, bDir);
+      pg.appendChild(pRow);
+      if (pluginsList.length === 0) {
+        const empty = document.createElement("div"); empty.className = "settings-row-desc";
+        empty.textContent = "Keine aktiven .wasm oder .rgbplugin.json Dateien in plugins/ gefunden.";
+        pg.appendChild(empty);
+      } else {
+        for (const pl of pluginsList) {
+          const row = document.createElement("label"); row.className = "settings-row";
+          row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${pl.label}</span><span class="settings-row-desc">${pl.status}</span></div>`;
+          const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = pl.enabled;
+          chk.onchange = async () => {
+            if (chk.checked) pCfg.disabled_plugins = pCfg.disabled_plugins.filter((x) => x !== pl.id);
+            else if (!pCfg.disabled_plugins.includes(pl.id)) pCfg.disabled_plugins.push(pl.id);
+            await savePlug();
+          };
+          row.appendChild(chk); pg.appendChild(row);
+        }
+      }
+      body.appendChild(pg);
+    }
+
+    if (mods.forge) {
+      const fg = document.createElement("div"); fg.className = "settings-group";
+      fg.innerHTML = `<div class="settings-group-title">SpectraSync Forge (Generator für Freunde)</div>`;
+      const fRow = document.createElement("div"); fRow.className = "action-row";
+      const fName = document.createElement("input"); fName.className = "input"; fName.style.flex = "1"; fName.placeholder = "App-Name (z. B. LukasRGB)"; fName.value = forgePlan?.app_name || "FreundRGB";
+      const fCnt = document.createElement("input"); fCnt.className = "input"; fCnt.type = "number"; fCnt.style.width = "64px"; fCnt.title = "Anzahl Lüfter"; fCnt.value = 3;
+      const fLeds = document.createElement("input"); fLeds.className = "input"; fLeds.type = "number"; fLeds.style.width = "64px"; fLeds.title = "LEDs pro Lüfter"; fLeds.value = 8;
+      fRow.append(fName, fCnt, fLeds);
+      fg.appendChild(fRow);
+
+      const fActs = document.createElement("div"); fActs.className = "action-row";
+      const bLocal = document.createElement("button"); bLocal.className = "btn btn-sm btn-primary"; bLocal.textContent = "Diesen PC analysieren";
+      bLocal.onclick = async () => {
+        try {
+          forgePlan = await invoke("forge_generate", { appName: fName.value, scanJson: null, fanLedsPerFan: Number(fLeds.value) || 8, fanCount: Number(fCnt.value) || 3 });
+          renderSettingsModal();
+        } catch (e) { toast(String(e), "err"); }
+      };
+      const bUpload = document.createElement("button"); bUpload.className = "btn btn-sm"; bUpload.textContent = "discover.json laden…";
+      bUpload.onclick = async () => {
+        const raw = await openModal("Ausgabe von `discover_hardware.py --json` einfügen", "", true);
+        if (raw) {
+          try {
+            forgePlan = await invoke("forge_generate", { appName: fName.value, scanJson: raw, fanLedsPerFan: Number(fLeds.value) || 8, fanCount: Number(fCnt.value) || 3 });
+            renderSettingsModal();
+          } catch (e) { toast(String(e), "err"); }
+        }
+      };
+      fActs.append(bLocal, bUpload);
+      if (forgePlan) {
+        const bExp = document.createElement("button"); bExp.className = "btn btn-sm"; bExp.textContent = "Forge-Paket exportieren";
+        bExp.onclick = async () => {
+          try { toast(`Exportiert nach ${await invoke("forge_export", { plan: forgePlan })}`); } catch (e) { toast(String(e), "err"); }
+        };
+        fActs.appendChild(bExp);
+      }
+      fg.appendChild(fActs);
+
+      if (forgePlan) {
+        const pre = document.createElement("pre");
+        pre.className = "diag-log";
+        pre.textContent =
+          `Erkannte Treiber: ${forgePlan.detected_drivers.join(", ") || "keine"}\n` +
+          `Weitere RGB-HID (OpenRGB): ${forgePlan.unknown_rgb_hid.length}\n` +
+          `Karten in hardware.json: ${forgePlan.hardware_json.length}\n` +
+          `GitHub Forge-Build:\n${forgePlan.gh_command}`;
+        fg.appendChild(pre);
+      }
+      body.appendChild(fg);
+    }
   }
-  body.appendChild(ruleGroup);
-
-  // Gruppe 3: Ansicht & Zurücksetzen
-  const viewGroup = document.createElement("div");
-  viewGroup.className = "settings-group";
-  viewGroup.innerHTML = `<div class="settings-group-title">Ansicht &amp; Zurücksetzen</div>`;
-
-  const actions = document.createElement("div");
-  actions.className = "settings-actions-row";
-
-  const btnResetLayout = document.createElement("button");
-  btnResetLayout.className = "btn";
-  btnResetLayout.textContent = "Canvas-Layout zurücksetzen";
-  btnResetLayout.onclick = async () => {
-    store = await invoke("reset_canvas_layout");
-    renderAll();
-  };
-
-  const btnClearLeds = document.createElement("button");
-  btnClearLeds.className = "btn";
-  btnClearLeds.textContent = "Alle Einzel-LED-Farben löschen";
-  btnClearLeds.onclick = async () => {
-    store = await invoke("clear_all_led_overrides", { deviceId: null });
-    renderAll();
-  };
-
-  const btnTestNotify = document.createElement("button");
-  btnTestNotify.className = "btn";
-  btnTestNotify.textContent = "Benachrichtigungs-Puls testen";
-  btnTestNotify.onclick = () => invoke("trigger_notify", { color: "00E5FF", durationMs: 700 });
-
-  const btnExportHw = document.createElement("button");
-  btnExportHw.className = "btn";
-  btnExportHw.textContent = "hardware.json exportieren";
-  btnExportHw.onclick = async () => {
-    try {
-      const p = await invoke("export_hardware_layout");
-      toast(`Gespeichert: ${p}`);
-    } catch (err) {
-      toast(String(err), "err");
-    }
-  };
-
-  actions.append(btnResetLayout, btnClearLeds, btnTestNotify, btnExportHw);
-  viewGroup.appendChild(actions);
-  body.appendChild(viewGroup);
 }
 
 function openSettingsModal() {
@@ -1494,8 +1828,11 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel) {
       ctx.fillStyle = "#121419";
     }
   } else if (dev.id === "ram") {
-    for (let m = 0; m < 4; m++) {
-      const mx = ax + areaW * (0.20 + (0.60 * m) / 3) - 9;
+    const sticks = Math.max(1, Math.round(dev.led_count / 10));
+    const denom = Math.max(1, sticks - 1);
+    for (let m = 0; m < sticks; m++) {
+      const ratio = sticks === 1 ? 0.5 : 0.20 + (0.60 * m) / denom;
+      const mx = ax + areaW * ratio - 9;
       roundRect(ctx, mx, ay + 4, 18, areaH - 8, 3);
       ctx.fill();
       ctx.stroke();
@@ -1687,6 +2024,35 @@ function drawCanvas() {
     }
 
     deviceRects.push({ id: dev.id, x: bx, y: by, w: bw, h: bh, leds });
+  }
+
+  // Nanoleaf-Wandlayout & Smart-Home Raum-Nodes auf dem Canvas darstellen (wenn Module aktiv)
+  const mods = getModules();
+  if (mods.nanoleaf && store.nanoleaf?.devices?.length) {
+    for (const nd of store.nanoleaf.devices) {
+      if (!nd.enabled || !nd.panels?.length) continue;
+      const bw = 134, bh = 104;
+      const bx = Math.round(nd.sample_pos[0] * W - bw / 2);
+      const by = Math.round(nd.sample_pos[1] * H - bh / 2);
+      ctx.save();
+      ctx.fillStyle = "rgba(23, 25, 31, 0.88)";
+      ctx.strokeStyle = "#2b303c";
+      roundRect(ctx, bx, by, bw, bh, 8);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#b5bdcd";
+      ctx.font = "600 10.5px 'Segoe UI', sans-serif";
+      ctx.fillText(`Nanoleaf: ${nd.name}`, bx + 8, by + 16);
+      const cHex = prof.global.color || "00E5FF";
+      for (const p of nd.panels) {
+        const px = bx + 14 + p.x * (bw - 28);
+        const py = by + 26 + p.y * (bh - 36);
+        ctx.fillStyle = "#" + cHex;
+        ctx.beginPath();
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   // Auswahlrechteck
@@ -2055,6 +2421,241 @@ document.getElementById("diag-open-folder").onclick = () => invoke("open_log_fol
 document.getElementById("diag-close").onclick = () => document.getElementById("diag-modal").classList.add("hidden");
 document.getElementById("diag-close-x").onclick = () => document.getElementById("diag-modal").classList.add("hidden");
 
+// Hardware-Erkennung & Test Modal
+let lastDiscovery = null;
+const testStatusByHw = new Map();
+
+function renderDiscoveryBody() {
+  const body = document.getElementById("disc-body");
+  body.innerHTML = "";
+  if (!lastDiscovery) {
+    body.innerHTML = `<div class="hint-box">Suche nach angeschlossener RGB-Hardware…</div>`;
+    return;
+  }
+
+  const hint = document.createElement("div");
+  hint.className = "hint-box";
+  hint.textContent =
+    "Scannt USB-HID, SMBus (RAM) und GPU-I2C. Neu erkannte, unterstützte Geräte werden automatisch aktiviert und können direkt per R/G/B/Weiß-Sequenz getestet werden.";
+  body.appendChild(hint);
+
+  const list = document.createElement("div");
+  list.className = "disc-list";
+
+  for (const c of lastDiscovery.supported || []) {
+    const card = document.createElement("div");
+    card.className = "disc-card";
+
+    const head = document.createElement("div");
+    head.className = "disc-head";
+    const title = document.createElement("div");
+    title.className = "disc-title";
+    title.innerHTML = `<span class="status-dot ${c.connected ? "online" : ""}"></span><span>${c.label}</span>`;
+
+    const badges = document.createElement("div");
+    badges.className = "disc-badges";
+    if (c.newly_connected) {
+      const b = document.createElement("span");
+      b.className = "disc-badge new";
+      b.textContent = "Neu aktiviert";
+      badges.appendChild(b);
+    } else if (c.connected) {
+      const b = document.createElement("span");
+      b.className = "disc-badge ok";
+      b.textContent = "Aktiv";
+      badges.appendChild(b);
+    } else {
+      const b = document.createElement("span");
+      b.className = "disc-badge";
+      b.textContent = "Nicht gefunden";
+      badges.appendChild(b);
+    }
+
+    const tInfo = testStatusByHw.get(c.hw_id);
+    if (tInfo) {
+      const tb = document.createElement("span");
+      tb.className = "disc-badge " + (tInfo.ok ? "ok" : "err");
+      tb.textContent = tInfo.ok ? "Test OK" : "Test fehlgeschlagen";
+      badges.appendChild(tb);
+    }
+    head.append(title, badges);
+    card.appendChild(head);
+
+    const meta = document.createElement("div");
+    meta.className = "disc-meta";
+    if (c.connected) {
+      meta.innerHTML =
+        `<span><b>${c.product_name}</b></span>` +
+        (c.bus_info ? `<span class="mono">${c.bus_info}</span>` : "") +
+        `<span>${c.led_count} LEDs</span>` +
+        (c.protocol ? `<span>${c.protocol}</span>` : "");
+    } else {
+      meta.textContent = c.last_error ? `Info: ${c.last_error}` : "Gerät aktuell nicht angeschlossen oder nicht aktiv.";
+    }
+    card.appendChild(meta);
+
+    if (tInfo && !tInfo.ok && tInfo.error) {
+      const errDiv = document.createElement("div");
+      errDiv.style.fontSize = "11px";
+      errDiv.style.color = "var(--err)";
+      errDiv.textContent = tInfo.error;
+      card.appendChild(errDiv);
+    }
+
+    if (c.connected) {
+      const acts = document.createElement("div");
+      acts.className = "disc-actions";
+
+      if (c.hw_id === "fans") {
+        const presetWrap = document.createElement("label");
+        presetWrap.className = "field-inline";
+        presetWrap.style.fontSize = "11px";
+        presetWrap.innerHTML = `<span>Lüfter-LEDs</span>`;
+        const sel = document.createElement("select");
+        for (const [cnt, lbl] of [
+          [24, "24 LEDs (6× ML Pro)"],
+          [48, "48 LEDs (6× SP Pro)"],
+          [72, "72 LEDs (6× HD)"],
+          [96, "96 LEDs (6× LL120/140)"],
+          [204, "204 LEDs (6× QL120/140)"],
+        ]) {
+          const opt = document.createElement("option");
+          opt.value = String(cnt);
+          opt.textContent = lbl;
+          if ((lastDiscovery.fans_leds || 48) === cnt) opt.selected = true;
+          sel.appendChild(opt);
+        }
+        sel.onchange = async () => {
+          const val = Number(sel.value);
+          store = await invoke("set_fans_leds", { leds: val });
+          lastDiscovery.fans_leds = val;
+          devices = await invoke("get_devices");
+          renderAll();
+          toast(`Lüfter-Controller auf ${val} LEDs umgestellt`);
+        };
+        presetWrap.appendChild(sel);
+        acts.appendChild(presetWrap);
+      } else {
+        acts.appendChild(document.createElement("span"));
+      }
+
+      const btnTest = document.createElement("button");
+      btnTest.className = "btn btn-sm";
+      btnTest.textContent = "Testen (RGBW)";
+      btnTest.onclick = async () => {
+        btnTest.disabled = true;
+        btnTest.textContent = "Teste…";
+        try {
+          const res = await invoke("test_hardware", { hwIds: [c.hw_id] });
+          const r = res[0];
+          if (r) testStatusByHw.set(c.hw_id, r);
+          toast(r && r.ok ? `${c.label}: Test OK` : `${c.label}: ${r?.error || "Fehler"}`, r && r.ok ? "ok" : "err");
+        } catch (err) {
+          toast(String(err), "err");
+        } finally {
+          renderDiscoveryBody();
+        }
+      };
+      acts.appendChild(btnTest);
+      card.appendChild(acts);
+    }
+
+    list.appendChild(card);
+  }
+  body.appendChild(list);
+
+  const unknown = lastDiscovery.unknown_usb || [];
+  const unkTitle = document.createElement("div");
+  unkTitle.className = "section-head";
+  unkTitle.style.marginTop = "4px";
+  unkTitle.textContent = `Weitere USB-RGB-Geräte ohne Treiber (${unknown.length})`;
+  body.appendChild(unkTitle);
+
+  if (unknown.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "hint-box";
+    empty.textContent = "Keine weiteren bekannten USB-RGB-Geräte gefunden.";
+    body.appendChild(empty);
+  } else {
+    const unkList = document.createElement("div");
+    unkList.className = "disc-list";
+    for (const u of unknown) {
+      const row = document.createElement("div");
+      row.className = "disc-card";
+      row.innerHTML =
+        `<div class="disc-head"><div class="disc-title">${u.product}</div><span class="disc-badge">${u.vendor}</span></div>` +
+        `<div class="disc-meta"><span class="mono">${u.vid}:${u.pid}</span><span>Interface #${u.interface}</span>` +
+        `<span>${u.via_raw_hid ? "VIA Raw-HID (ohne VialRGB)" : "Hersteller-Protokoll nicht integriert"}</span></div>`;
+      unkList.appendChild(row);
+    }
+    body.appendChild(unkList);
+  }
+}
+
+async function runHardwareScan() {
+  const btnScan = document.getElementById("disc-rescan");
+  const btnTestAll = document.getElementById("disc-test-all");
+  btnScan.disabled = true;
+  btnTestAll.disabled = true;
+  btnScan.textContent = "Scanne…";
+  try {
+    lastDiscovery = await invoke("scan_hardware");
+    for (const c of lastDiscovery.supported || []) {
+      if (c.tested_ok !== null && c.tested_ok !== undefined) {
+        testStatusByHw.set(c.hw_id, { hw_id: c.hw_id, ok: c.tested_ok, error: c.test_error });
+      }
+    }
+    devices = await invoke("get_devices");
+    renderAll();
+    const newCount = (lastDiscovery.supported || []).filter((c) => c.newly_connected).length;
+    if (newCount > 0) {
+      toast(`${newCount} neue Hardware-Komponente(n) erkannt & aktiviert`);
+    }
+  } catch (err) {
+    toast(String(err), "err");
+  } finally {
+    btnScan.disabled = false;
+    btnTestAll.disabled = false;
+    btnScan.textContent = "Erneut scannen";
+    renderDiscoveryBody();
+  }
+}
+
+async function openDiscoveryModal() {
+  lastDiscovery = null;
+  document.getElementById("discovery-modal").classList.remove("hidden");
+  renderDiscoveryBody();
+  await runHardwareScan();
+}
+
+document.getElementById("btn-scan-hardware").onclick = openDiscoveryModal;
+document.getElementById("disc-rescan").onclick = runHardwareScan;
+document.getElementById("disc-test-all").onclick = async () => {
+  if (!lastDiscovery) return;
+  const ids = (lastDiscovery.supported || []).filter((c) => c.connected).map((c) => c.hw_id);
+  if (ids.length === 0) return toast("Keine verbundenen Geräte zum Testen", "err");
+  const btn = document.getElementById("disc-test-all");
+  btn.disabled = true;
+  btn.textContent = "Teste alle…";
+  try {
+    const res = await invoke("test_hardware", { hwIds: ids });
+    for (const r of res) testStatusByHw.set(r.hw_id, r);
+    const okCount = res.filter((r) => r.ok).length;
+    toast(`Hardware-Test: ${okCount} / ${res.length} erfolgreich`, okCount === res.length ? "ok" : "err");
+  } catch (err) {
+    toast(String(err), "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Alle verbundenen testen";
+    renderDiscoveryBody();
+  }
+};
+document.getElementById("disc-close").onclick = () => document.getElementById("discovery-modal").classList.add("hidden");
+document.getElementById("disc-close-x").onclick = () => document.getElementById("discovery-modal").classList.add("hidden");
+document.getElementById("discovery-modal").onclick = (e) => {
+  if (e.target.id === "discovery-modal") document.getElementById("discovery-modal").classList.add("hidden");
+};
+
 // Globale Tastenkürzel
 window.addEventListener("keydown", async (e) => {
   const tag = (e.target && e.target.tagName) || "";
@@ -2078,6 +2679,7 @@ window.addEventListener("keydown", async (e) => {
   } else if (e.key === "Escape") {
     document.getElementById("settings-modal").classList.add("hidden");
     document.getElementById("diag-modal").classList.add("hidden");
+    document.getElementById("discovery-modal").classList.add("hidden");
   }
 });
 
@@ -2179,9 +2781,16 @@ async function init() {
         if (!hwSeen.has(d.hw_id)) hwSeen.set(d.hw_id, next);
       }
       if (changed) {
-        renderSidebarLeft();
-        const connCount = Array.from(hwSeen.values()).filter(Boolean).length;
-        document.getElementById("stat-devices").textContent = `${connCount} / ${hwSeen.size} Geräte`;
+        invoke("get_devices").then((fresh) => {
+          if (Array.isArray(fresh) && fresh.length > 0) devices = fresh;
+          renderSidebarLeft();
+          const hwNow = new Map();
+          for (const d of devices) {
+            if (!hwNow.has(d.hw_id)) hwNow.set(d.hw_id, d.connected);
+          }
+          const connCount = Array.from(hwNow.values()).filter(Boolean).length;
+          document.getElementById("stat-devices").textContent = `${connCount} / ${hwNow.size} Geräte`;
+        });
       }
     }
     document.getElementById("stat-fps").textContent = `${pkt.fps.toFixed(1)} FPS`;
