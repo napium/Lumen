@@ -258,11 +258,11 @@ function deviceConfig(id) {
 }
 
 function getBoxSize(dev) {
-  if (dev.id === "fans_rear") return [104, 110];
-  if (dev.id === "fans_top") return [188, 106];
-  if (dev.id === "fans_front") return [106, 248];
+  if (dev.id === "fans_rear") return [100, 116];
+  if (dev.id === "fans_top") return [184, 116];
+  if (dev.id === "fans_front") return [100, 284];
   if (dev.id === "ram") return [126, 152];
-  if (dev.id === "aio") return [118, 120];
+  if (dev.id === "aio") return [118, 134];
   if (dev.id === "gpu") return [214, 76];
   if (dev.id === "macropad") return [158, 118];
   if (dev.id === "pad") return [142, 82];
@@ -2049,20 +2049,18 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel) {
   if (dev.id === "fans_rear" || dev.id === "fans_top" || dev.id === "fans_front") {
     const count = dev.id === "fans_rear" ? 1 : dev.id === "fans_top" ? 2 : 3;
     const spin = (performance.now() / 1800) % (Math.PI * 2);
+    const r = 33;
     for (let f = 0; f < count; f++) {
-      let cx, cy, r;
+      let cx, cy;
       if (dev.id === "fans_rear") {
         cx = ax + areaW * 0.5;
         cy = ay + areaH * 0.5;
-        r = Math.min(areaW, areaH) * 0.44;
       } else if (dev.id === "fans_top") {
-        cx = ax + areaW * (f === 0 ? 0.28 : 0.72);
+        cx = ax + areaW * (f === 0 ? 0.256 : 0.744);
         cy = ay + areaH * 0.5;
-        r = Math.min(areaW * 0.21, areaH * 0.42);
       } else {
         cx = ax + areaW * 0.5;
-        cy = ay + areaH * (f === 0 ? 0.18 : f === 1 ? 0.5 : 0.82);
-        r = Math.min(areaW * 0.40, areaH * 0.16);
+        cy = ay + areaH * (f === 0 ? 0.1694 : f === 1 ? 0.5 : 0.8306);
       }
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -2239,7 +2237,7 @@ function drawCanvas() {
       const [lx, ly] = dev.local_leds[i];
       const cx = bx + 10 + lx * areaW;
       const cy = by + padTop + ly * areaH;
-      const radius = dev.led_count === 1 ? 10 : dev.led_count <= 8 ? 7.2 : 4.6;
+      const radius = 4.6;
 
       let r = 38, g = 42, b = 50;
       if (dev.connected && rgbBuf && baseOff >= 0 && baseOff + i * 3 + 2 < rgbBuf.length) {
@@ -2252,7 +2250,7 @@ function drawCanvas() {
       ctx.save();
       if (lum > 18) {
         ctx.shadowColor = `rgb(${r},${g},${b})`;
-        ctx.shadowBlur = dev.led_count === 1 ? 20 : 12;
+        ctx.shadowBlur = 12;
       }
       ctx.fillStyle = lum > 8 ? `rgb(${r},${g},${b})` : "#262930";
       ctx.beginPath();

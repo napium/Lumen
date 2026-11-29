@@ -162,7 +162,7 @@ fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
             (0..n)
                 .map(|i| {
                     let a = 2.0 * PI * i as f32 / n as f32 - PI / 4.0;
-                    [0.5 + 0.34 * a.cos(), 0.5 + 0.34 * a.sin()]
+                    [0.5 + 0.32 * a.cos(), 0.5 + 0.32 * a.sin()]
                 })
                 .collect()
         }
@@ -170,9 +170,9 @@ fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
             let per = (count / 2).max(1);
             (0..count)
                 .map(|i| {
-                    let cx = if i < per { 0.72 } else { 0.28 };
+                    let cx = if i < per { 0.744 } else { 0.256 };
                     let a = 2.0 * PI * (i % per) as f32 / per as f32 - PI / 4.0;
-                    [cx + 0.17 * a.cos(), 0.50 + 0.31 * a.sin()]
+                    [cx + 0.1561 * a.cos(), 0.50 + 0.32 * a.sin()]
                 })
                 .collect()
         }
@@ -181,12 +181,12 @@ fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
             (0..count)
                 .map(|i| {
                     let cy = match i / per {
-                        0 => 0.82,
+                        0 => 0.8306,
                         1 => 0.50,
-                        _ => 0.18,
+                        _ => 0.1694,
                     };
                     let a = 2.0 * PI * (i % per) as f32 / per as f32 - PI / 4.0;
-                    [0.50 + 0.31 * a.cos(), cy + 0.125 * a.sin()]
+                    [0.50 + 0.32 * a.cos(), cy + 0.1032 * a.sin()]
                 })
                 .collect()
         }
