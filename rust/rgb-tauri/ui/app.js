@@ -144,6 +144,8 @@ let hwApplyStatus = null;
 let copiedLedColor = null;
 
 let scope = { kind: "global" };
+let selectedDeviceIds = new Set();
+let lastClickedDeviceId = null;
 let interactionMode = "move";
 let showChassis = true;
 let snapEnabled = true;
@@ -470,6 +472,7 @@ function renderSidebarLeft() {
       acts.append(btnRen, btnDel);
       card.append(left, acts);
       card.onclick = () => {
+        selectedDeviceIds.clear();
         scope = { kind: "group", name: gname };
         renderAll();
       };
@@ -481,7 +484,9 @@ function renderSidebarLeft() {
   devList.innerHTML = "";
   for (const dev of getOrderedDevices()) {
     const cfg = deviceConfig(dev.id);
-    const isSel = (scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id;
+    const isSel =
+      selectedDeviceIds.has(dev.id) ||
+      ((scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id);
     const card = document.createElement("div");
     card.className = "dev-card" + (isSel ? " selected" : "");
     card.dataset.orderGroup = "hardware";
@@ -547,8 +552,34 @@ function renderSidebarLeft() {
     ctrl.append(slider, valLbl);
 
     card.append(row, meta, ctrl);
-    card.onclick = () => {
-      scope = { kind: "device", id: dev.id };
+    card.onclick = (e) => {
+      if (e.shiftKey && lastClickedDeviceId) {
+        const ordered = getOrderedDevices().map((d) => d.id);
+        const a = ordered.indexOf(lastClickedDeviceId);
+        const b = ordered.indexOf(dev.id);
+        if (a !== -1 && b !== -1) {
+          const [lo, hi] = a <= b ? [a, b] : [b, a];
+          if (!e.ctrlKey && !e.metaKey) selectedDeviceIds.clear();
+          for (let i = lo; i <= hi; i++) selectedDeviceIds.add(ordered[i]);
+        }
+      } else if (e.ctrlKey || e.metaKey) {
+        if (selectedDeviceIds.size === 0 && (scope.kind === "device" || scope.kind === "leds") && scope.id) {
+          selectedDeviceIds.add(scope.id);
+        }
+        if (selectedDeviceIds.has(dev.id)) selectedDeviceIds.delete(dev.id);
+        else selectedDeviceIds.add(dev.id);
+        lastClickedDeviceId = dev.id;
+      } else {
+        selectedDeviceIds = new Set([dev.id]);
+        lastClickedDeviceId = dev.id;
+      }
+      if (selectedDeviceIds.size > 1) {
+        scope = { kind: "devices" };
+      } else if (selectedDeviceIds.size === 1) {
+        scope = { kind: "device", id: Array.from(selectedDeviceIds)[0] };
+      } else {
+        scope = { kind: "global" };
+      }
       renderAll();
     };
     devList.appendChild(card);
@@ -1029,6 +1060,98 @@ function renderInspector() {
     btnClear.textContent = "Auswahl aufheben";
     btnClear.onclick = () => {
       scope = { kind: "device", id: dev.id };
+      renderAll();
+    };
+    body.appendChild(btnClear);
+    return;
+  }
+
+  if (scope.kind === "devices") {
+    const ids = Array.from(selectedDeviceIds).filter((id) => devices.some((d) => d.id === id));
+    if (ids.length <= 1) {
+      scope = ids.length === 1 ? { kind: "device", id: ids[0] } : { kind: "global" };
+      renderInspector();
+      return;
+    }
+    title.textContent = `Inspector · ${ids.length} Geräte`;
+    const names = ids.map((id) => devices.find((d) => d.id === id)?.label || id);
+    const info = document.createElement("div");
+    info.className = "hint-box";
+    info.innerHTML = `<b>${ids.length} Geräte markiert:</b><br>${names.map(escHtml).join(" · ")}`;
+    body.appendChild(info);
+
+    const enRow = document.createElement("div");
+    enRow.className = "action-row";
+    const mkBatchBtn = (lbl, enabledVal) => {
+      const b = document.createElement("button");
+      b.className = "btn btn-sm";
+      b.textContent = lbl;
+      b.onclick = async () => {
+        pushUndoSnapshot(activeProfile());
+        for (const id of ids) {
+          store = await invoke("set_device_settings", { deviceId: id, enabled: enabledVal });
+        }
+        renderAll();
+      };
+      return b;
+    };
+    enRow.append(mkBatchBtn("Alle einschalten", true), mkBatchBtn("Alle ausschalten", false));
+    body.appendChild(enRow);
+
+    const avgBr = Math.round(ids.reduce((a, id) => a + deviceConfig(id).brightness, 0) / ids.length);
+    body.appendChild(
+      buildSlider("Helligkeit (Alle)", avgBr, 0, 255, 1, (v) => `${Math.round((v / 255) * 100)}%`, async (v) => {
+        scheduleUndoSnapshot();
+        const val = Math.round(v);
+        for (const id of ids) {
+          store = await invoke("set_device_settings", { deviceId: id, brightness: val });
+        }
+        renderSidebarLeft();
+      }, 255)
+    );
+
+    const grpField = document.createElement("div");
+    grpField.className = "field";
+    grpField.innerHTML = `<label><span>Gruppe zuweisen (für alle)</span></label>`;
+    const grpSel = document.createElement("select");
+    const optChoose = document.createElement("option");
+    optChoose.value = "__keep__";
+    optChoose.textContent = "— Gruppe wählen —";
+    grpSel.appendChild(optChoose);
+    const optNone = document.createElement("option");
+    optNone.value = "";
+    optNone.textContent = "Keine (Global)";
+    grpSel.appendChild(optNone);
+    for (const g of Object.keys(prof.groups)) {
+      const o = document.createElement("option");
+      o.value = g;
+      o.textContent = g;
+      grpSel.appendChild(o);
+    }
+    grpSel.onchange = async () => {
+      if (grpSel.value === "__keep__") return;
+      pushUndoSnapshot(activeProfile());
+      const targetGroup = grpSel.value;
+      for (const id of ids) {
+        store = await invoke("set_device_settings", { deviceId: id, group: targetGroup });
+      }
+      renderAll();
+      toast(targetGroup ? `${ids.length} Geräte → Gruppe "${targetGroup}"` : `${ids.length} Geräte aus Gruppe entfernt`);
+    };
+    grpField.appendChild(grpSel);
+    body.appendChild(grpField);
+
+    const hint = document.createElement("div");
+    hint.className = "hint-box";
+    hint.textContent = "Tipp: Ziehe eines der markierten Geräte links direkt auf eine Gruppe, um alle gemeinsam zu verschieben.";
+    body.appendChild(hint);
+
+    const btnClear = document.createElement("button");
+    btnClear.className = "btn btn-ghost";
+    btnClear.textContent = "Auswahl aufheben";
+    btnClear.onclick = () => {
+      selectedDeviceIds.clear();
+      scope = { kind: "global" };
       renderAll();
     };
     body.appendChild(btnClear);
@@ -2724,7 +2847,9 @@ function drawCanvas() {
     const maxY = inPc ? pc.y + pc.h - bh - 6 : H - bh - 14;
     const bx = Math.round(Math.max(minX, Math.min(maxX, cxTarget - bw / 2)));
     const by = Math.round(Math.max(minY, Math.min(maxY, cyTarget - bh / 2)));
-    const isSel = (scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id;
+    const isSel =
+      selectedDeviceIds.has(dev.id) ||
+      ((scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id);
 
     drawSilhouette(dev, bx, by, bw, bh, isSel, sc);
 
@@ -3083,8 +3208,41 @@ canvas.addEventListener("mousedown", (e) => {
       const dr = deviceRects[di];
       if (mx >= dr.x && mx <= dr.x + dr.w && my >= dr.y && my <= dr.y + dr.h) {
         pushUndoSnapshot(activeProfile());
-        dragState = { type: "card", id: dr.id, ox: mx - dr.x, oy: my - dr.y, w: dr.w, h: dr.h };
-        scope = { kind: "device", id: dr.id };
+        if (e.ctrlKey || e.metaKey) {
+          if (selectedDeviceIds.size === 0 && (scope.kind === "device" || scope.kind === "leds") && scope.id) {
+            selectedDeviceIds.add(scope.id);
+          }
+          if (selectedDeviceIds.has(dr.id)) selectedDeviceIds.delete(dr.id);
+          else selectedDeviceIds.add(dr.id);
+          lastClickedDeviceId = dr.id;
+          scope = selectedDeviceIds.size > 1
+            ? { kind: "devices" }
+            : selectedDeviceIds.size === 1
+            ? { kind: "device", id: Array.from(selectedDeviceIds)[0] }
+            : { kind: "global" };
+          renderAll();
+          return;
+        }
+        if (!(selectedDeviceIds.has(dr.id) && selectedDeviceIds.size > 1)) {
+          selectedDeviceIds = new Set([dr.id]);
+          lastClickedDeviceId = dr.id;
+          scope = { kind: "device", id: dr.id };
+        }
+        const multiStart = {};
+        for (const id of selectedDeviceIds) {
+          const d = devices.find((x) => x.id === id);
+          if (d) multiStart[id] = [...getCanvasPos(d)];
+        }
+        dragState = {
+          type: "card",
+          id: dr.id,
+          ox: mx - dr.x,
+          oy: my - dr.y,
+          w: dr.w,
+          h: dr.h,
+          startPos: [...getCanvasPos(devices.find((x) => x.id === dr.id) || { id: dr.id, default_canvas_pos: [0.5, 0.5] })],
+          multiStart,
+        };
         renderAll();
         return;
       }
@@ -3232,10 +3390,17 @@ deviceListEl.addEventListener("mousedown", (e) => {
   if (e.target.closest("input, label.switch, button, select, textarea")) return;
   const card = e.target.closest(".dev-card[data-order-key]");
   if (!card) return;
+  const key = card.dataset.orderKey;
+  const group = card.dataset.orderGroup;
+  const dragIds =
+    group === "hardware" && selectedDeviceIds.size > 1 && selectedDeviceIds.has(key)
+      ? Array.from(selectedDeviceIds)
+      : [key];
   listDrag = {
     card,
-    key: card.dataset.orderKey,
-    group: card.dataset.orderGroup,
+    key,
+    group,
+    dragIds,
     startX: e.clientX,
     startY: e.clientY,
     active: false,
@@ -3257,7 +3422,10 @@ window.addEventListener("mousemove", (e) => {
     if (!listDrag.active) {
       if (Math.hypot(e.clientX - listDrag.startX, e.clientY - listDrag.startY) < 5) return;
       listDrag.active = true;
-      listDrag.card.classList.add("reordering");
+      for (const id of listDrag.dragIds || [listDrag.key]) {
+        const el = deviceListEl.querySelector(`.dev-card[data-order-key="${CSS.escape(id)}"]`);
+        if (el) el.classList.add("reordering");
+      }
       document.body.classList.add("list-reordering");
     }
 
@@ -3409,6 +3577,18 @@ window.addEventListener("mousemove", (e) => {
     const prof = activeProfile();
     if (!prof.devices[dragState.id]) prof.devices[dragState.id] = deviceConfig(dragState.id);
     prof.devices[dragState.id].canvas_pos = [nx, ny];
+    if (dragState.multiStart && dragState.startPos && Object.keys(dragState.multiStart).length > 1) {
+      const dx = nx - dragState.startPos[0];
+      const dy = ny - dragState.startPos[1];
+      for (const [id, spos] of Object.entries(dragState.multiStart)) {
+        if (id === dragState.id) continue;
+        if (!prof.devices[id]) prof.devices[id] = deviceConfig(id);
+        prof.devices[id].canvas_pos = [
+          Math.max(0.04, Math.min(0.96, spos[0] + dx)),
+          Math.max(0.04, Math.min(0.96, spos[1] + dy)),
+        ];
+      }
+    }
   } else if (dragState.type === "roomNode") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
@@ -3461,10 +3641,17 @@ window.addEventListener("mouseup", async () => {
       if (st.targetGroup && st.group === "hardware") {
         try {
           pushUndoSnapshot(activeProfile());
-          store = await invoke("set_device_settings", { deviceId: st.key, group: st.targetGroup });
+          const ids = st.dragIds && st.dragIds.length > 0 ? st.dragIds : [st.key];
+          for (const id of ids) {
+            store = await invoke("set_device_settings", { deviceId: id, group: st.targetGroup });
+          }
           renderAll();
-          const devLbl = devices.find((d) => d.id === st.key)?.label || st.key;
-          toast(`${devLbl} → Gruppe "${st.targetGroup}"`);
+          if (ids.length > 1) {
+            toast(`${ids.length} Geräte → Gruppe "${st.targetGroup}"`);
+          } else {
+            const devLbl = devices.find((d) => d.id === ids[0])?.label || ids[0];
+            toast(`${devLbl} → Gruppe "${st.targetGroup}"`);
+          }
         } catch (err) {
           toast(String(err), "err");
         }
@@ -3473,10 +3660,17 @@ window.addEventListener("mouseup", async () => {
       if (st.targetGlobal && st.group === "hardware") {
         try {
           pushUndoSnapshot(activeProfile());
-          store = await invoke("set_device_settings", { deviceId: st.key, group: "" });
+          const ids = st.dragIds && st.dragIds.length > 0 ? st.dragIds : [st.key];
+          for (const id of ids) {
+            store = await invoke("set_device_settings", { deviceId: id, group: "" });
+          }
           renderAll();
-          const devLbl = devices.find((d) => d.id === st.key)?.label || st.key;
-          toast(`${devLbl} aus Gruppe entfernt`);
+          if (ids.length > 1) {
+            toast(`${ids.length} Geräte aus Gruppe entfernt`);
+          } else {
+            const devLbl = devices.find((d) => d.id === ids[0])?.label || ids[0];
+            toast(`${devLbl} aus Gruppe entfernt`);
+          }
         } catch (err) {
           toast(String(err), "err");
         }
@@ -3536,9 +3730,12 @@ window.addEventListener("mouseup", async () => {
   }
 
   if (st.type === "card") {
-    const pos = deviceConfig(st.id).canvas_pos;
-    if (pos) {
-      store = await invoke("set_device_settings", { deviceId: st.id, canvasPos: pos });
+    const idsToSave = st.multiStart && Object.keys(st.multiStart).length > 1 ? Object.keys(st.multiStart) : [st.id];
+    for (const id of idsToSave) {
+      const pos = deviceConfig(id).canvas_pos;
+      if (pos) {
+        store = await invoke("set_device_settings", { deviceId: id, canvasPos: pos });
+      }
     }
   } else if (st.type === "roomNode") {
     await saveRoomTarget(st.nodeType);
@@ -3552,14 +3749,34 @@ window.addEventListener("mouseup", async () => {
     const yMin = Math.min(st.y0, st.y1);
     const yMax = Math.max(st.y0, st.y1);
     if (xMax - xMin > 6 || yMax - yMin > 6) {
-      for (const dr of deviceRects) {
-        const hits = dr.leds.filter((l) => l.cx >= xMin && l.cx <= xMax && l.cy >= yMin && l.cy <= yMax).map((l) => l.idx);
+      if (interactionMode === "move") {
+        const hits = deviceRects
+          .filter((dr) => dr.x + dr.w >= xMin && dr.x <= xMax && dr.y + dr.h >= yMin && dr.y <= yMax)
+          .map((dr) => dr.id);
         if (hits.length > 0) {
-          const base = st.additive && scope.kind === "leds" && scope.id === dr.id ? new Set(scope.indices) : new Set();
-          hits.forEach((i) => base.add(i));
-          scope = { kind: "leds", id: dr.id, indices: base };
+          if (!st.additive) selectedDeviceIds.clear();
+          hits.forEach((id) => selectedDeviceIds.add(id));
+          lastClickedDeviceId = hits[hits.length - 1];
+          scope = selectedDeviceIds.size > 1
+            ? { kind: "devices" }
+            : { kind: "device", id: Array.from(selectedDeviceIds)[0] };
           renderAll();
-          break;
+        } else if (!st.additive) {
+          selectedDeviceIds.clear();
+          scope = { kind: "global" };
+          renderAll();
+        }
+      } else {
+        for (const dr of deviceRects) {
+          const hits = dr.leds.filter((l) => l.cx >= xMin && l.cx <= xMax && l.cy >= yMin && l.cy <= yMax).map((l) => l.idx);
+          if (hits.length > 0) {
+            const base = st.additive && scope.kind === "leds" && scope.id === dr.id ? new Set(scope.indices) : new Set();
+            hits.forEach((i) => base.add(i));
+            selectedDeviceIds = new Set([dr.id]);
+            scope = { kind: "leds", id: dr.id, indices: base };
+            renderAll();
+            break;
+          }
         }
       }
     }
@@ -4062,11 +4279,13 @@ window.addEventListener("keydown", (e) => {
 });
 
 document.getElementById("btn-global-scope").onclick = () => {
+  selectedDeviceIds.clear();
   scope = { kind: "global" };
   renderAll();
 };
 
 document.getElementById("btn-hardware-scope").onclick = () => {
+  selectedDeviceIds.clear();
   scope = { kind: "hardware" };
   renderAll();
 };
@@ -4075,6 +4294,7 @@ document.getElementById("btn-add-group").onclick = async () => {
   const name = await openModal("Neue Zone / Gruppe anlegen", "Gehäuse");
   if (name) {
     store = await invoke("set_group_effect", { group: name, effect: { ...activeProfile().global } });
+    selectedDeviceIds.clear();
     scope = { kind: "group", name };
     renderAll();
   }
@@ -4152,7 +4372,6 @@ async function init() {
         });
       }
     }
-    document.getElementById("stat-fps").textContent = `${pkt.fps.toFixed(1)} FPS`;
     const audioTxt = pkt.stealth_active
       ? "Stealth (Sperre)"
       : pkt.active_rule
