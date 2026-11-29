@@ -86,6 +86,7 @@ fn set_device_settings(
     brightness: Option<u8>,
     group: Option<String>,
     override_effect: Option<Option<EffectConfig>>,
+    clear_override: Option<bool>,
     canvas_pos: Option<[f32; 2]>,
     gamma: Option<f32>,
     white_balance: Option<[u8; 3]>,
@@ -102,7 +103,9 @@ fn set_device_settings(
         if let Some(v) = group {
             dev.group = v;
         }
-        if let Some(v) = override_effect {
+        if clear_override == Some(true) {
+            dev.override_effect = None;
+        } else if let Some(v) = override_effect {
             dev.override_effect = v;
         }
         if let Some(v) = canvas_pos {
@@ -495,9 +498,11 @@ async fn probe_openrgb_devices(host: String, port: u16) -> Result<Vec<OpenRgbDev
 }
 
 #[tauri::command]
-fn list_plugins_cmd(state: State<'_, AppHandleState>) -> Vec<PluginInfo> {
+async fn list_plugins_cmd(state: State<'_, AppHandleState>) -> Result<Vec<PluginInfo>, String> {
     let disabled = state.engine.store.read().unwrap().plugins.disabled_plugins.clone();
-    plugins::list_plugins(&disabled)
+    tauri::async_runtime::spawn_blocking(move || plugins::list_plugins(&disabled))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -767,12 +772,29 @@ fn run_ps(script: &str) -> Result<String, String> {
 }
 
 #[cfg(windows)]
+fn query_autostart_sync() -> bool {
+    Command::new("schtasks")
+        .args(["/Query", "/TN", TASK_NAME, "/FO", "LIST"])
+        .creation_flags(0x0800_0000)
+        .output()
+        .is_ok_and(|o| {
+            if !o.status.success() {
+                return false;
+            }
+            let out = String::from_utf8_lossy(&o.stdout);
+            !out.lines().any(|l| {
+                let low = l.to_ascii_lowercase();
+                (low.contains("status") || low.contains("zustand")) && low.contains("deaktiv") || low.contains("disabled")
+            })
+        })
+}
+
+#[cfg(windows)]
 #[tauri::command]
-fn get_autostart() -> bool {
-    let script = format!(
-        "$t = Get-ScheduledTask -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue; if ($t -and $t.Settings.Enabled) {{ 'true' }} else {{ 'false' }}"
-    );
-    run_ps(&script).is_ok_and(|s| s.eq_ignore_ascii_case("true"))
+async fn get_autostart() -> bool {
+    tauri::async_runtime::spawn_blocking(query_autostart_sync)
+        .await
+        .unwrap_or(false)
 }
 
 #[cfg(windows)]
@@ -808,7 +830,7 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
         );
         run_ps(&script)?;
     }
-    Ok(get_autostart())
+    Ok(query_autostart_sync())
 }
 
 #[cfg(target_os = "linux")]
@@ -818,7 +840,7 @@ fn linux_desktop_path() -> Option<std::path::PathBuf> {
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
-fn get_autostart() -> bool {
+async fn get_autostart() -> bool {
     linux_desktop_path().is_some_and(|p| p.exists())
 }
 
@@ -841,7 +863,7 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
     } else if path.exists() {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
-    Ok(get_autostart())
+    Ok(path.exists())
 }
 
 #[cfg(target_os = "macos")]
@@ -851,7 +873,7 @@ fn macos_plist_path() -> Option<std::path::PathBuf> {
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
-fn get_autostart() -> bool {
+async fn get_autostart() -> bool {
     macos_plist_path().is_some_and(|p| p.exists())
 }
 
@@ -883,12 +905,12 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
     } else if path.exists() {
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
-    Ok(get_autostart())
+    Ok(path.exists())
 }
 
 #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
 #[tauri::command]
-fn get_autostart() -> bool { false }
+async fn get_autostart() -> bool { false }
 
 #[cfg(all(not(windows), not(target_os = "linux"), not(target_os = "macos")))]
 #[tauri::command]

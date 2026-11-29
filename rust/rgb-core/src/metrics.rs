@@ -28,6 +28,8 @@ pub struct Metrics {
     generation: AtomicU32,
     gpu_gen: AtomicU32,
     gpu_running: AtomicBool,
+    audio_gen: AtomicU32,
+    audio_running: AtomicBool,
     gpu_child: Mutex<Option<Child>>,
 }
 
@@ -43,6 +45,8 @@ pub static METRICS: Metrics = Metrics {
     generation: AtomicU32::new(0),
     gpu_gen: AtomicU32::new(0),
     gpu_running: AtomicBool::new(false),
+    audio_gen: AtomicU32::new(0),
+    audio_running: AtomicBool::new(false),
     gpu_child: Mutex::new(None),
 };
 
@@ -166,9 +170,14 @@ impl Metrics {
             std::thread::spawn(move || self.gpu_loop(gg));
         }
         if need.contains(&"audio") {
+            let ag = self.audio_gen.fetch_add(1, Ordering::Relaxed) + 1;
+            self.audio_running.store(true, Ordering::Relaxed);
             std::thread::spawn(move || {
-                if let Err(e) = self.audio_loop(g) {
+                if let Err(e) = self.audio_loop(ag) {
                     eprintln!("[-] Audio: {e}");
+                }
+                if self.audio_gen.load(Ordering::Relaxed) == ag {
+                    self.audio_running.store(false, Ordering::Relaxed);
                 }
             });
         }
@@ -184,15 +193,20 @@ impl Metrics {
         self.generation.fetch_add(1, Ordering::Relaxed);
         self.gpu_gen.fetch_add(1, Ordering::Relaxed);
         self.gpu_running.store(false, Ordering::Relaxed);
+        self.audio_gen.fetch_add(1, Ordering::Relaxed);
+        self.audio_running.store(false, Ordering::Relaxed);
         if let Some(c) = self.gpu_child.lock().unwrap().take().as_mut() {
             let _ = c.kill();
         }
     }
 
-    /// Stoppt alles außer `gpu_loop` (nützlich, wenn GPU-Telemetrie für die UI weiterlaufen soll).
+    /// Stoppt alles außer laufendem `gpu_loop` und `audio_loop` (verhindert Stream-Abbrüche/Knacken im Headset).
     pub fn restart_keeping_gpu(&'static self, need: &[&str]) {
         let want_gpu = need.contains(&"gpu");
         let gpu_alive = self.gpu_running.load(Ordering::Relaxed);
+        let want_audio = need.contains(&"audio");
+        let audio_alive = self.audio_running.load(Ordering::Relaxed);
+
         self.generation.fetch_add(1, Ordering::Relaxed);
         if !want_gpu {
             self.gpu_gen.fetch_add(1, Ordering::Relaxed);
@@ -200,6 +214,10 @@ impl Metrics {
             if let Some(c) = self.gpu_child.lock().unwrap().take().as_mut() {
                 let _ = c.kill();
             }
+        }
+        if !want_audio {
+            self.audio_gen.fetch_add(1, Ordering::Relaxed);
+            self.audio_running.store(false, Ordering::Relaxed);
         }
         let g = self.generation.load(Ordering::Relaxed);
         if need.contains(&"sys") {
@@ -210,10 +228,15 @@ impl Metrics {
             self.gpu_running.store(true, Ordering::Relaxed);
             std::thread::spawn(move || self.gpu_loop(gg));
         }
-        if need.contains(&"audio") {
+        if want_audio && !audio_alive {
+            let ag = self.audio_gen.fetch_add(1, Ordering::Relaxed) + 1;
+            self.audio_running.store(true, Ordering::Relaxed);
             std::thread::spawn(move || {
-                if let Err(e) = self.audio_loop(g) {
+                if let Err(e) = self.audio_loop(ag) {
                     eprintln!("[-] Audio: {e}");
+                }
+                if self.audio_gen.load(Ordering::Relaxed) == ag {
+                    self.audio_running.store(false, Ordering::Relaxed);
                 }
             });
         }
@@ -407,15 +430,18 @@ impl Metrics {
         let rate = cfg.sample_rate().0 as f32;
         let mut an = Analyzer::new(rate);
         let me: &'static Metrics = &METRICS;
-        // Auf Windows liefert ein Eingabestream auf einem Ausgabegerät den Loopback.
+
+        // Audio-Callback bleibt allokations- & FFT-frei, damit kein Knacken auf USB/Wireless-Headsets entsteht
+        let shared = std::sync::Arc::new(Mutex::new(Vec::<f32>::with_capacity(16384)));
+        let shared_cb = shared.clone();
         let stream = dev.build_input_stream(
             &cfg.into(),
             move |data: &[f32], _| {
-                let gain = me.audio_gain();
-                for frame in data.chunks(channels) {
-                    an.push(frame.iter().sum::<f32>() / channels as f32, gain);
-                    if let Some(bands) = an.take() {
-                        *me.bands.lock().unwrap() = bands;
+                if let Ok(mut q) = shared_cb.try_lock() {
+                    if q.len() < 16384 {
+                        for frame in data.chunks(channels) {
+                            q.push(frame.iter().sum::<f32>() / channels as f32);
+                        }
                     }
                 }
             },
@@ -423,8 +449,22 @@ impl Metrics {
             None,
         )?;
         stream.play()?;
-        while self.generation.load(Ordering::Relaxed) == g {
-            std::thread::sleep(Duration::from_millis(100));
+        let mut local = Vec::<f32>::with_capacity(16384);
+        while self.audio_gen.load(Ordering::Relaxed) == g {
+            std::thread::sleep(Duration::from_millis(16));
+            if let Ok(mut q) = shared.lock() {
+                std::mem::swap(&mut *q, &mut local);
+            }
+            if !local.is_empty() {
+                let gain = me.audio_gain();
+                for &s in &local {
+                    an.push(s, gain);
+                    if let Some(bands) = an.take() {
+                        *me.bands.lock().unwrap() = bands;
+                    }
+                }
+                local.clear();
+            }
         }
         Ok(())
     }
@@ -527,6 +567,7 @@ impl Metrics {
 
 struct Analyzer {
     buf: Vec<f32>,
+    scratch: Vec<Complex<f32>>,
     window: Vec<f32>,
     ranges: Vec<(usize, usize)>,
     peak: [f32; BANDS],
@@ -548,6 +589,7 @@ impl Analyzer {
         let window = (0..FRAMES).map(|n| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * n as f32 / (FRAMES - 1) as f32).cos()).collect();
         Self {
             buf: Vec::with_capacity(FRAMES * 2),
+            scratch: vec![Complex::new(0.0, 0.0); FRAMES],
             window,
             ranges,
             peak: [1e-3; BANDS],
@@ -560,11 +602,13 @@ impl Analyzer {
     fn push(&mut self, s: f32, gain: f32) {
         self.buf.push(s);
         if self.buf.len() == FRAMES {
-            let mut data: Vec<Complex<f32>> = self.buf.iter().zip(&self.window).map(|(s, w)| Complex::new(s * w, 0.0)).collect();
+            for (dst, (&sample, &w)) in self.scratch.iter_mut().zip(self.buf.iter().zip(&self.window)) {
+                *dst = Complex::new(sample * w, 0.0);
+            }
             self.buf.clear();
-            self.fft.process(&mut data);
+            self.fft.process(&mut self.scratch);
             for (i, &(a, b)) in self.ranges.iter().enumerate() {
-                let raw = if b > a { (1.0 + data[a..b].iter().map(|c| c.norm()).sum::<f32>() / (b - a) as f32 * 50.0 * gain).ln() } else { 0.0 };
+                let raw = if b > a { (1.0 + self.scratch[a..b].iter().map(|c| c.norm()).sum::<f32>() / (b - a) as f32 * 50.0 * gain).ln() } else { 0.0 };
                 self.peak[i] = (self.peak[i] * 0.995).max(raw.max(0.3));
                 let new = (raw / self.peak[i]).clamp(0.0, 1.0).powi(3);
                 let old = self.bands[i];

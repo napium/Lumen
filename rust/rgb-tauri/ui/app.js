@@ -227,6 +227,7 @@ async function applyProfileSnapshot(profObj) {
       brightness: d.brightness,
       group: d.group,
       overrideEffect: d.override_effect,
+      clearOverride: d.override_effect === null || d.override_effect === undefined,
       canvasPos: d.canvas_pos || undefined,
     });
     const ovEntries = Object.entries(d.led_overrides || {});
@@ -1211,7 +1212,11 @@ function renderInspector() {
     ovChk.onchange = async () => {
       pushUndoSnapshot(activeProfile());
       const ov = ovChk.checked ? { ...prof.global } : null;
-      store = await invoke("set_device_settings", { deviceId: dev.id, overrideEffect: ov });
+      store = await invoke("set_device_settings", {
+        deviceId: dev.id,
+        overrideEffect: ov,
+        clearOverride: ov === null,
+      });
       renderAll();
     };
     ovToggle.append(ovChk, document.createTextNode("Eigener Geräte-Effekt (Override)"));
@@ -1740,21 +1745,22 @@ function renderSettingsModal() {
       return row;
     };
 
-    sysGroup.appendChild(
-      mkToggle("Autostart", "SpectraSync beim Windows-Start minimiert im Tray ausführen", autostartEnabled, async (chk) => {
-        const want = chk.checked;
-        chk.disabled = true;
-        try {
-          autostartEnabled = await invoke("set_autostart", { enabled: want });
-          chk.checked = autostartEnabled;
-        } catch (err) {
-          chk.checked = autostartEnabled;
-          toast("Autostart konnte nicht geändert werden (Adminrechte nötig): " + err, "err");
-        } finally {
-          chk.disabled = false;
-        }
-      })
-    );
+    const autoRow = mkToggle("Autostart", "SpectraSync beim Windows-Start minimiert im Tray ausführen", autostartEnabled, async (chk) => {
+      const want = chk.checked;
+      chk.disabled = true;
+      try {
+        autostartEnabled = await invoke("set_autostart", { enabled: want });
+        chk.checked = autostartEnabled;
+      } catch (err) {
+        chk.checked = autostartEnabled;
+        toast("Autostart konnte nicht geändert werden (Adminrechte nötig): " + err, "err");
+      } finally {
+        chk.disabled = false;
+      }
+    });
+    const autoInp = autoRow.querySelector("input");
+    if (autoInp) autoInp.id = "chk-autostart";
+    sysGroup.appendChild(autoRow);
 
     sysGroup.appendChild(
       mkToggle("Hardware-Beleuchtung beim Beenden", "Offline-Beleuchtung aktivieren, statt beim Beenden alle LEDs auszuschalten", hw.apply_on_exit, async (chk) => {
@@ -3357,13 +3363,13 @@ canvas.addEventListener("contextmenu", (e) => {
   if (dcfg.override_effect) {
     addItem("Global-Effekt übernehmen", async () => {
       pushUndoSnapshot(activeProfile());
-      store = await invoke("set_device_settings", { deviceId: hit.id, overrideEffect: null });
+      store = await invoke("set_device_settings", { deviceId: hit.id, clearOverride: true });
       renderAll();
     });
     addItem("Effekt auf Global anwenden", async () => {
       pushUndoSnapshot(activeProfile());
       store = await invoke("set_global_effect", { effect: dcfg.override_effect });
-      store = await invoke("set_device_settings", { deviceId: hit.id, overrideEffect: null });
+      store = await invoke("set_device_settings", { deviceId: hit.id, clearOverride: true });
       renderAll();
       toast("Effekt global übernommen");
     });
@@ -4259,11 +4265,15 @@ window.addEventListener("blur", () => {
   }
 });
 
-document.getElementById("btn-settings").onclick = async () => {
-  try {
-    autostartEnabled = await invoke("get_autostart");
-  } catch (_) {}
+document.getElementById("btn-settings").onclick = () => {
   openSettingsModal();
+  invoke("get_autostart")
+    .then((val) => {
+      autostartEnabled = Boolean(val);
+      const chk = document.getElementById("chk-autostart");
+      if (chk) chk.checked = autostartEnabled;
+    })
+    .catch(() => {});
 };
 
 document.getElementById("settings-close").onclick = closeSettingsModal;

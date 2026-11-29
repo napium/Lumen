@@ -973,7 +973,7 @@ impl Engine {
                             seen_hw_seq = req_seq;
                             eng.record_hw_apply(req_seq, "pad", Err(anyhow::anyhow!("DualSense nicht verbunden")));
                         }
-                        if force_probe || last_probe.elapsed() >= Duration::from_millis(1500) {
+                        if force_probe || last_probe.elapsed() >= Duration::from_millis(4000) {
                             last_probe = Instant::now();
                             match DualSense::open() {
                                 Ok(d) => {
@@ -1164,7 +1164,7 @@ impl Engine {
                             seen_hw_seq = req_seq;
                             eng.record_hw_apply(req_seq, "macropad", Err(anyhow::anyhow!("Kein VialRGB-Gerät verbunden")));
                         }
-                        if force_probe || last_probe.elapsed() >= Duration::from_millis(1500) {
+                        if force_probe || last_probe.elapsed() >= Duration::from_millis(4000) {
                             last_probe = Instant::now();
                             match VialRgb::open_any() {
                                 Ok(d) => {
