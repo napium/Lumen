@@ -174,6 +174,9 @@ pub fn start_worker(eng: Arc<Engine>) {
                 };
 
                 if !enabled || devs.is_empty() {
+                    if let Ok(mut rp) = eng.room_preview.lock() {
+                        rp.retain(|k, _| !k.starts_with("nanoleaf:"));
+                    }
                     std::thread::sleep(Duration::from_millis(350));
                     continue;
                 }
@@ -187,11 +190,38 @@ pub fn start_worker(eng: Arc<Engine>) {
                 }
 
                 let t = t0.elapsed().as_secs_f32();
-                if let Some(ref sock) = udp {
-                    for nd in &devs {
-                        if !nd.enabled || nd.ip.trim().is_empty() || nd.token.trim().is_empty() || nd.panels.is_empty() {
-                            continue;
-                        }
+                let mut nano_preview: HashMap<String, Vec<[u8; 3]>> = HashMap::new();
+                for nd in &devs {
+                    if !nd.enabled || nd.panels.is_empty() {
+                        continue;
+                    }
+                    let br = ((eff_cfg.brightness as u16 * nd.brightness as u16) / 255) as u8;
+                    let mut pcols = Vec::with_capacity(nd.panels.len());
+                    let mut frame = Vec::with_capacity(nd.panels.len());
+                    for p in &nd.panels {
+                        let rgb = if stealth {
+                            (0, 0, 0)
+                        } else if let Some(fx) = &cached_fx {
+                            let x0 = (nd.sample_pos[0] + (p.x - 0.5) * 0.35).clamp(0.0, 1.0);
+                            let y0 = (1.0 - (nd.sample_pos[1] + (p.y - 0.5) * 0.30)).clamp(0.0, 1.0);
+                            let (rx, ry) = match eff_cfg.direction.as_str() {
+                                "backward" => (1.0 - x0, y0),
+                                "vertical" => (y0, x0),
+                                _ => (x0, y0),
+                            };
+                            scale(fx(t, rx, ry, "nanoleaf"), br)
+                        } else {
+                            (0, 0, 0)
+                        };
+                        pcols.push([rgb.0, rgb.1, rgb.2]);
+                        frame.push((p.panel_id, rgb));
+                    }
+                    nano_preview.insert(format!("nanoleaf:{}", nd.id), pcols);
+
+                    if nd.ip.trim().is_empty() || nd.token.trim().is_empty() {
+                        continue;
+                    }
+                    if let Some(ref sock) = udp {
                         // extControl v2 bei Bedarf aktivieren / alle 60s auffrischen
                         if ext_enabled.get(&nd.ip).is_none_or(|ts| ts.elapsed() > Duration::from_secs(60)) {
                             if let Err(e) = enable_ext_control(&nd.ip, &nd.token) {
@@ -201,23 +231,12 @@ pub fn start_worker(eng: Arc<Engine>) {
                             }
                             ext_enabled.insert(nd.ip.clone(), Instant::now());
                         }
-
-                        let br = ((eff_cfg.brightness as u16 * nd.brightness as u16) / 255) as u8;
-                        let mut frame = Vec::with_capacity(nd.panels.len());
-                        for p in &nd.panels {
-                            let rgb = if stealth {
-                                (0, 0, 0)
-                            } else if let Some(fx) = &cached_fx {
-                                let x = (nd.sample_pos[0] + (p.x - 0.5) * 0.35).clamp(0.0, 1.0);
-                                let y = (1.0 - (nd.sample_pos[1] + (p.y - 0.5) * 0.30)).clamp(0.0, 1.0);
-                                scale(fx(t, x, y, "nanoleaf"), br)
-                            } else {
-                                (0, 0, 0)
-                            };
-                            frame.push((p.panel_id, rgb));
-                        }
                         send_udp_v2(sock, &nd.ip, &frame);
                     }
+                }
+                if let Ok(mut rp) = eng.room_preview.lock() {
+                    rp.retain(|k, _| !k.starts_with("nanoleaf:"));
+                    rp.extend(nano_preview);
                 }
 
                 std::thread::sleep(Duration::from_millis(45));

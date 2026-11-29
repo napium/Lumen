@@ -133,6 +133,7 @@ const DEV_ICONS = {
   gpu: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="7" width="20" height="10" rx="2"/><circle cx="8" cy="12" r="2.5"/><circle cx="15" cy="12" r="2.5"/></svg>`,
   pad: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9h12a4 4 0 0 1 3.8 5.2l-1 3A2 2 0 0 1 17 17l-1.5-2h-7L7 17a2 2 0 0 1-3.8.2l-1-3A4 4 0 0 1 6 9z"/></svg>`,
   macropad: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="16.5" cy="8.5" r="2"/><path d="M8 9h4M8 14h2M14 14h2M8 17h2M14 17h2"/></svg>`,
+  smarthome: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.2 1.4 1.3 2.4h5c.1-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3z"/></svg>`,
 };
 
 let devices = [];
@@ -170,6 +171,7 @@ const eqCanvas = document.getElementById("eq-canvas");
 const eqCtx = eqCanvas.getContext("2d");
 const wrap = document.getElementById("canvas-wrap");
 let deviceRects = [];
+let roomNodeRects = [];
 let dragState = null;
 
 function toast(text, kind = "ok") {
@@ -272,6 +274,109 @@ function getBoxSize(dev) {
 function getCanvasPos(dev) {
   const cfg = deviceConfig(dev.id);
   return cfg.canvas_pos || dev.default_canvas_pos;
+}
+
+function getRoomNodes() {
+  if (!store) return [];
+  const mods = getModules();
+  const nodes = [];
+  if (mods.smarthome && store.smarthome) {
+    (store.smarthome.ha_entities || []).forEach((ent, index) => {
+      if (!ent.entity_id) return;
+      nodes.push({
+        nodeType: "ha",
+        index,
+        id: ent.entity_id,
+        label: ent.label || ent.entity_id,
+        sub: ent.entity_id,
+        badge: "Home Assistant",
+        enabled: ent.enabled !== false,
+        sample_pos: Array.isArray(ent.sample_pos) && ent.sample_pos.length >= 2 ? ent.sample_pos : [0.5, 0.5],
+        previewKey: `ha:${ent.entity_id}`,
+        raw: ent,
+      });
+    });
+    (store.smarthome.yeelights || []).forEach((y, index) => {
+      if (!y.ip) return;
+      nodes.push({
+        nodeType: "yeelight",
+        index,
+        id: y.ip,
+        label: y.name || y.ip,
+        sub: y.ip,
+        badge: "Yeelight",
+        enabled: y.enabled !== false,
+        sample_pos: Array.isArray(y.sample_pos) && y.sample_pos.length >= 2 ? y.sample_pos : [0.5, 0.5],
+        previewKey: `yeelight:${y.ip}`,
+        raw: y,
+      });
+    });
+    (store.smarthome.wleds || []).forEach((w, index) => {
+      if (!w.host) return;
+      nodes.push({
+        nodeType: "wled",
+        index,
+        id: w.host,
+        label: w.name || w.host,
+        sub: `${w.host} · ${w.led_count || 60} LEDs`,
+        badge: "WLED",
+        enabled: w.enabled !== false,
+        sample_pos: Array.isArray(w.sample_pos) && w.sample_pos.length >= 2 ? w.sample_pos : [0.5, 0.2],
+        previewKey: `wled:${w.host}`,
+        raw: w,
+      });
+    });
+  }
+  if (mods.nanoleaf && store.nanoleaf?.devices?.length) {
+    store.nanoleaf.devices.forEach((nd, index) => {
+      if (!nd.panels?.length) return;
+      nodes.push({
+        nodeType: "nanoleaf",
+        index,
+        id: nd.id || nd.ip || String(index),
+        label: nd.name || nd.ip || "Nanoleaf",
+        sub: `${nd.ip} · ${nd.panels.length} Panels`,
+        badge: "Nanoleaf",
+        enabled: nd.enabled !== false,
+        sample_pos: Array.isArray(nd.sample_pos) && nd.sample_pos.length >= 2 ? nd.sample_pos : [0.5, 0.25],
+        previewKey: `nanoleaf:${nd.id}`,
+        raw: nd,
+      });
+    });
+  }
+  return nodes;
+}
+
+function nextRoomSamplePos(sh) {
+  const existing = [];
+  for (const e of sh?.ha_entities || []) if (Array.isArray(e.sample_pos)) existing.push(e.sample_pos);
+  for (const y of sh?.yeelights || []) if (Array.isArray(y.sample_pos)) existing.push(y.sample_pos);
+  for (const w of sh?.wleds || []) if (Array.isArray(w.sample_pos)) existing.push(w.sample_pos);
+  for (const n of store?.nanoleaf?.devices || []) if (Array.isArray(n.sample_pos)) existing.push(n.sample_pos);
+
+  const candidates = [
+    [0.16, 0.12], [0.84, 0.12], [0.08, 0.30], [0.92, 0.30],
+    [0.08, 0.62], [0.92, 0.62], [0.32, 0.90], [0.68, 0.90],
+    [0.50, 0.08], [0.50, 0.92], [0.32, 0.10], [0.68, 0.10],
+  ];
+  for (const c of candidates) {
+    if (existing.every((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) >= 0.11)) {
+      return c;
+    }
+  }
+  const n = existing.length;
+  return [
+    Number((0.12 + ((n * 0.19) % 0.76)).toFixed(3)),
+    Number((0.12 + ((Math.floor(n / 4) * 0.22) % 0.76)).toFixed(3)),
+  ];
+}
+
+async function saveRoomTarget(nodeType) {
+  if (nodeType === "nanoleaf") {
+    store = await invoke("set_nanoleaf_settings", { nanoleaf: store.nanoleaf });
+  } else {
+    store = await invoke("set_smarthome_settings", { smarthome: store.smarthome });
+  }
 }
 
 // --- UI Rendering ---
@@ -426,6 +531,60 @@ function renderSidebarLeft() {
       renderAll();
     };
     devList.appendChild(card);
+  }
+
+  const roomNodes = getRoomNodes();
+  if (roomNodes.length > 0) {
+    const shHead = document.createElement("div");
+    shHead.className = "section-head";
+    shHead.style.marginTop = "6px";
+    shHead.innerHTML = `<span>Smart Home &amp; Raumlicht</span>`;
+    devList.appendChild(shHead);
+
+    for (const node of roomNodes) {
+      const isSel = scope.kind === "smarthome" && scope.nodeType === node.nodeType && scope.index === node.index;
+      const card = document.createElement("div");
+      card.className = "dev-card" + (isSel ? " selected" : "");
+
+      const row = document.createElement("div");
+      row.className = "dev-row";
+      const title = document.createElement("div");
+      title.className = "dev-title";
+      title.innerHTML = `<span class="dev-icon">${DEV_ICONS.smarthome}</span><span class="status-dot ${node.enabled ? "online" : ""}" data-room-dot="${escHtml(node.previewKey)}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(node.label)}</span>`;
+
+      const sw = document.createElement("label");
+      sw.className = "switch";
+      sw.title = "Leuchte an/aus";
+      sw.onclick = (e) => e.stopPropagation();
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.checked = node.enabled;
+      toggle.onchange = async () => {
+        node.raw.enabled = toggle.checked;
+        await saveRoomTarget(node.nodeType);
+        renderSidebarLeft();
+        if (scope.kind === "smarthome" && scope.nodeType === node.nodeType && scope.index === node.index) {
+          renderInspector();
+        }
+      };
+      const track = document.createElement("span");
+      track.className = "switch-track";
+      sw.append(toggle, track);
+      row.append(title, sw);
+
+      const meta = document.createElement("div");
+      meta.className = "dev-meta";
+      const px = Math.round(node.sample_pos[0] * 100);
+      const py = Math.round(node.sample_pos[1] * 100);
+      meta.innerHTML = `<span>${escHtml(node.badge)}</span><span class="mono" data-room-pos="${escHtml(node.previewKey)}">${px}% · ${py}%</span>`;
+
+      card.append(row, meta);
+      card.onclick = () => {
+        scope = { kind: "smarthome", nodeType: node.nodeType, index: node.index };
+        renderAll();
+      };
+      devList.appendChild(card);
+    }
   }
 }
 
@@ -632,6 +791,136 @@ function renderHardwareInspector(title, body, prof) {
   }
 }
 
+function renderRoomNodeInspector(title, body) {
+  const node = getRoomNodes().find((n) => n.nodeType === scope.nodeType && n.index === scope.index);
+  if (!node) {
+    scope = { kind: "global" };
+    renderInspector();
+    return;
+  }
+  title.textContent = `Inspector · ${node.label}`;
+
+  const info = document.createElement("div");
+  info.className = "hint-box";
+  info.innerHTML = `<b>${escHtml(node.badge)}</b> · <span class="mono">${escHtml(node.sub)}</span>`;
+  body.appendChild(info);
+
+  const enToggle = document.createElement("label");
+  enToggle.className = "toggle-chip";
+  const enChk = document.createElement("input");
+  enChk.type = "checkbox";
+  enChk.checked = node.enabled;
+  enChk.onchange = async () => {
+    node.raw.enabled = enChk.checked;
+    await saveRoomTarget(node.nodeType);
+    renderSidebarLeft();
+  };
+  enToggle.append(enChk, document.createTextNode("Mit Effekt synchronisieren (Aktiv)"));
+  body.appendChild(enToggle);
+
+  const defaultBr = node.nodeType === "nanoleaf" ? 200 : 255;
+  body.appendChild(
+    buildSlider(
+      "Separate Helligkeit",
+      node.raw.brightness ?? defaultBr,
+      0,
+      255,
+      1,
+      (v) => `${Math.round((v / 255) * 100)}%`,
+      async (v) => {
+        node.raw.brightness = Math.round(v);
+        await saveRoomTarget(node.nodeType);
+      },
+      defaultBr
+    )
+  );
+
+  const posGroup = document.createElement("div");
+  posGroup.className = "settings-group";
+  posGroup.innerHTML = `<div class="settings-group-title">Position in der 2D-Ansicht (Sample-Punkt)</div>`;
+  posGroup.appendChild(
+    buildSlider(
+      "X-Position (Links ↔ Rechts)",
+      Math.round(node.sample_pos[0] * 100),
+      0,
+      100,
+      1,
+      (v) => `${Math.round(v)}%`,
+      async (v) => {
+        node.raw.sample_pos = [Number((v / 100).toFixed(3)), node.sample_pos[1]];
+        await saveRoomTarget(node.nodeType);
+        renderSidebarLeft();
+      },
+      50
+    )
+  );
+  posGroup.appendChild(
+    buildSlider(
+      "Y-Position (Oben ↕ Unten)",
+      Math.round(node.sample_pos[1] * 100),
+      0,
+      100,
+      1,
+      (v) => `${Math.round(v)}%`,
+      async (v) => {
+        node.raw.sample_pos = [node.sample_pos[0], Number((v / 100).toFixed(3))];
+        await saveRoomTarget(node.nodeType);
+        renderSidebarLeft();
+      },
+      50
+    )
+  );
+  body.appendChild(posGroup);
+
+  if (node.nodeType === "wled") {
+    body.appendChild(
+      buildSlider(
+        "LED-Anzahl (WLED Strip)",
+        node.raw.led_count || 60,
+        1,
+        300,
+        1,
+        (v) => `${Math.round(v)} LEDs`,
+        async (v) => {
+          node.raw.led_count = Math.round(v);
+          await saveRoomTarget("wled");
+          renderSidebarLeft();
+        },
+        60
+      )
+    );
+  }
+
+  const acts = document.createElement("div");
+  acts.className = "action-row";
+  const btnCenter = document.createElement("button");
+  btnCenter.className = "btn btn-sm";
+  btnCenter.textContent = "Zentrieren (50% / 50%)";
+  btnCenter.onclick = async () => {
+    node.raw.sample_pos = [0.5, 0.5];
+    await saveRoomTarget(node.nodeType);
+    renderAll();
+  };
+  const btnSettings = document.createElement("button");
+  btnSettings.className = "btn btn-sm";
+  btnSettings.textContent = node.nodeType === "nanoleaf" ? "Nanoleaf-Einstellungen" : "Smart-Home-Einstellungen";
+  btnSettings.onclick = () => {
+    settingsTab = node.nodeType === "nanoleaf" ? "nanoleaf" : "smarthome";
+    openSettingsModal();
+  };
+  acts.append(btnCenter, btnSettings);
+  body.appendChild(acts);
+
+  const btnBack = document.createElement("button");
+  btnBack.className = "btn btn-ghost";
+  btnBack.textContent = "Zurück zu Global";
+  btnBack.onclick = () => {
+    scope = { kind: "global" };
+    renderAll();
+  };
+  body.appendChild(btnBack);
+}
+
 function renderInspector() {
   const title = document.getElementById("inspector-title");
   const body = document.getElementById("inspector-body");
@@ -640,6 +929,11 @@ function renderInspector() {
 
   if (scope.kind === "hardware") {
     renderHardwareInspector(title, body, prof);
+    return;
+  }
+
+  if (scope.kind === "smarthome") {
+    renderRoomNodeInspector(title, body);
     return;
   }
 
@@ -1743,15 +2037,26 @@ function renderSettingsModal() {
     }
   } else if (settingsTab === "smarthome") {
     const sh = structuredClone(store.smarthome || { ha_url: "http://homeassistant.local:8123", ha_token: "", ha_entities: [], yeelights: [], wleds: [], sync_interval_ms: 300 });
-    const saveSh = async () => { store = await invoke("set_smarthome_settings", { smarthome: sh }); };
+    const saveSh = async (rerenderUi = true) => {
+      store = await invoke("set_smarthome_settings", { smarthome: sh });
+      if (rerenderUi) {
+        renderSidebarLeft();
+        if (scope.kind === "smarthome") renderInspector();
+      }
+    };
+
+    const shHint = document.createElement("div");
+    shHint.className = "hint-box";
+    shHint.textContent = "Alle eingebundenen Home-Assistant-Leuchten, Yeelights und WLED-Strips erscheinen direkt in der 2D-Ansicht und können dort per Drag & Drop positioniert werden.";
+    body.appendChild(shHint);
 
     const haGrp = document.createElement("div");
     haGrp.className = "settings-group";
     haGrp.innerHTML = `<div class="settings-group-title">Home Assistant (Yeelight Stripes &amp; Leuchten)</div>`;
     const urlInp = document.createElement("input"); urlInp.className = "input"; urlInp.placeholder = "http://homeassistant.local:8123"; urlInp.value = sh.ha_url;
-    urlInp.onchange = () => { sh.ha_url = urlInp.value; saveSh(); };
+    urlInp.onchange = () => { sh.ha_url = urlInp.value; saveSh(false); };
     const tokInp = document.createElement("input"); tokInp.className = "input"; tokInp.type = "password"; tokInp.placeholder = "Long-Lived Access Token"; tokInp.value = sh.ha_token;
-    tokInp.onchange = () => { sh.ha_token = tokInp.value; saveSh(); };
+    tokInp.onchange = () => { sh.ha_token = tokInp.value; saveSh(false); };
     const haRow = document.createElement("div"); haRow.className = "action-row";
     const btnFetch = document.createElement("button"); btnFetch.className = "btn btn-primary"; btnFetch.textContent = "Lichter aus HA laden";
     btnFetch.onclick = async () => {
@@ -1769,7 +2074,7 @@ function renderSettingsModal() {
     haRow.append(btnFetch);
     haGrp.append(urlInp, tokInp, haRow);
     haGrp.appendChild(buildSlider("Sync-Intervall", sh.sync_interval_ms ?? 300, 150, 2000, 50, (v) => `${Math.round(v)} ms`, (v) => {
-      sh.sync_interval_ms = Math.round(v); saveSh();
+      sh.sync_interval_ms = Math.round(v); saveSh(false);
     }, 300));
 
     // Ausgewählte / entdeckte HA Lichter
@@ -1781,7 +2086,7 @@ function renderSettingsModal() {
         row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${escHtml(d.name)}</span><span class="settings-row-desc mono">${escHtml(d.entity_id)} (${escHtml(d.state)})</span></div>`;
         const addBtn = document.createElement("button"); addBtn.className = "btn btn-xs"; addBtn.textContent = "+ Einbinden";
         addBtn.onclick = async () => {
-          sh.ha_entities.push({ entity_id: d.entity_id, label: d.name, enabled: true, sample_pos: [0.5, 0.5] });
+          sh.ha_entities.push({ entity_id: d.entity_id, label: d.name, enabled: true, sample_pos: nextRoomSamplePos(sh) });
           await saveSh();
           renderSettingsModal();
         };
@@ -1791,13 +2096,28 @@ function renderSettingsModal() {
     }
     for (let i = 0; i < sh.ha_entities.length; i++) {
       const ent = sh.ha_entities[i];
+      const pos = Array.isArray(ent.sample_pos) ? ent.sample_pos : [0.5, 0.5];
       const row = document.createElement("div"); row.className = "hw-override-head";
       const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = ent.enabled;
       chk.onchange = () => { ent.enabled = chk.checked; saveSh(); };
       const lbl = document.createElement("span"); lbl.style.flex = "1"; lbl.textContent = `${ent.label || ent.entity_id} (${ent.entity_id})`;
+      const posLbl = document.createElement("span"); posLbl.className = "mono"; posLbl.style.fontSize = "11px"; posLbl.style.color = "var(--dim)";
+      posLbl.textContent = `${Math.round(pos[0] * 100)}% / ${Math.round(pos[1] * 100)}%`;
+      const focusBtn = document.createElement("button"); focusBtn.className = "btn btn-xs"; focusBtn.textContent = "2D";
+      focusBtn.title = "In 2D-Ansicht auswählen & positionieren";
+      focusBtn.onclick = () => {
+        scope = { kind: "smarthome", nodeType: "ha", index: i };
+        closeSettingsModal();
+        renderAll();
+      };
       const del = document.createElement("button"); del.className = "btn btn-xs"; del.textContent = "✕";
-      del.onclick = async () => { sh.ha_entities.splice(i, 1); await saveSh(); renderSettingsModal(); };
-      row.append(chk, lbl, del);
+      del.onclick = async () => {
+        sh.ha_entities.splice(i, 1);
+        if (scope.kind === "smarthome" && scope.nodeType === "ha") scope = { kind: "global" };
+        await saveSh();
+        renderSettingsModal();
+      };
+      row.append(chk, lbl, posLbl, focusBtn, del);
       haGrp.appendChild(row);
     }
     body.appendChild(haGrp);
@@ -1810,28 +2130,52 @@ function renderSettingsModal() {
     const addYee = document.createElement("button"); addYee.className = "btn btn-sm"; addYee.textContent = "+ Yeelight IP";
     addYee.onclick = async () => {
       const ip = await openModal("Yeelight IP (LAN-Steuerung muss in App aktiv sein)", "192.168.1.50");
-      if (ip) { sh.yeelights.push({ ip, name: "Yeelight", enabled: true, sample_pos: [0.5, 0.5] }); await saveSh(); renderSettingsModal(); }
+      if (ip) { sh.yeelights.push({ ip, name: "Yeelight", enabled: true, sample_pos: nextRoomSamplePos(sh) }); await saveSh(); renderSettingsModal(); }
     };
     const addWled = document.createElement("button"); addWled.className = "btn btn-sm"; addWled.textContent = "+ WLED (DDP)";
     addWled.onclick = async () => {
       const host = await openModal("WLED IP / Hostname", "192.168.1.60");
-      if (host) { sh.wleds.push({ host, name: "WLED Strip", led_count: 60, enabled: true, sample_pos: [0.5, 0.2] }); await saveSh(); renderSettingsModal(); }
+      if (host) { sh.wleds.push({ host, name: "WLED Strip", led_count: 60, enabled: true, sample_pos: nextRoomSamplePos(sh) }); await saveSh(); renderSettingsModal(); }
     };
     lanActs.append(addYee, addWled);
     lanGrp.appendChild(lanActs);
     sh.yeelights.forEach((y, idx) => {
+      const pos = Array.isArray(y.sample_pos) ? y.sample_pos : [0.5, 0.5];
       const row = document.createElement("div"); row.className = "hw-override-head";
-      row.innerHTML = `<span class="mono">Yeelight: ${escHtml(y.ip)}</span>`;
+      const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = y.enabled !== false;
+      chk.onchange = () => { y.enabled = chk.checked; saveSh(); };
+      const lbl = document.createElement("span"); lbl.className = "mono"; lbl.style.flex = "1"; lbl.textContent = `Yeelight: ${y.ip}`;
+      const posLbl = document.createElement("span"); posLbl.className = "mono"; posLbl.style.fontSize = "11px"; posLbl.style.color = "var(--dim)";
+      posLbl.textContent = `${Math.round(pos[0] * 100)}% / ${Math.round(pos[1] * 100)}%`;
+      const focusBtn = document.createElement("button"); focusBtn.className = "btn btn-xs"; focusBtn.textContent = "2D";
+      focusBtn.onclick = () => { scope = { kind: "smarthome", nodeType: "yeelight", index: idx }; closeSettingsModal(); renderAll(); };
       const del = document.createElement("button"); del.className = "btn btn-xs"; del.textContent = "✕";
-      del.onclick = async () => { sh.yeelights.splice(idx, 1); await saveSh(); renderSettingsModal(); };
-      row.appendChild(del); lanGrp.appendChild(row);
+      del.onclick = async () => {
+        sh.yeelights.splice(idx, 1);
+        if (scope.kind === "smarthome" && scope.nodeType === "yeelight") scope = { kind: "global" };
+        await saveSh();
+        renderSettingsModal();
+      };
+      row.append(chk, lbl, posLbl, focusBtn, del); lanGrp.appendChild(row);
     });
     sh.wleds.forEach((w, idx) => {
+      const pos = Array.isArray(w.sample_pos) ? w.sample_pos : [0.5, 0.2];
       const row = document.createElement("div"); row.className = "hw-override-head";
-      row.innerHTML = `<span class="mono">WLED DDP: ${escHtml(w.host)} (${Number(w.led_count)} LEDs)</span>`;
+      const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = w.enabled !== false;
+      chk.onchange = () => { w.enabled = chk.checked; saveSh(); };
+      const lbl = document.createElement("span"); lbl.className = "mono"; lbl.style.flex = "1"; lbl.textContent = `WLED DDP: ${w.host} (${Number(w.led_count)} LEDs)`;
+      const posLbl = document.createElement("span"); posLbl.className = "mono"; posLbl.style.fontSize = "11px"; posLbl.style.color = "var(--dim)";
+      posLbl.textContent = `${Math.round(pos[0] * 100)}% / ${Math.round(pos[1] * 100)}%`;
+      const focusBtn = document.createElement("button"); focusBtn.className = "btn btn-xs"; focusBtn.textContent = "2D";
+      focusBtn.onclick = () => { scope = { kind: "smarthome", nodeType: "wled", index: idx }; closeSettingsModal(); renderAll(); };
       const del = document.createElement("button"); del.className = "btn btn-xs"; del.textContent = "✕";
-      del.onclick = async () => { sh.wleds.splice(idx, 1); await saveSh(); renderSettingsModal(); };
-      row.appendChild(del); lanGrp.appendChild(row);
+      del.onclick = async () => {
+        sh.wleds.splice(idx, 1);
+        if (scope.kind === "smarthome" && scope.nodeType === "wled") scope = { kind: "global" };
+        await saveSh();
+        renderSettingsModal();
+      };
+      row.append(chk, lbl, posLbl, focusBtn, del); lanGrp.appendChild(row);
     });
     body.appendChild(lanGrp);
   } else if (settingsTab === "nanoleaf") {
@@ -2158,7 +2502,7 @@ function drawCanvas() {
     ctx.restore();
   }
 
-  if (!store || devices.length === 0) {
+  if (!store) {
     ctx.restore();
     requestAnimationFrame(drawCanvas);
     return;
@@ -2280,31 +2624,155 @@ function drawCanvas() {
   }
 
   // Nanoleaf-Wandlayout & Smart-Home Raum-Nodes auf dem Canvas darstellen (wenn Module aktiv)
-  const mods = getModules();
-  if (mods.nanoleaf && store.nanoleaf?.devices?.length) {
-    for (const nd of store.nanoleaf.devices) {
-      if (!nd.enabled || !nd.panels?.length) continue;
+  const roomColors = latestPreview?.room_colors || {};
+  roomNodeRects = [];
+  const fitText = (text, maxW) => {
+    const str = String(text || "");
+    if (ctx.measureText(str).width <= maxW) return str;
+    let lo = 0, hi = str.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(str.slice(0, mid) + "…").width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return str.slice(0, lo) + "…";
+  };
+
+  for (const node of getRoomNodes()) {
+    const pos = node.sample_pos;
+    const isSel = scope.kind === "smarthome" && scope.nodeType === node.nodeType && scope.index === node.index;
+    const cols = roomColors[node.previewKey] || [];
+
+    if (node.nodeType === "nanoleaf") {
       const bw = 134, bh = 104;
-      const bx = Math.round(nd.sample_pos[0] * W - bw / 2);
-      const by = Math.round(nd.sample_pos[1] * H - bh / 2);
+      const bx = Math.round(12 + Math.max(0, Math.min(1, pos[0])) * Math.max(0, W - bw - 24));
+      const by = Math.round(12 + Math.max(0, Math.min(1, pos[1])) * Math.max(0, H - bh - 24));
       ctx.save();
-      ctx.fillStyle = "rgba(23, 25, 31, 0.88)";
-      ctx.strokeStyle = "#2b303c";
+      ctx.fillStyle = node.enabled ? "rgba(23, 25, 31, 0.92)" : "rgba(23, 25, 31, 0.65)";
+      ctx.strokeStyle = isSel ? "#8e96a8" : "#2b303c";
+      ctx.lineWidth = isSel ? 1.5 : 1;
       roundRect(ctx, bx, by, bw, bh, 8);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#b5bdcd";
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = node.enabled ? "#d8dde7" : "#676e7b";
       ctx.font = "600 10.5px 'Segoe UI', sans-serif";
-      ctx.fillText(`Nanoleaf: ${nd.name}`, bx + 8, by + 16);
-      const cHex = prof.global.color || "00E5FF";
-      for (const p of nd.panels) {
+      ctx.fillText(fitText(`Nanoleaf: ${node.label}`, bw - 16), bx + 8, by + 16);
+      const panels = node.raw.panels || [];
+      for (let pi = 0; pi < panels.length; pi++) {
+        const p = panels[pi];
         const px = bx + 14 + p.x * (bw - 28);
         const py = by + 26 + p.y * (bh - 36);
-        ctx.fillStyle = "#" + cHex;
+        const rgb = node.enabled && cols[pi] ? cols[pi] : null;
+        const r = rgb ? rgb[0] : 38;
+        const g = rgb ? rgb[1] : 42;
+        const b = rgb ? rgb[2] : 50;
+        const lum = r + g + b;
+        ctx.save();
+        if (node.enabled && lum > 18) {
+          ctx.shadowColor = `rgb(${r},${g},${b})`;
+          ctx.shadowBlur = 10;
+        }
+        ctx.fillStyle = node.enabled && lum > 8 ? `rgb(${r},${g},${b})` : "#262930";
         ctx.beginPath();
         ctx.arc(px, py, 6, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
       ctx.restore();
+      roomNodeRects.push({ ...node, x: bx, y: by, w: bw, h: bh });
+    } else if (node.nodeType === "wled") {
+      const bw = 156, bh = 58;
+      const bx = Math.round(12 + Math.max(0, Math.min(1, pos[0])) * Math.max(0, W - bw - 24));
+      const by = Math.round(12 + Math.max(0, Math.min(1, pos[1])) * Math.max(0, H - bh - 24));
+      ctx.save();
+      ctx.fillStyle = node.enabled ? "rgba(23, 25, 31, 0.92)" : "rgba(23, 25, 31, 0.65)";
+      ctx.strokeStyle = isSel ? "#8e96a8" : "#2b303c";
+      ctx.lineWidth = isSel ? 1.5 : 1;
+      roundRect(ctx, bx, by, bw, bh, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = node.enabled ? "#d8dde7" : "#676e7b";
+      ctx.font = "600 11px 'Segoe UI', sans-serif";
+      ctx.fillText(fitText(node.label, bw - 20), bx + 10, by + 17);
+      ctx.fillStyle = "#7f8796";
+      ctx.font = "10px 'Segoe UI', sans-serif";
+      const subTxt = node.enabled
+        ? `WLED · ${node.raw.led_count || 60} LEDs · ${Math.round(pos[0] * 100)}%/${Math.round(pos[1] * 100)}%`
+        : "WLED · Aus";
+      ctx.fillText(fitText(subTxt, bw - 20), bx + 10, by + 31);
+
+      const dotCount = 10;
+      for (let di = 0; di < dotCount; di++) {
+        const dx = bx + 14 + (di / (dotCount - 1)) * (bw - 28);
+        const dy = by + 44;
+        const ci = cols.length > 0 ? Math.min(cols.length - 1, Math.floor((di / dotCount) * cols.length)) : -1;
+        const rgb = node.enabled && ci >= 0 ? cols[ci] : null;
+        const r = rgb ? rgb[0] : 38;
+        const g = rgb ? rgb[1] : 42;
+        const b = rgb ? rgb[2] : 50;
+        const lum = r + g + b;
+        ctx.save();
+        if (node.enabled && lum > 18) {
+          ctx.shadowColor = `rgb(${r},${g},${b})`;
+          ctx.shadowBlur = 9;
+        }
+        ctx.fillStyle = node.enabled && lum > 8 ? `rgb(${r},${g},${b})` : "#262930";
+        ctx.beginPath();
+        ctx.arc(dx, dy, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+      roomNodeRects.push({ ...node, x: bx, y: by, w: bw, h: bh });
+    } else {
+      const bw = 148, bh = 54;
+      const bx = Math.round(12 + Math.max(0, Math.min(1, pos[0])) * Math.max(0, W - bw - 24));
+      const by = Math.round(12 + Math.max(0, Math.min(1, pos[1])) * Math.max(0, H - bh - 24));
+      const rgb = node.enabled && cols[0] ? cols[0] : null;
+      const r = rgb ? rgb[0] : 38;
+      const g = rgb ? rgb[1] : 42;
+      const b = rgb ? rgb[2] : 50;
+      const lum = r + g + b;
+
+      ctx.save();
+      ctx.fillStyle = node.enabled ? "rgba(23, 25, 31, 0.92)" : "rgba(23, 25, 31, 0.65)";
+      ctx.strokeStyle = isSel ? "#8e96a8" : "#2b303c";
+      ctx.lineWidth = isSel ? 1.5 : 1;
+      roundRect(ctx, bx, by, bw, bh, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glühender Leuchten-Punkt
+      const lx = bx + 20;
+      const ly = by + bh / 2;
+      ctx.save();
+      if (node.enabled && lum > 16) {
+        ctx.shadowColor = `rgb(${r},${g},${b})`;
+        ctx.shadowBlur = 14;
+      }
+      ctx.fillStyle = node.enabled && lum > 8 ? `rgb(${r},${g},${b})` : "#262930";
+      ctx.beginPath();
+      ctx.arc(lx, ly, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = node.enabled ? "rgba(255,255,255,0.28)" : "#3a404d";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = node.enabled ? "#d8dde7" : "#676e7b";
+      ctx.font = "600 11px 'Segoe UI', sans-serif";
+      ctx.fillText(fitText(node.label, bw - 44), bx + 36, by + 23);
+
+      ctx.fillStyle = "#7f8796";
+      ctx.font = "10px 'Segoe UI', sans-serif";
+      const prefix = node.nodeType === "ha" ? "HA" : "Yeelight";
+      const subTxt = node.enabled
+        ? `${prefix} · ${Math.round(pos[0] * 100)}% / ${Math.round(pos[1] * 100)}%`
+        : `${prefix} · Aus`;
+      ctx.fillText(fitText(subTxt, bw - 44), bx + 36, by + 38);
+      ctx.restore();
+      roomNodeRects.push({ ...node, x: bx, y: by, w: bw, h: bh });
     }
   }
 
@@ -2365,6 +2833,18 @@ canvas.addEventListener("mousedown", (e) => {
   }
   const [mx, my] = canvasCoords(e);
 
+  for (let ri = roomNodeRects.length - 1; ri >= 0; ri--) {
+    const nr = roomNodeRects[ri];
+    if (mx >= nr.x && mx <= nr.x + nr.w && my >= nr.y && my <= nr.y + nr.h) {
+      scope = { kind: "smarthome", nodeType: nr.nodeType, index: nr.index };
+      if (interactionMode === "move" && !e.shiftKey) {
+        dragState = { type: "roomNode", nodeType: nr.nodeType, index: nr.index, ox: mx - nr.x, oy: my - nr.y, w: nr.w, h: nr.h };
+      }
+      renderAll();
+      return;
+    }
+  }
+
   for (let di = deviceRects.length - 1; di >= 0; di--) {
     const dr = deviceRects[di];
     for (const led of dr.leds) {
@@ -2406,6 +2886,56 @@ window.addEventListener("click", () => ctxMenu.classList.add("hidden"));
 canvas.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   const [mx, my] = canvasCoords(e);
+
+  let hitRoom = null;
+  for (let ri = roomNodeRects.length - 1; ri >= 0; ri--) {
+    const nr = roomNodeRects[ri];
+    if (mx >= nr.x && mx <= nr.x + nr.w && my >= nr.y && my <= nr.y + nr.h) {
+      hitRoom = nr;
+      break;
+    }
+  }
+  if (hitRoom) {
+    ctxMenu.innerHTML = `<div class="ctx-head">${escHtml(hitRoom.label)}</div>`;
+    const addRoomItem = (label, fn) => {
+      const b = document.createElement("button");
+      b.className = "ctx-item";
+      b.textContent = label;
+      b.onclick = async () => {
+        ctxMenu.classList.add("hidden");
+        await fn();
+      };
+      ctxMenu.appendChild(b);
+    };
+    addRoomItem(hitRoom.enabled ? "Leuchte deaktivieren" : "Leuchte aktivieren", async () => {
+      hitRoom.raw.enabled = !hitRoom.enabled;
+      await saveRoomTarget(hitRoom.nodeType);
+      renderAll();
+    });
+    addRoomItem("Position zentrieren (50% / 50%)", async () => {
+      hitRoom.raw.sample_pos = [0.5, 0.5];
+      await saveRoomTarget(hitRoom.nodeType);
+      renderAll();
+    });
+    addRoomItem("Smart-Home-Einstellungen", async () => {
+      settingsTab = hitRoom.nodeType === "nanoleaf" ? "nanoleaf" : "smarthome";
+      openSettingsModal();
+    });
+    addRoomItem("Entfernen", async () => {
+      if (hitRoom.nodeType === "ha") store.smarthome.ha_entities.splice(hitRoom.index, 1);
+      else if (hitRoom.nodeType === "yeelight") store.smarthome.yeelights.splice(hitRoom.index, 1);
+      else if (hitRoom.nodeType === "wled") store.smarthome.wleds.splice(hitRoom.index, 1);
+      else if (hitRoom.nodeType === "nanoleaf") store.nanoleaf.devices.splice(hitRoom.index, 1);
+      if (scope.kind === "smarthome") scope = { kind: "global" };
+      await saveRoomTarget(hitRoom.nodeType);
+      renderAll();
+    });
+    ctxMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 200)}px`;
+    ctxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 160)}px`;
+    ctxMenu.classList.remove("hidden");
+    return;
+  }
+
   let hit = null;
   for (let di = deviceRects.length - 1; di >= 0; di--) {
     const dr = deviceRects[di];
@@ -2513,6 +3043,41 @@ window.addEventListener("mousemove", (e) => {
     const prof = activeProfile();
     if (!prof.devices[dragState.id]) prof.devices[dragState.id] = deviceConfig(dragState.id);
     prof.devices[dragState.id].canvas_pos = [nx, ny];
+  } else if (dragState.type === "roomNode") {
+    const W = wrap.clientWidth;
+    const H = wrap.clientHeight;
+    let nx = Math.max(0, Math.min(1, (mx - dragState.ox - 12) / Math.max(1, W - dragState.w - 24)));
+    let ny = Math.max(0, Math.min(1, (my - dragState.oy - 12) / Math.max(1, H - dragState.h - 24)));
+    snapGuides = { x: null, y: null };
+    if (snapEnabled) {
+      for (const dev of devices) {
+        const other = getCanvasPos(dev);
+        if (Math.abs(nx - other[0]) < 0.015) {
+          nx = other[0];
+          snapGuides.x = nx;
+        }
+        if (Math.abs(ny - other[1]) < 0.018) {
+          ny = other[1];
+          snapGuides.y = ny;
+        }
+      }
+      for (const nr of roomNodeRects) {
+        if (nr.nodeType === dragState.nodeType && nr.index === dragState.index) continue;
+        const other = nr.sample_pos;
+        if (Math.abs(nx - other[0]) < 0.015) {
+          nx = other[0];
+          snapGuides.x = nx;
+        }
+        if (Math.abs(ny - other[1]) < 0.018) {
+          ny = other[1];
+          snapGuides.y = ny;
+        }
+      }
+    }
+    const target = getRoomNodes().find((n) => n.nodeType === dragState.nodeType && n.index === dragState.index);
+    if (target) {
+      target.raw.sample_pos = [Number(nx.toFixed(3)), Number(ny.toFixed(3))];
+    }
   } else if (dragState.type === "marquee") {
     dragState.x1 = mx;
     dragState.y1 = my;
@@ -2529,6 +3094,12 @@ window.addEventListener("mouseup", async () => {
     const pos = deviceConfig(st.id).canvas_pos;
     if (pos) {
       store = await invoke("set_device_settings", { deviceId: st.id, canvasPos: pos });
+    }
+  } else if (st.type === "roomNode") {
+    await saveRoomTarget(st.nodeType);
+    renderSidebarLeft();
+    if (scope.kind === "smarthome" && scope.nodeType === st.nodeType && scope.index === st.index) {
+      renderInspector();
     }
   } else if (st.type === "marquee") {
     const xMin = Math.min(st.x0, st.x1);
@@ -3177,6 +3748,22 @@ async function init() {
               dot.style.boxShadow = "";
             }
           }
+        }
+      }
+    }
+
+    if (pkt.room_colors) {
+      for (const node of getRoomNodes()) {
+        const dot = document.querySelector(`[data-room-dot="${CSS.escape(node.previewKey)}"]`);
+        if (!dot) continue;
+        const cols = pkt.room_colors[node.previewKey];
+        const rgb = node.enabled && Array.isArray(cols) && cols.length ? cols[0] : null;
+        if (rgb && rgb[0] + rgb[1] + rgb[2] > 18) {
+          dot.style.background = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+          dot.style.boxShadow = `0 0 6px rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+        } else {
+          dot.style.background = "";
+          dot.style.boxShadow = "";
         }
       }
     }

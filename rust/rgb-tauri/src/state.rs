@@ -351,6 +351,7 @@ pub struct HaEntityTarget {
     pub entity_id: String,
     pub label: String,
     pub enabled: bool,
+    pub brightness: u8,
     /// Canvas X/Y-Sampling-Position (0..1)
     pub sample_pos: [f32; 2],
 }
@@ -361,6 +362,7 @@ impl Default for HaEntityTarget {
             entity_id: String::new(),
             label: String::new(),
             enabled: true,
+            brightness: 255,
             sample_pos: [0.5, 0.5],
         }
     }
@@ -372,6 +374,7 @@ pub struct YeelightTarget {
     pub ip: String,
     pub name: String,
     pub enabled: bool,
+    pub brightness: u8,
     pub sample_pos: [f32; 2],
 }
 
@@ -381,6 +384,7 @@ impl Default for YeelightTarget {
             ip: String::new(),
             name: "Yeelight".into(),
             enabled: true,
+            brightness: 255,
             sample_pos: [0.5, 0.5],
         }
     }
@@ -393,6 +397,7 @@ pub struct WledTarget {
     pub name: String,
     pub led_count: usize,
     pub enabled: bool,
+    pub brightness: u8,
     pub sample_pos: [f32; 2],
 }
 
@@ -403,6 +408,7 @@ impl Default for WledTarget {
             name: "WLED".into(),
             led_count: 60,
             enabled: true,
+            brightness: 255,
             sample_pos: [0.5, 0.2],
         }
     }

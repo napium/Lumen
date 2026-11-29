@@ -146,6 +146,14 @@ fn rgb_diff(a: Rgb, b: Rgb) -> u16 {
     a.0.abs_diff(b.0) as u16 + a.1.abs_diff(b.1) as u16 + a.2.abs_diff(b.2) as u16
 }
 
+fn apply_direction(x: f32, y: f32, dir: &str) -> (f32, f32) {
+    match dir {
+        "backward" => (1.0 - x, y),
+        "vertical" => (y, x),
+        _ => (x, y),
+    }
+}
+
 pub fn start_worker(eng: Arc<Engine>) {
     std::thread::Builder::new()
         .name("rgb-smarthome".into())
@@ -179,6 +187,9 @@ pub fn start_worker(eng: Arc<Engine>) {
 
                 if !enabled || (cfg.ha_entities.is_empty() && cfg.yeelights.is_empty() && cfg.wleds.is_empty()) {
                     yee_pool.clear();
+                    if let Ok(mut rp) = eng.room_preview.lock() {
+                        rp.retain(|k, _| k.starts_with("nanoleaf:"));
+                    }
                     std::thread::sleep(Duration::from_millis(350));
                     continue;
                 }
@@ -198,27 +209,72 @@ pub fn start_worker(eng: Arc<Engine>) {
                         return (0, 0, 0);
                     }
                     if let Some(fx) = &cached_fx {
-                        let c = fx(t, pos[0].clamp(0.0, 1.0), (1.0 - pos[1]).clamp(0.0, 1.0), "room");
+                        let x0 = pos[0].clamp(0.0, 1.0);
+                        let y0 = (1.0 - pos[1]).clamp(0.0, 1.0);
+                        let (rx, ry) = apply_direction(x0, y0, &eff_cfg.direction);
+                        let c = fx(t, rx, ry, "room");
                         scale(c, eff_cfg.brightness)
                     } else {
                         (0, 0, 0)
                     }
                 };
 
+                let mut preview_updates: HashMap<String, Vec<[u8; 3]>> = HashMap::new();
+
+                for ent in &cfg.ha_entities {
+                    let eid = ent.entity_id.trim();
+                    if eid.is_empty() {
+                        continue;
+                    }
+                    let c = if ent.enabled { scale(sample(ent.sample_pos), ent.brightness) } else { (0, 0, 0) };
+                    preview_updates.insert(format!("ha:{eid}"), vec![[c.0, c.1, c.2]]);
+                }
+
+                for y in &cfg.yeelights {
+                    let ip = y.ip.trim();
+                    if ip.is_empty() {
+                        continue;
+                    }
+                    let c = if y.enabled { scale(sample(y.sample_pos), y.brightness) } else { (0, 0, 0) };
+                    preview_updates.insert(format!("yeelight:{ip}"), vec![[c.0, c.1, c.2]]);
+                }
+
                 // WLED DDP UDP läuft mit ~25 Hz für flüssige Raum-Animationen
-                if let Some(ref sock) = udp {
-                    for w in &cfg.wleds {
-                        if !w.enabled || w.host.trim().is_empty() {
-                            continue;
-                        }
-                        let n = w.led_count.clamp(1, 300);
-                        let mut cols = Vec::with_capacity(n);
+                for w in &cfg.wleds {
+                    let host = w.host.trim();
+                    if host.is_empty() {
+                        continue;
+                    }
+                    let n = w.led_count.clamp(1, 300);
+                    let mut cols = Vec::with_capacity(n);
+                    if w.enabled {
                         for i in 0..n {
                             let x = (w.sample_pos[0] + ((i as f32 / n.max(1) as f32) - 0.5) * 0.4).clamp(0.0, 1.0);
-                            cols.push(sample([x, w.sample_pos[1]]));
+                            cols.push(scale(sample([x, w.sample_pos[1]]), w.brightness));
                         }
-                        send_wled_ddp(sock, w.host.trim(), &cols);
+                        if let Some(ref sock) = udp {
+                            send_wled_ddp(sock, host, &cols);
+                        }
+                    } else {
+                        cols.push((0, 0, 0));
                     }
+                    let preview_len = cols.len().min(16);
+                    let mut pcols = Vec::with_capacity(preview_len);
+                    for pi in 0..preview_len {
+                        let idx = if preview_len <= 1 {
+                            0
+                        } else {
+                            (pi * (cols.len() - 1)) / (preview_len - 1)
+                        };
+                        let c = cols[idx];
+                        pcols.push([c.0, c.1, c.2]);
+                    }
+                    preview_updates.insert(format!("wled:{host}"), pcols);
+                }
+
+                if let Ok(mut rp) = eng.room_preview.lock() {
+                    rp.retain(|k, _| k.starts_with("nanoleaf:"));
+                    rp.extend(preview_updates);
                 }
 
                 // HA + Yeelight TCP gedrosselt nach sync_interval_ms + Änderungs-Schwelle
@@ -231,7 +287,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                             if !ent.enabled || ent.entity_id.trim().is_empty() {
                                 continue;
                             }
-                            let c = sample(ent.sample_pos);
+                            let c = scale(sample(ent.sample_pos), ent.brightness);
                             let prev = last_ha_sent.get(&ent.entity_id).copied();
                             if prev.is_none_or(|p| rgb_diff(p, c) >= 12 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
                                 match send_ha_rgb(&cfg.ha_url, &cfg.ha_token, &ent.entity_id, c) {
@@ -250,7 +306,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         if !y.enabled || y.ip.trim().is_empty() {
                             continue;
                         }
-                        let c = sample(y.sample_pos);
+                        let c = scale(sample(y.sample_pos), y.brightness);
                         let prev = last_yee_sent.get(&y.ip).copied();
                         if prev.is_none_or(|p| rgb_diff(p, c) >= 10 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
                             match send_yeelight_tcp(&mut yee_pool, &y.ip, c) {
@@ -269,4 +325,16 @@ pub fn start_worker(eng: Arc<Engine>) {
             }
         })
         .ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_direction_transforms_coordinates() {
+        assert_eq!(apply_direction(0.2, 0.8, "forward"), (0.2, 0.8));
+        assert!((apply_direction(0.2, 0.8, "backward").0 - 0.8).abs() < 1e-6);
+        assert_eq!(apply_direction(0.2, 0.8, "vertical"), (0.8, 0.2));
+    }
 }

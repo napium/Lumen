@@ -68,6 +68,7 @@ pub struct PreviewPacket {
     pub active_rule: Option<String>,
     pub temp_warning: bool,
     pub stealth_active: bool,
+    pub room_colors: HashMap<String, Vec<[u8; 3]>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -312,6 +313,7 @@ pub struct Engine {
     pub ui_visible: AtomicBool,
     pub stop: AtomicBool,
     pub preview_slots: Mutex<Vec<Vec<u8>>>,
+    pub room_preview: Mutex<HashMap<String, Vec<[u8; 3]>>>,
     pub fps_x10: AtomicU32,
     pub diag: Mutex<BTreeMap<String, HwDiag>>,
     pub hover_flash: RwLock<Option<(String, usize, Instant)>>,
@@ -457,6 +459,7 @@ impl Engine {
             ui_visible: AtomicBool::new(true),
             stop: AtomicBool::new(false),
             preview_slots: Mutex::new(initial_slots),
+            room_preview: Mutex::new(HashMap::new()),
             fps_x10: AtomicU32::new(0),
             diag: Mutex::new(diag_map),
             hover_flash: RwLock::new(None),
@@ -1808,6 +1811,11 @@ impl Engine {
             }
         }
         let connected_hw: Vec<String> = self.connected_hw.read().unwrap().iter().cloned().collect();
+        let room_colors = self
+            .room_preview
+            .lock()
+            .map(|m| m.clone())
+            .unwrap_or_default();
         PreviewPacket {
             rgb,
             connected_hw,
@@ -1821,6 +1829,7 @@ impl Engine {
             active_rule: self.active_rule.read().unwrap().clone(),
             temp_warning: self.temp_warning_active.load(Ordering::Relaxed),
             stealth_active: self.stealth_active.load(Ordering::Relaxed),
+            room_colors,
         }
     }
 
