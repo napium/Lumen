@@ -84,6 +84,8 @@ Direkte Ansteuerung der Hardware über **USB-HID**, **SMBus (AMD FCH)** und **GP
 
 ## 3. Vorhandene Skripte & Verwendung
 
+> Die Python-Prototypen liegen archiviert im Ordner `legacy-python/` (Sonden in `legacy-python/probes/`); die Pfade unten gelten relativ dazu. Aktiv genutzt werden nur `scripts/discover_hardware.py` und `scripts/make_icons.py`. Die Rust-Workspace `rust/` ist die Basis des Projekts.
+
 ### `scanner.py`
 Listet alle USB-HID Endpunkte für Corsair (`0x1B1C`) und Gigabyte/ITE (`0x048D`) inklusive Pfad, Interface und Usage-Details auf.
 ```powershell
@@ -166,7 +168,7 @@ Verifiziert die USB-HID Low-Level Kommunikation mit dem Lighting Node CORE (lies
 
 Wir verfolgen einen zweistufigen Ansatz:
 
-### Phase 1: Prototyping & Reverse-Engineering in Python (Aktuell)
+### Phase 1: Prototyping & Reverse-Engineering in Python (abgeschlossen, archiviert)
 * **Ziel:** Schnelle Ermittlung und Verifikation aller proprietären Byte-Pakete, Checksums, Initialisierungssequenzen und Register direkt an der realen Hardware.
 * **Vorteil:** Keine Compile-Zyklen, interaktive REPL/Tests, sofortiges Feedback bei Byte-Änderungen.
 
@@ -180,11 +182,14 @@ Wir verfolgen einen zweistufigen Ansatz:
   * Linke Sidebar: Geräte mit SVG-Icons, animierten Switches, Kalibrierung (Gamma/Weißabgleich) & Gruppenverwaltung.
   * Mitte: Interaktiver 2D-HTML5-Canvas mit echten Hardware-Silhouetten, PC-Gehäuse-Kontur, Snap-Ausrichtung, Zoom/Pan und Hover-Test-Blitz.
   * Rechte Sidebar: Effekt-Karten-Grid, Multi-Stop-Gradient-Editor, Compositor-Overlay-Ebene und Offline-Hardware-Beleuchtung.
-  * Footer: Live-FPS, klickbarer Diagnose- & Log-Button, 16-Band-Audio-Equalizer und Telemetrie-Balken.
+  * Footer: klickbarer Diagnose- & Log-Button, 16-Band-Audio-Equalizer und Telemetrie-Balken (die FPS-Anzeige wurde entfernt).
+  * Canvas: runde Lüfter, verschieb-/skalierbares PC-Chassis, dynamischer Raum für Smart-Home/Peripherie, Monitor-Zone für Screen-Sync (`screen_box`), Mehrfachauswahl und Gruppen-Drag&Drop.
 * Build: `cd rust; cargo build --release -p rgb-tauri` -> `rust\target\release\SpectraSync.exe` (enthält `requireAdministrator`-Manifest für PawnIO-RAM-Zugriff).
 * Die Aufgabe **"RGB Daemon"** in der Aufgabenplanung startet `rust\target\release\SpectraSync.exe --minimized`.
 * **Vorlage für andere PCs:** `TEMPLATE_GUIDE.md` + `scripts\discover_hardware.py` (Read-Only Hardware-Scan) + `scripts\make_icons.py` (Multi-Size-Icon-Generator).
-* Die Python-Version bleibt als Referenz im Ordner.
+* Die Python-Version bleibt als Referenz in `legacy-python/`.
+* **Plattformen:** Windows (voll), Linux (AppImage) und macOS Apple Silicon (`.dmg`; kein SMBus-RAM/AMD-GPU-I2C). CI: `.github/workflows/release.yml` und `forge.yml`.
+* **Härtung:** Cross-Origin/CSRF-Guard der lokalen API, WASM-Fuel-Limit (`50_000`), Host-Checks für Smart Home/Nanoleaf, App-Slug-Sanitizing im Build-Generator, lock-/allokationsfreier Audio-Callback (kein Knacken bei Headsets), 10-s-Backoff für offline Smart-Home-Ziele.
 
 ---
 
@@ -213,7 +218,7 @@ Alle Zusatzmodule lassen sich im Einstellungs-Reiter **Module** gezielt ein- und
   * Interaktiver Kurven-Editor + Live-RPM-Telemetrie im Cooling-Tab.
 - **Phase I – Direkte Nanoleaf-Steuerung (ohne Home Assistant):**
   * Lokale OpenAPI (`Port 16021`): 1-Klick-Pairing (`POST /api/v1/new`), Auslesen des echten Wand-Layouts (`panelLayout/layout`) und Echtzeit-UDP-Streaming (`extControl v2`, Port `60222`) inklusive Darstellung der realen Panel-Geometrie im 2D-Canvas.
-- **Phase J – Cross-Vendor-Plugin-System (OpenRGB + WASM) & „SpectraSync Forge“:**
+- **Phase J – Cross-Vendor-Plugin-System (OpenRGB + WASM) & Custom-Build-Generator (früher „SpectraSync Forge“):**
   * **OpenRGB-SDK-Bridge:** Nativer TCP-Client (Port `6742`, `ORGB`-Protokoll) bindet beliebige Dritt-Hardware (ASUS, MSI, Razer, …) direkt in Canvas & Effekte ein.
   * **Plugin-Loader (`plugins/`):** Sandboxed WebAssembly-Plugins (`.wasm` via `wasmi`) für eigene Effekte/Protokolle sowie deklarative `.rgbplugin.json` HID-Treiber.
-  * **SpectraSync Forge:** In-App-Generator & Scanner (`discover_local_hardware` / `discover.json`-Upload), automatisches Hardware-Mapping, Export von `hardware.json` + Forge-Build-Konfig und GitHub-Actions-Workflow (`.github/workflows/forge.yml`) für maßgeschneiderte Freunde-Releases.
+  * **Custom-Build-Generator:** In-App-Generator & Scanner (`discover_local_hardware` / `discover.json`-Upload), automatisches Hardware-Mapping, Export von `hardware.json` + Forge-Build-Konfig und GitHub-Actions-Workflow (`.github/workflows/forge.yml`) für maßgeschneiderte Freunde-Releases.

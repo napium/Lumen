@@ -18,7 +18,7 @@ Diese Dokumentation beschreibt alle Funktionen und Einstellungsmöglichkeiten vo
    - [6.4 Nanoleaf Direktsteuerung (ohne Home Assistant)](#64-nanoleaf-direktsteuerung-ohne-home-assistant)
    - [6.5 Erweiterte Positionierung (`sample_pos` & `led_count`)](#65-erweiterte-positionierung-sample_pos--led_count)
 7. [Automatisierung, Schutz & Lokale HTTP-API](#7-automatisierung-schutz--lokale-http-api)
-8. [OpenRGB Bridge, Plugins (WASM / HID-JSON) & Forge](#8-openrgb-bridge-plugins-wasm--hid-json--forge)
+8. [OpenRGB Bridge, Plugins (WASM / HID-JSON) & Custom-Build-Generator](#8-openrgb-bridge-plugins-wasm--hid-json--custom-build-generator)
 9. [Konfigurationsdateien, Logs & Fehlerbehebung](#9-konfigurationsdateien-logs--fehlerbehebung)
 
 ---
@@ -31,17 +31,21 @@ SpectraSync ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
   - **Profil-Auswahl & „Speichern als…“:** Schneller Wechsel zwischen gespeicherten Profilen (z. B. *Standard*, *Gaming*, *Arbeit / Warmweiß*, *Stealth / Aus*).
   - **Profil-Menü (`•••`):** *Duplizieren*, *Umbenennen*, *JSON exportieren* (Text zum Kopieren/Teilen), *JSON importieren* und *Profil löschen*.
   - **Rückgängig / Wiederholen (`↩` / `↪`):** Alternativ über `Strg+Z` und `Strg+Y`.
-  - **Zahnrad-Symbol (`⚙`):** Öffnet das Einstellungs-Fenster (Allgemein, Module, Automatisierung, Cooling, Smart Home, Nanoleaf, Plugins & Forge).
+  - **Zahnrad-Symbol (`⚙`):** Öffnet das Einstellungs-Fenster (Allgemein, Module, Automatisierung, Cooling, Smart Home, Nanoleaf, Plugins & Build-Generator). Dort lässt sich auch die Sprache (DE/EN) umschalten und nach Updates suchen.
 - **Linke Sidebar (Hardware & Zonen):**
   - **Global / Offline:** Wechselt im rechten Inspector zwischen den globalen Live-Einstellungen und der *Offline-Beleuchtung* (ohne laufende App).
-  - **Zonen / Gruppen (`+ Gruppe`):** Beliebige Gruppen anlegen, umbenennen (`✎`) oder löschen (`✕`).
-  - **Geräte (`↻ Erkennen`):** Zeigt Status-Punkt (online/getrennt), aktiven An/Aus-Schalter, Helligkeitsregler und Zuweisung (*Global*, *Gruppe* oder *Eigener Effekt*).
+  - **Zonen / Gruppen (`+ Gruppe`):** Beliebige Gruppen anlegen, umbenennen (`✎`) oder löschen (`✕`). Pro Gruppe lässt sich der **Audio-Visualizer ausklammern**.
+  - **Geräte (`↻ Erkennen`):** Zeigt Status-Punkt (online/getrennt), aktiven An/Aus-Schalter, Helligkeitsregler und Zuweisung (*Global*, *Gruppe* oder *Eigener Effekt*; ein eigener Effekt lässt sich wieder entfernen). Mit `Shift`/`Strg` werden mehrere Geräte markiert und per Drag & Drop gemeinsam in eine Gruppe verschoben – das gilt auch für Smart-Home- und Nanoleaf-Geräte.
+  - **Szenen:** 1-Klick-Szenen-Galerie für schnelle Looks.
 - **Mitte (2D-Live-Canvas):**
-  - **Verschieben:** Karten per Drag & Drop wie im eigenen PC-Gehäuse anordnen. Effekte (Wellen, Regenbogen, Audio, Ambilight) richten sich direkt nach diesen Positionen.
+  - **Verschieben:** Karten per Drag & Drop wie im eigenen PC-Gehäuse anordnen. Effekte (Wellen, Regenbogen, Audio, Ambilight) richten sich direkt nach diesen Positionen. Das PC-Gehäuse selbst lässt sich verschieben und in der Größe anpassen.
+  - **Raum:** Sobald Smart-Home-Lampen, Nanoleaf, Peripherie (Tastatur, Maus, Controller) oder ein Monitor vorhanden sind, erscheint um das Gehäuse ein Raum mit Platz für diese Geräte.
+  - **Monitor-Zone (Screen-Sync):** Über den Monitor-Schalter erscheint ein verschieb- und skalierbarer Bildschirm mit Live-Vorschau. Beim Effekt *Screen-Sync (Ambilight)* färbt sich jede LED und Lampe nach dem Bildschirmbereich, der ihrer Position im Canvas entspricht – platziere Leuchten also dort, wo sie real zum Monitor stehen.
+  - **Mehrfachauswahl & Kontextmenü:** Auswahlrechteck für mehrere Geräte, Rechtsklick öffnet ein Kontextmenü.
   - **LEDs auswählen:** Klick auf eine LED oder Ziehen eines Auswahlrechtecks (mit `Shift` oder `Strg` additiv; `Strg+A` wählt alle LEDs des aktiven Geräts, `Entf` setzt Einzelfarben zurück).
   - **Werkzeuge:** *Gehäuse* (PC-Kontur), *Snap* (Ausrichtung an anderen Karten), *Hover-Test* (lässt jede berührte LED kurz weiß aufblitzen, ideal zum Zuordnen unbekannter Strips/Header), *Zoom* (Mausrad, Mittelklick zum Verschieben, Button `100%` zum Zurücksetzen).
 - **Fußzeile (Statusbar):**
-  - Zeigt Render-FPS, verbundene Controller (Klick öffnet **Hardware-Diagnose & Protokoll** inkl. Schreib-Latenzen und `SpectraSync.log`), aktiven Status (Regel / Audio / Stealth), Mini-Equalizer sowie Live-Sensoren (CPU, GPU, RAM, Wassertemperatur).
+  - Zeigt verbundene Controller (Klick öffnet **Hardware-Diagnose & Protokoll** inkl. Schreib-Latenzen und `SpectraSync.log`), aktiven Status (Regel / Audio / Stealth), Mini-Equalizer sowie Live-Sensoren (CPU, GPU, RAM, Wassertemperatur).
 - **System-Tray:**
   - Schließen (`✕`) minimiert SpectraSync in den Tray (Fenstergröße & Position werden gemerkt).
   - Rechtsklick auf das Tray-Icon bietet *Öffnen*, *Auto-Audio* (Checkmark), *Alle LEDs aus (Stealth)*, Profil-Schnellwechsel und *Beenden*.
@@ -112,7 +116,7 @@ Klicke links oben auf **Offline**, um festzulegen, was beim Booten oder nach dem
 Im Einstellungs-Fenster (`⚙` oben rechts) stehen je nach aktivierten Modulen verschiedene Tabs bereit:
 
 ### Tab „Allgemein“
-- **Autostart:** Richtet unter Windows eine Aufgabenplanungs-Aufgabe (`RGB Daemon`) mit `--minimized` und höchsten Rechten ein (Adminrechte erforderlich; unter Linux eine `.desktop`-Datei unter `~/.config/autostart/`).
+- **Autostart:** Richtet unter Windows eine Aufgabenplanungs-Aufgabe (`RGB Daemon`) mit `--minimized` und höchsten Rechten ein (Adminrechte erforderlich; unter Linux eine `.desktop`-Datei unter `~/.config/autostart/`, unter macOS ein LaunchAgent).
 - **Hardware-Beleuchtung beim Beenden:** Steuert das Exit-Verhalten (Offline-Beleuchtung vs. alles aus).
 - **Neue Hardware automatisch testen:** Führt beim Scan für neu erkannte Geräte automatisch den RGBW-Test aus.
 - **Auto-Audio (pro Profil):**
@@ -130,7 +134,7 @@ Hier lassen sich optionale Subsysteme komplett abschalten (deaktivierte Module s
 - *Nanoleaf Direktsteuerung*
 - *OpenRGB SDK Bridge*
 - *WASM & HID-JSON Plugins*
-- *SpectraSync Forge*
+- *Custom-Build-Generator*
 - *Lokale HTTP-API (Port 27182)*
 
 ---
@@ -279,7 +283,7 @@ Ideal für **Elgato Stream Deck** (Website-/HTTP-Request-Plugin), Batch-Skripte 
 
 ---
 
-## 8. OpenRGB Bridge, Plugins (WASM / HID-JSON) & Forge
+## 8. OpenRGB Bridge, Plugins (WASM / HID-JSON) & Custom-Build-Generator
 
 *(Tab **Plugins & Bridge**)*
 
@@ -294,8 +298,8 @@ Klicke auf **`Beispiel-Plugins anlegen`** und **`Plugin-Ordner öffnen`**, um Vo
 - **WASM-Effekte (`.wasm`):** Sandbox-Ausführung über `wasmi`. Das WASM-Modul exportiert `render(t_ms: i32, x_0_1000: i32, y_0_1000: i32) -> i32` (Rückgabe `0x00RRGGBB`). Aktiviert wird ein WASM-Effekt im Profil-JSON über `"effect": "wasm:<dateiname_ohne_endung>"` (für HID-JSON-Plugins).
 - Einzelne Plugins lassen sich im UI per Checkbox deaktivieren (`disabled_plugins`).
 
-### SpectraSync Forge
-Hilfswerkzeug für maßgeschneiderte Builds für andere PCs:
+### Custom-Build-Generator (früher „Forge“)
+Hilfswerkzeug, um eine maßgeschneiderte SpectraSync-Version für einen anderen PC bauen zu lassen. Im Dialog steht ein Erklärungstext; die Felder (z. B. Anzahl LEDs pro Lüfter) sind beschriftet:
 - Analysiert entweder **diesen PC** oder ein eingefügtes JSON von `python scripts/discover_hardware.py --json`.
 - Ermittelt passende Treiber, listet nicht direkt unterstützte USB-HID-Geräte auf (aktiviert ggf. automatisch die OpenRGB Bridge), erstellt ein passendes `hardware.json` + `forge_plan.json` und erzeugt den fertigen `gh workflow run forge.yml ...`-Befehl.
 
@@ -303,11 +307,13 @@ Hilfswerkzeug für maßgeschneiderte Builds für andere PCs:
 
 ## 9. Konfigurationsdateien, Logs & Fehlerbehebung
 
-### Wichtige Dateien (im Projekt-/Arbeitsordner)
+### Wichtige Dateien (neben der `.exe`)
+SpectraSync sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die übergeordneten Ordner; die übrigen Dateien liegen im selben Ordner. Es wird nichts in `%AppData%` abgelegt – zum Umziehen reicht es, die Dateien mitzunehmen.
+
 | Datei | Inhalt |
 | :--- | :--- |
 | `rgb_profiles.json` | Hauptspeicher: Profile, Gruppen, Geräte-Overrides, Kalibrierung, Offline-Beleuchtung, Automatisierung, Module, Smart Home, Cooling, Nanoleaf, Fensterposition. |
-| `rgb_config.json` | Kompatibilitätsdatei für CLI-Daemon / Python-Referenzskripte (wird beim Speichern automatisch synchronisiert). |
+| `rgb_config.json` | Kompatibilitätsdatei für CLI-Daemon / Python-Referenzskripte (`legacy-python/`) (wird beim Speichern automatisch synchronisiert). |
 | `hardware.json` | Optionaler Export der Canvas-Karten und LED-Offsets (wird beim Start bevorzugt geladen, falls vorhanden). |
 | `SpectraSync.log` | Rotierendes Diagnose-Protokoll (max. 512 KB + `.log.1`, auch im Diagnose-Modal einsehbar). |
 | `plugins/` | Ordner für `.rgbplugin.json`- und `.wasm`-Dateien. |

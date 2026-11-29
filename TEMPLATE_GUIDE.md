@@ -92,6 +92,7 @@ Die Zuordnung zwischen physischen Controllern (`hw_id`) und verschiebbaren 2D-Ka
    ```powershell
    python scripts\make_icons.py
    ```
+   (erzeugt `.ico`, `.png`, `.icns` und `ui\logo.png`; Python-Prototypen liegen in `legacy-python\`, die Rust-Workspace `rust\` ist die Basis.)
 3. **Standard-Profile anpassen:** `rust\rgb-tauri\src\state.rs` (`ProfileStore::default()`).
 4. **Release bauen:**
    ```powershell
