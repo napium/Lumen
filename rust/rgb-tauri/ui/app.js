@@ -312,6 +312,7 @@ function getRoomNodes() {
         sub: ent.entity_id,
         badge: "Home Assistant",
         enabled: ent.enabled !== false,
+        group: ent.group || "",
         sample_pos: Array.isArray(ent.sample_pos) && ent.sample_pos.length >= 2 ? ent.sample_pos : [0.5, 0.5],
         previewKey: `ha:${ent.entity_id}`,
         raw: ent,
@@ -327,6 +328,7 @@ function getRoomNodes() {
         sub: y.ip,
         badge: "Yeelight",
         enabled: y.enabled !== false,
+        group: y.group || "",
         sample_pos: Array.isArray(y.sample_pos) && y.sample_pos.length >= 2 ? y.sample_pos : [0.5, 0.5],
         previewKey: `yeelight:${y.ip}`,
         raw: y,
@@ -342,6 +344,7 @@ function getRoomNodes() {
         sub: `${w.host} · ${w.led_count || 60} LEDs`,
         badge: "WLED",
         enabled: w.enabled !== false,
+        group: w.group || "",
         sample_pos: Array.isArray(w.sample_pos) && w.sample_pos.length >= 2 ? w.sample_pos : [0.5, 0.2],
         previewKey: `wled:${w.host}`,
         raw: w,
@@ -359,6 +362,7 @@ function getRoomNodes() {
         sub: `${nd.ip} · ${nd.panels.length} Panels`,
         badge: "Nanoleaf",
         enabled: nd.enabled !== false,
+        group: nd.group || "",
         sample_pos: Array.isArray(nd.sample_pos) && nd.sample_pos.length >= 2 ? nd.sample_pos : [0.5, 0.25],
         previewKey: `nanoleaf:${nd.id}`,
         raw: nd,
@@ -430,11 +434,14 @@ function renderSidebarLeft() {
     empty.textContent = "Keine Gruppen angelegt";
     groupList.appendChild(empty);
   } else {
+    const allRoomNodes = getRoomNodes();
     for (const gname of groupNames) {
       const card = document.createElement("div");
       card.className = "group-card" + (scope.kind === "group" && scope.name === gname ? " selected" : "");
       card.dataset.groupName = gname;
-      const members = devices.filter((d) => (prof.devices[d.id]?.group || "") === gname).length;
+      const hwMembers = devices.filter((d) => (prof.devices[d.id]?.group || "") === gname).length;
+      const roomMembers = allRoomNodes.filter((n) => (n.group || "") === gname).length;
+      const members = hwMembers + roomMembers;
 
       const left = document.createElement("div");
       left.innerHTML = `<div style="font-weight:500">${escHtml(gname)}</div><div style="color:var(--dim);font-size:10.5px">${members} Geräte</div>`;
@@ -631,7 +638,8 @@ function renderSidebarLeft() {
       meta.className = "dev-meta";
       const px = Math.round(node.sample_pos[0] * 100);
       const py = Math.round(node.sample_pos[1] * 100);
-      meta.innerHTML = `<span>${escHtml(node.badge)}</span><span class="mono" data-room-pos="${escHtml(node.previewKey)}">${px}% · ${py}%</span>`;
+      const rightTxt = node.group ? `Gruppe: ${escHtml(node.group)}` : `${px}% · ${py}%`;
+      meta.innerHTML = `<span>${escHtml(node.badge)}</span><span class="mono" data-room-pos="${escHtml(node.previewKey)}">${rightTxt}</span>`;
 
       card.append(row, meta);
       card.onclick = () => {
@@ -872,6 +880,30 @@ function renderRoomNodeInspector(title, body) {
   };
   enToggle.append(enChk, document.createTextNode("Mit Effekt synchronisieren (Aktiv)"));
   body.appendChild(enToggle);
+
+  const prof = activeProfile();
+  const grpField = document.createElement("div");
+  grpField.className = "field";
+  grpField.innerHTML = `<label><span>Gruppe / Zone</span></label>`;
+  const grpSel = document.createElement("select");
+  const optNone = document.createElement("option");
+  optNone.value = "";
+  optNone.textContent = "Keine (Global)";
+  grpSel.appendChild(optNone);
+  for (const g of Object.keys(prof.groups)) {
+    const o = document.createElement("option");
+    o.value = g;
+    o.textContent = g;
+    if ((node.raw.group || "") === g) o.selected = true;
+    grpSel.appendChild(o);
+  }
+  grpSel.onchange = async () => {
+    node.raw.group = grpSel.value;
+    await saveRoomTarget(node.nodeType);
+    renderSidebarLeft();
+  };
+  grpField.appendChild(grpSel);
+  body.appendChild(grpField);
 
   const defaultBr = node.nodeType === "nanoleaf" ? 200 : 255;
   body.appendChild(
@@ -3450,7 +3482,7 @@ window.addEventListener("mousemove", (e) => {
     listDrag.targetGlobal = false;
 
     // Prüfen, ob über eine Gruppen-Karte (oder Global-Button) gezogen wird
-    if (listDrag.group === "hardware") {
+    if (listDrag.group === "hardware" || listDrag.group === "room") {
       const under = document.elementFromPoint(e.clientX, e.clientY);
       const grpCard = under && under.closest(".group-card[data-group-name]");
       if (grpCard) {
@@ -3459,7 +3491,11 @@ window.addEventListener("mousemove", (e) => {
         return;
       }
       const globalBtn = under && under.closest("#btn-global-scope");
-      if (globalBtn && deviceConfig(listDrag.key).group) {
+      const hasGroup =
+        listDrag.group === "hardware"
+          ? Boolean(deviceConfig(listDrag.key).group)
+          : Boolean(getRoomNodes().find((n) => n.previewKey === listDrag.key)?.group);
+      if (globalBtn && hasGroup) {
         globalBtn.classList.add("drop-target");
         listDrag.targetGlobal = true;
         return;
@@ -3644,38 +3680,58 @@ window.addEventListener("mouseup", async () => {
       suppressNextListClick = true;
       setTimeout(() => { suppressNextListClick = false; }, 50);
       clearListDragUi();
-      if (st.targetGroup && st.group === "hardware") {
+      if (st.targetGroup && (st.group === "hardware" || st.group === "room")) {
         try {
-          pushUndoSnapshot(activeProfile());
-          const ids = st.dragIds && st.dragIds.length > 0 ? st.dragIds : [st.key];
-          for (const id of ids) {
-            store = await invoke("set_device_settings", { deviceId: id, group: st.targetGroup });
-          }
-          renderAll();
-          if (ids.length > 1) {
-            toast(`${ids.length} Geräte → Gruppe "${st.targetGroup}"`);
+          if (st.group === "hardware") {
+            pushUndoSnapshot(activeProfile());
+            const ids = st.dragIds && st.dragIds.length > 0 ? st.dragIds : [st.key];
+            for (const id of ids) {
+              store = await invoke("set_device_settings", { deviceId: id, group: st.targetGroup });
+            }
+            renderAll();
+            if (ids.length > 1) {
+              toast(`${ids.length} Geräte → Gruppe "${st.targetGroup}"`);
+            } else {
+              const devLbl = devices.find((d) => d.id === ids[0])?.label || ids[0];
+              toast(`${devLbl} → Gruppe "${st.targetGroup}"`);
+            }
           } else {
-            const devLbl = devices.find((d) => d.id === ids[0])?.label || ids[0];
-            toast(`${devLbl} → Gruppe "${st.targetGroup}"`);
+            const rn = getRoomNodes().find((n) => n.previewKey === st.key);
+            if (rn) {
+              rn.raw.group = st.targetGroup;
+              await saveRoomTarget(rn.nodeType);
+              renderAll();
+              toast(`${rn.label} → Gruppe "${st.targetGroup}"`);
+            }
           }
         } catch (err) {
           toast(String(err), "err");
         }
         return;
       }
-      if (st.targetGlobal && st.group === "hardware") {
+      if (st.targetGlobal && (st.group === "hardware" || st.group === "room")) {
         try {
-          pushUndoSnapshot(activeProfile());
-          const ids = st.dragIds && st.dragIds.length > 0 ? st.dragIds : [st.key];
-          for (const id of ids) {
-            store = await invoke("set_device_settings", { deviceId: id, group: "" });
-          }
-          renderAll();
-          if (ids.length > 1) {
-            toast(`${ids.length} Geräte aus Gruppe entfernt`);
+          if (st.group === "hardware") {
+            pushUndoSnapshot(activeProfile());
+            const ids = st.dragIds && st.dragIds.length > 0 ? st.dragIds : [st.key];
+            for (const id of ids) {
+              store = await invoke("set_device_settings", { deviceId: id, group: "" });
+            }
+            renderAll();
+            if (ids.length > 1) {
+              toast(`${ids.length} Geräte aus Gruppe entfernt`);
+            } else {
+              const devLbl = devices.find((d) => d.id === ids[0])?.label || ids[0];
+              toast(`${devLbl} aus Gruppe entfernt`);
+            }
           } else {
-            const devLbl = devices.find((d) => d.id === ids[0])?.label || ids[0];
-            toast(`${devLbl} aus Gruppe entfernt`);
+            const rn = getRoomNodes().find((n) => n.previewKey === st.key);
+            if (rn) {
+              rn.raw.group = "";
+              await saveRoomTarget(rn.nodeType);
+              renderAll();
+              toast(`${rn.label} aus Gruppe entfernt`);
+            }
           }
         } catch (err) {
           toast(String(err), "err");

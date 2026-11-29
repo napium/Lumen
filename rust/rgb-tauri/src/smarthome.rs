@@ -1,10 +1,11 @@
 use crate::engine::Engine;
 use crate::logger;
+use crate::state::EffectConfig;
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::{parse_color, scale, Rgb};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::net::{TcpStream, UdpSocket};
 use std::sync::atomic::Ordering;
@@ -158,8 +159,7 @@ pub fn start_worker(eng: Arc<Engine>) {
     std::thread::Builder::new()
         .name("rgb-smarthome".into())
         .spawn(move || {
-            let mut cached_key = String::new();
-            let mut cached_fx: Option<Boxed> = None;
+            let mut fx_cache: HashMap<String, Option<Boxed>> = HashMap::new();
             let mut last_ha_sent: HashMap<String, Rgb> = HashMap::new();
             let mut last_yee_sent: HashMap<String, Rgb> = HashMap::new();
             let mut yee_pool: HashMap<String, TcpStream> = HashMap::new();
@@ -168,22 +168,19 @@ pub fn start_worker(eng: Arc<Engine>) {
             let t0 = Instant::now();
 
             while !eng.stop.load(Ordering::Relaxed) {
-                let (enabled, stealth, audio_on, cfg, eff_cfg) = {
+                let (enabled, stealth, audio_on, cfg, global_eff, groups_eff, audio_mode) = {
                     let st = eng.store.read().unwrap();
                     let p = st.active();
-                    let mut eff = p.global.clone();
-                    if eng.audio_active.load(Ordering::Relaxed) {
-                        eff.effect = p.audio_mode.clone();
-                    }
                     (
                         st.modules.smarthome,
                         eng.stealth_active.load(Ordering::Relaxed),
                         eng.audio_active.load(Ordering::Relaxed),
                         st.smarthome.clone(),
-                        eff,
+                        p.global.clone(),
+                        p.groups.clone(),
+                        p.audio_mode.clone(),
                     )
                 };
-                let _ = audio_on;
 
                 if !enabled || (cfg.ha_entities.is_empty() && cfg.yeelights.is_empty() && cfg.wleds.is_empty()) {
                     yee_pool.clear();
@@ -195,29 +192,46 @@ pub fn start_worker(eng: Arc<Engine>) {
                 }
                 yee_pool.retain(|ip, _| cfg.yeelights.iter().any(|y| y.enabled && y.ip.trim() == ip));
 
-                let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
-                if key != cached_key || cached_fx.is_none() {
-                    let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
-                    let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
-                    cached_fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
-                    cached_key = key;
-                }
+                let resolve_eff = |grp: &str| -> EffectConfig {
+                    let mut eff = if !grp.is_empty() {
+                        groups_eff.get(grp).cloned().unwrap_or_else(|| global_eff.clone())
+                    } else {
+                        global_eff.clone()
+                    };
+                    if audio_on {
+                        eff.effect = audio_mode.clone();
+                        eff.brightness = global_eff.brightness;
+                    }
+                    eff
+                };
 
                 let t = t0.elapsed().as_secs_f32();
-                let sample = |pos: [f32; 2]| -> Rgb {
+                let mut sample = |pos: [f32; 2], grp: &str, dev_br: u8| -> Rgb {
                     if stealth {
                         return (0, 0, 0);
                     }
-                    if let Some(fx) = &cached_fx {
+                    let eff_cfg = resolve_eff(grp);
+                    let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
+                    if !fx_cache.contains_key(&key) {
+                        if fx_cache.len() > 24 {
+                            fx_cache.clear();
+                        }
+                        let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
+                        let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
+                        fx_cache.insert(key.clone(), effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS));
+                    }
+                    if let Some(Some(fx)) = fx_cache.get(&key) {
                         let x0 = pos[0].clamp(0.0, 1.0);
                         let y0 = (1.0 - pos[1]).clamp(0.0, 1.0);
                         let (rx, ry) = apply_direction(x0, y0, &eff_cfg.direction);
                         let c = fx(t, rx, ry, "room");
-                        scale(c, eff_cfg.brightness)
+                        let combined_br = ((eff_cfg.brightness as u16 * dev_br as u16) / 255) as u8;
+                        scale(c, combined_br)
                     } else {
                         (0, 0, 0)
                     }
                 };
+                let _ = &BTreeMap::<String, EffectConfig>::new;
 
                 let mut preview_updates: HashMap<String, Vec<[u8; 3]>> = HashMap::new();
 
@@ -226,7 +240,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                     if eid.is_empty() {
                         continue;
                     }
-                    let c = if ent.enabled { scale(sample(ent.sample_pos), ent.brightness) } else { (0, 0, 0) };
+                    let c = if ent.enabled { sample(ent.sample_pos, &ent.group, ent.brightness) } else { (0, 0, 0) };
                     preview_updates.insert(format!("ha:{eid}"), vec![[c.0, c.1, c.2]]);
                 }
 
@@ -235,7 +249,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                     if ip.is_empty() {
                         continue;
                     }
-                    let c = if y.enabled { scale(sample(y.sample_pos), y.brightness) } else { (0, 0, 0) };
+                    let c = if y.enabled { sample(y.sample_pos, &y.group, y.brightness) } else { (0, 0, 0) };
                     preview_updates.insert(format!("yeelight:{ip}"), vec![[c.0, c.1, c.2]]);
                 }
 
@@ -250,7 +264,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                     if w.enabled {
                         for i in 0..n {
                             let x = (w.sample_pos[0] + ((i as f32 / n.max(1) as f32) - 0.5) * 0.4).clamp(0.0, 1.0);
-                            cols.push(scale(sample([x, w.sample_pos[1]]), w.brightness));
+                            cols.push(sample([x, w.sample_pos[1]], &w.group, w.brightness));
                         }
                         if let Some(ref sock) = udp {
                             send_wled_ddp(sock, host, &cols);
@@ -287,7 +301,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                             if !ent.enabled || ent.entity_id.trim().is_empty() {
                                 continue;
                             }
-                            let c = scale(sample(ent.sample_pos), ent.brightness);
+                            let c = sample(ent.sample_pos, &ent.group, ent.brightness);
                             let prev = last_ha_sent.get(&ent.entity_id).copied();
                             if prev.is_none_or(|p| rgb_diff(p, c) >= 12 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
                                 match send_ha_rgb(&cfg.ha_url, &cfg.ha_token, &ent.entity_id, c) {
@@ -306,7 +320,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         if !y.enabled || y.ip.trim().is_empty() {
                             continue;
                         }
-                        let c = scale(sample(y.sample_pos), y.brightness);
+                        let c = sample(y.sample_pos, &y.group, y.brightness);
                         let prev = last_yee_sent.get(&y.ip).copied();
                         if prev.is_none_or(|p| rgb_diff(p, c) >= 10 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
                             match send_yeelight_tcp(&mut yee_pool, &y.ip, c) {

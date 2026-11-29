@@ -352,6 +352,7 @@ pub struct HaEntityTarget {
     pub label: String,
     pub enabled: bool,
     pub brightness: u8,
+    pub group: String,
     /// Canvas X/Y-Sampling-Position (0..1)
     pub sample_pos: [f32; 2],
 }
@@ -363,6 +364,7 @@ impl Default for HaEntityTarget {
             label: String::new(),
             enabled: true,
             brightness: 255,
+            group: String::new(),
             sample_pos: [0.5, 0.5],
         }
     }
@@ -375,6 +377,7 @@ pub struct YeelightTarget {
     pub name: String,
     pub enabled: bool,
     pub brightness: u8,
+    pub group: String,
     pub sample_pos: [f32; 2],
 }
 
@@ -385,6 +388,7 @@ impl Default for YeelightTarget {
             name: "Yeelight".into(),
             enabled: true,
             brightness: 255,
+            group: String::new(),
             sample_pos: [0.5, 0.5],
         }
     }
@@ -398,6 +402,7 @@ pub struct WledTarget {
     pub led_count: usize,
     pub enabled: bool,
     pub brightness: u8,
+    pub group: String,
     pub sample_pos: [f32; 2],
 }
 
@@ -409,6 +414,7 @@ impl Default for WledTarget {
             led_count: 60,
             enabled: true,
             brightness: 255,
+            group: String::new(),
             sample_pos: [0.5, 0.2],
         }
     }
@@ -495,6 +501,7 @@ pub struct NanoleafDeviceConfig {
     pub token: String,
     pub enabled: bool,
     pub brightness: u8,
+    pub group: String,
     pub sample_pos: [f32; 2],
     pub panels: Vec<NanoleafPanel>,
 }
@@ -508,6 +515,7 @@ impl Default for NanoleafDeviceConfig {
             token: String::new(),
             enabled: true,
             brightness: 200,
+            group: String::new(),
             sample_pos: [0.5, 0.25],
             panels: Vec::new(),
         }

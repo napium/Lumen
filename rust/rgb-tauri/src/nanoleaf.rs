@@ -142,6 +142,7 @@ pub fn pair_and_load(ip: &str, token: Option<&str>) -> Result<NanoleafDeviceConf
         token: tok,
         enabled: true,
         brightness: 200,
+        group: String::new(),
         sample_pos: [0.5, 0.25],
         panels,
     })
@@ -151,25 +152,23 @@ pub fn start_worker(eng: Arc<Engine>) {
     std::thread::Builder::new()
         .name("rgb-nanoleaf".into())
         .spawn(move || {
-            let mut cached_key = String::new();
-            let mut cached_fx: Option<Boxed> = None;
+            let mut fx_cache: HashMap<String, Option<Boxed>> = HashMap::new();
             let mut ext_enabled: HashMap<String, Instant> = HashMap::new();
             let udp = UdpSocket::bind("0.0.0.0:0").ok();
             let t0 = Instant::now();
 
             while !eng.stop.load(Ordering::Relaxed) {
-                let (enabled, stealth, devs, eff_cfg) = {
+                let (enabled, stealth, audio_on, devs, global_eff, groups_eff, audio_mode) = {
                     let st = eng.store.read().unwrap();
                     let p = st.active();
-                    let mut eff = p.global.clone();
-                    if eng.audio_active.load(Ordering::Relaxed) {
-                        eff.effect = p.audio_mode.clone();
-                    }
                     (
                         st.modules.nanoleaf,
                         eng.stealth_active.load(Ordering::Relaxed),
+                        eng.audio_active.load(Ordering::Relaxed),
                         st.nanoleaf.devices.clone(),
-                        eff,
+                        p.global.clone(),
+                        p.groups.clone(),
+                        p.audio_mode.clone(),
                     )
                 };
 
@@ -181,27 +180,39 @@ pub fn start_worker(eng: Arc<Engine>) {
                     continue;
                 }
 
-                let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
-                if key != cached_key || cached_fx.is_none() {
-                    let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
-                    let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
-                    cached_fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
-                    cached_key = key;
-                }
-
                 let t = t0.elapsed().as_secs_f32();
                 let mut nano_preview: HashMap<String, Vec<[u8; 3]>> = HashMap::new();
                 for nd in &devs {
                     if !nd.enabled || nd.panels.is_empty() {
                         continue;
                     }
+                    let mut eff_cfg = if !nd.group.is_empty() {
+                        groups_eff.get(&nd.group).cloned().unwrap_or_else(|| global_eff.clone())
+                    } else {
+                        global_eff.clone()
+                    };
+                    if audio_on {
+                        eff_cfg.effect = audio_mode.clone();
+                        eff_cfg.brightness = global_eff.brightness;
+                    }
+                    let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
+                    if !fx_cache.contains_key(&key) {
+                        if fx_cache.len() > 24 {
+                            fx_cache.clear();
+                        }
+                        let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
+                        let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
+                        fx_cache.insert(key.clone(), effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS));
+                    }
+                    let fx_opt = fx_cache.get(&key).and_then(|o| o.as_ref());
+
                     let br = ((eff_cfg.brightness as u16 * nd.brightness as u16) / 255) as u8;
                     let mut pcols = Vec::with_capacity(nd.panels.len());
                     let mut frame = Vec::with_capacity(nd.panels.len());
                     for p in &nd.panels {
                         let rgb = if stealth {
                             (0, 0, 0)
-                        } else if let Some(fx) = &cached_fx {
+                        } else if let Some(fx) = fx_opt {
                             let x0 = (nd.sample_pos[0] + (p.x - 0.5) * 0.35).clamp(0.0, 1.0);
                             let y0 = (1.0 - (nd.sample_pos[1] + (p.y - 0.5) * 0.30)).clamp(0.0, 1.0);
                             let (rx, ry) = match eff_cfg.direction.as_str() {

@@ -380,6 +380,26 @@ fn rename_group(state: State<'_, AppHandleState>, old_name: String, new_name: St
                 d.group = new_name.clone();
             }
         }
+        for e in &mut st.smarthome.ha_entities {
+            if e.group == old_name {
+                e.group = new_name.clone();
+            }
+        }
+        for y in &mut st.smarthome.yeelights {
+            if y.group == old_name {
+                y.group = new_name.clone();
+            }
+        }
+        for w in &mut st.smarthome.wleds {
+            if w.group == old_name {
+                w.group = new_name.clone();
+            }
+        }
+        for n in &mut st.nanoleaf.devices {
+            if n.group == old_name {
+                n.group = new_name.clone();
+            }
+        }
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
@@ -394,6 +414,26 @@ fn delete_group(state: State<'_, AppHandleState>, name: String) -> Result<Profil
         for d in active.devices.values_mut() {
             if d.group == name {
                 d.group.clear();
+            }
+        }
+        for e in &mut st.smarthome.ha_entities {
+            if e.group == name {
+                e.group.clear();
+            }
+        }
+        for y in &mut st.smarthome.yeelights {
+            if y.group == name {
+                y.group.clear();
+            }
+        }
+        for w in &mut st.smarthome.wleds {
+            if w.group == name {
+                w.group.clear();
+            }
+        }
+        for n in &mut st.nanoleaf.devices {
+            if n.group == name {
+                n.group.clear();
             }
         }
     }
