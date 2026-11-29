@@ -1,0 +1,325 @@
+# SpectraSync – Benutzerhandbuch & Konfigurations-Dokumentation
+
+Diese Dokumentation beschreibt alle Funktionen und Einstellungsmöglichkeiten von **SpectraSync** (`SpectraSync.exe`) – von Effekten, Hardware-Erkennung und Lüfterkurven bis hin zu **Smart Home (Home Assistant, Yeelight, WLED, Nanoleaf)**, **Automatisierungsregeln**, **HTTP-API** und **Plugins**.
+
+---
+
+## Inhaltsverzeichnis
+
+1. [Oberfläche & Grundbedienung](#1-oberfläche--grundbedienung)
+2. [Effekte, Ebenen (Compositor) & Farbkalibrierung](#2-effekte-ebenen-compositor--farbkalibrierung)
+3. [Hardware-Erkennung, Gerätetest & Offline-Beleuchtung](#3-hardware-erkennung-gerätetest--offline-beleuchtung)
+4. [Allgemeine Einstellungen & Module](#4-allgemeine-einstellungen--module)
+5. [H150i Cooling & Lüfterkurven](#5-h150i-cooling--lüfterkurven)
+6. [Smart Home & Raumlicht (Ausführliche Anleitung)](#6-smart-home--raumlicht-ausführliche-anleitung)
+   - [6.1 Home Assistant (REST API)](#61-home-assistant-rest-api)
+   - [6.2 Yeelight direkt im LAN (TCP)](#62-yeelight-direkt-im-lan-tcp)
+   - [6.3 WLED über DDP (UDP Echtzeit)](#63-wled-über-ddp-udp-echtzeit)
+   - [6.4 Nanoleaf Direktsteuerung (ohne Home Assistant)](#64-nanoleaf-direktsteuerung-ohne-home-assistant)
+   - [6.5 Erweiterte Positionierung (`sample_pos` & `led_count`)](#65-erweiterte-positionierung-sample_pos--led_count)
+7. [Automatisierung, Schutz & Lokale HTTP-API](#7-automatisierung-schutz--lokale-http-api)
+8. [OpenRGB Bridge, Plugins (WASM / HID-JSON) & Forge](#8-openrgb-bridge-plugins-wasm--hid-json--forge)
+9. [Konfigurationsdateien, Logs & Fehlerbehebung](#9-konfigurationsdateien-logs--fehlerbehebung)
+
+---
+
+## 1. Oberfläche & Grundbedienung
+
+SpectraSync ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
+
+- **Kopfzeile (Topbar):**
+  - **Profil-Auswahl & „Speichern als…“:** Schneller Wechsel zwischen gespeicherten Profilen (z. B. *Standard*, *Gaming*, *Arbeit / Warmweiß*, *Stealth / Aus*).
+  - **Profil-Menü (`•••`):** *Duplizieren*, *Umbenennen*, *JSON exportieren* (Text zum Kopieren/Teilen), *JSON importieren* und *Profil löschen*.
+  - **Rückgängig / Wiederholen (`↩` / `↪`):** Alternativ über `Strg+Z` und `Strg+Y`.
+  - **Zahnrad-Symbol (`⚙`):** Öffnet das Einstellungs-Fenster (Allgemein, Module, Automatisierung, Cooling, Smart Home, Nanoleaf, Plugins & Forge).
+- **Linke Sidebar (Hardware & Zonen):**
+  - **Global / Offline:** Wechselt im rechten Inspector zwischen den globalen Live-Einstellungen und der *Offline-Beleuchtung* (ohne laufende App).
+  - **Zonen / Gruppen (`+ Gruppe`):** Beliebige Gruppen anlegen, umbenennen (`✎`) oder löschen (`✕`).
+  - **Geräte (`↻ Erkennen`):** Zeigt Status-Punkt (online/getrennt), aktiven An/Aus-Schalter, Helligkeitsregler und Zuweisung (*Global*, *Gruppe* oder *Eigener Effekt*).
+- **Mitte (2D-Live-Canvas):**
+  - **Verschieben:** Karten per Drag & Drop wie im eigenen PC-Gehäuse anordnen. Effekte (Wellen, Regenbogen, Audio, Ambilight) richten sich direkt nach diesen Positionen.
+  - **LEDs auswählen:** Klick auf eine LED oder Ziehen eines Auswahlrechtecks (mit `Shift` oder `Strg` additiv; `Strg+A` wählt alle LEDs des aktiven Geräts, `Entf` setzt Einzelfarben zurück).
+  - **Werkzeuge:** *Gehäuse* (PC-Kontur), *Snap* (Ausrichtung an anderen Karten), *Hover-Test* (lässt jede berührte LED kurz weiß aufblitzen, ideal zum Zuordnen unbekannter Strips/Header), *Zoom* (Mausrad, Mittelklick zum Verschieben, Button `100%` zum Zurücksetzen).
+- **Fußzeile (Statusbar):**
+  - Zeigt Render-FPS, verbundene Controller (Klick öffnet **Hardware-Diagnose & Protokoll** inkl. Schreib-Latenzen und `SpectraSync.log`), aktiven Status (Regel / Audio / Stealth), Mini-Equalizer sowie Live-Sensoren (CPU, GPU, RAM, Wassertemperatur).
+- **System-Tray:**
+  - Schließen (`✕`) minimiert SpectraSync in den Tray (Fenstergröße & Position werden gemerkt).
+  - Rechtsklick auf das Tray-Icon bietet *Öffnen*, *Auto-Audio* (Checkmark), *Alle LEDs aus (Stealth)*, Profil-Schnellwechsel und *Beenden*.
+
+---
+
+## 2. Effekte, Ebenen (Compositor) & Farbkalibrierung
+
+### Prioritäts-Reihenfolge (Vererbung)
+Jede LED ermittelt ihren Zustand in dieser Reihenfolge (höchste Priorität zuerst):
+1. **System-Stealth / Schutz** (Windows-Sperre, Monitor-Standby, Temperaturwarnung, Benachrichtigungs-Puls)
+2. **Auto-Audio** (sofern im Profil aktiv und der konfigurierte Player Ton ausgibt)
+3. **Einzel-LED-Override** (per Klick/Rechteck gesetzte statische LED-Farbe)
+4. **Geräte-Override** (*Eigener Geräte-Effekt* im Geräte-Inspector)
+5. **Gruppen-Effekt** (wenn das Gerät einer Zone/Gruppe zugeordnet ist)
+6. **Globaler Profil-Effekt**
+
+### Verfügbare Effekte
+| Effekt | Beschreibung |
+| :--- | :--- |
+| **System** | Board/AIO = CPU-Last, GPU = GPU-Last, RAM = RAM-Pegel, Lüfter = Wassertemperatur (`28–45 °C`). |
+| **Statisch / Atmen / Komet** | Einfarbig, sanft pulsierend oder wandernder Lichtpunkt mit frei wählbarer Farbe. |
+| **Verlauf (Multi-Stop)** | Laufende Farbwelle mit **2 bis 6** frei konfigurierbaren Farb-Stopps (`+ Stopp`). |
+| **Regenbogen / Feuer / Aurora** | Klassische Vollfarb-, Flammen- und Nordlicht-Animationen. |
+| **Tetris (RAM / Lüfter)** | Eigenständige Tetris-KI-Bots auf den 4 RAM-Riegeln (`4×10`) oder den 3 Frontlüftern (`3×9`). |
+| **Screen-Sync (Ambilight)** | Spiegelt die Bildschirmfarben räumlich auf alle Komponenten. |
+| **Eingabe-Puls (`reactive`)** | Lässt die Beleuchtung bei Tastatur- und Maus-Eingaben aufleuchten. |
+| **CPU / GPU / RAM / Wassertemp** | Einzelne Telemetrie-Effekte (RAM zeigt Balken von unten nach oben). |
+| **Audio Welle / Bass / VU** | Reagiert per WASAPI-Loopback auf die System-Audioausgabe (16-Band-FFT). |
+| **Aus** | Schaltet das Gerät bzw. Profil dunkel. |
+
+Für jeden Effekt lassen sich **Geschwindigkeit**, **Richtung** (*Links → Rechts*, *Rechts → Links*, *Vertikal*), **Helligkeit** sowie bis zu 8 gemerkte **Farb-Swatches** (`+ Merken`) einstellen.
+
+### Overlay-Ebene (Compositor)
+Im Inspector (Global, Gruppe oder Geräte-Override) lässt sich unter **Overlay-Ebene (Compositor)** ein zweiter Effekt über den Basis-Effekt legen (z. B. weißer *Komet* über ruhigem *Verlauf*):
+- **Additiv (Leuchten):** Addiert das Overlay-Licht auf den Untergrund.
+- **Alpha-Überblendung / Normal:** Mischt anteilig je nach *Overlay-Deckkraft*.
+- **Maskieren:** Nutzt das Overlay als Helligkeitsmaske.
+
+### Farbkalibrierung pro Gerät
+Wenn Weiß auf einem Gerät leicht bläulich oder grünlich wirkt, findest du im **Geräte-Inspector** unter **Farbkalibrierung**:
+- **Gamma (`0.50 – 2.60`, Standard `1.00`):** Korrigiert Helligkeitsverlauf und Sättigung (Doppelklick auf Slider setzt zurück).
+- **Weißabgleich (R / G / B):** Reduziert einzelne Farbkanäle (`80–255`), um Farbstiche exakt anzugleichen.
+
+---
+
+## 3. Hardware-Erkennung, Gerätetest & Offline-Beleuchtung
+
+### Hardware erkennen & testen (`↻ Erkennen`)
+Über **Geräte → ↻ Erkennen** (oder im Einstellungs-Menü) öffnet sich das Fenster **Hardware-Erkennung & Test**:
+1. **Automatischer Scan:** Prüft USB-HID, SMBus (`0x58–0x5F` für RAM) und AMD ADL GPU-I2C (`0x62`).
+2. **Unterstützte Controller:** Zeigt Produktname, Protokoll, Bus-Adresse und LED-Anzahl. Neu angeschlossene unterstützte Geräte werden **sofort aktiviert** (ohne App-Neustart).
+3. **Testen (RGBW):** Lässt ein Gerät (oder alle gleichzeitig) nacheinander **Rot → Grün → Blau → Weiß** aufleuchten und verifiziert den Hardware-Schreibzugriff. Unter *Allgemein* lässt sich **Neue Hardware automatisch testen** ein-/ausschalten.
+4. **Lüfter-LEDs (Node CORE / PRO):** Über das Dropdown direkt beim Lüfter-Controller wählst du das passende Preset (`24` ML Pro, `48` SP Pro, `72` HD, `96` LL, `204` QL).
+5. **Weitere USB-RGB-Geräte ohne Treiber:** Listet alle übrigen angeschlossenen RGB-HID-Geräte bekannter Hersteller (`VID:PID`, Interface) zur Übersicht auf.
+
+### Offline-Beleuchtung (ohne laufendes Programm)
+Klicke links oben auf **Offline**, um festzulegen, was beim Booten oder nach dem Beenden von SpectraSync angezeigt wird:
+- **Modi:** *Statisch*, *Pulsieren (Atmen)*, *Farbzyklus / Regenbogen* oder *Aus* (für AIO/DualSense nur *Statisch* / *Aus*).
+- **Geräte-Ausnahmen:** Optional pro physischem Controller (`board`, `gpu`, `fans`, `ram`, `aio`, `pad`, `macropad`) aktivierbar.
+- **Jetzt auf Hardware speichern:** Schreibt die Einstellungen sofort in die Hardware (Mainboard & GPU in den Flash-Speicher, Node CORE, RAM & VialRGB-EEPROM in den Controller).
+- **Beim Beenden aktivieren:** Ist diese Option aktiv, schaltet SpectraSync beim *Beenden* über den Tray in diesen Offline-Modus statt alle LEDs hart auszuschalten.
+
+---
+
+## 4. Allgemeine Einstellungen & Module
+
+Im Einstellungs-Fenster (`⚙` oben rechts) stehen je nach aktivierten Modulen verschiedene Tabs bereit:
+
+### Tab „Allgemein“
+- **Autostart:** Richtet unter Windows eine Aufgabenplanungs-Aufgabe (`RGB Daemon`) mit `--minimized` und höchsten Rechten ein (Adminrechte erforderlich; unter Linux eine `.desktop`-Datei unter `~/.config/autostart/`).
+- **Hardware-Beleuchtung beim Beenden:** Steuert das Exit-Verhalten (Offline-Beleuchtung vs. alles aus).
+- **Neue Hardware automatisch testen:** Führt beim Scan für neu erkannte Geräte automatisch den RGBW-Test aus.
+- **Auto-Audio (pro Profil):**
+  - *Auto-Audio aktivieren:* Wechselt automatisch auf den Audio-Visualizer, sobald Ton erkannt wird.
+  - *Audio-Erkennung (Prozesse):* Einzelner Prozess (`Spotify.exe`), mehrere kommagetrennt (`Spotify.exe, vlc.exe, firefox.exe`) oder `*` für **alle** laufenden Audio-Sessions.
+  - *Audio-Nachlauf (1–30 s):* Wartezeit bei Stille, bevor zum Ruhe-Effekt zurückgekehrt wird.
+  - *Audio-Visualizer Modus:* `Spektrum-Welle`, `Bass-Pulse` oder `VU-Pegel`.
+  - *Audio-Empfindlichkeit (`0.30× – 2.50×`):* Verstärkung für leise/laute Musik.
+- **Werkzeuge:** *Canvas-Layout zurücksetzen*, *Alle Einzel-LEDs löschen*, *Benachrichtigungs-Puls testen*, *Hardware erkennen & testen* und *`hardware.json` exportieren* (erzeugt eine bearbeitbare Layout-Datei für eigene Karten/Offsets).
+
+### Tab „Module“
+Hier lassen sich optionale Subsysteme komplett abschalten (deaktivierte Module starten keine Threads und blenden ihre Tabs aus):
+- *Smart Home & Raumlicht*
+- *H150i Cooling & Lüfterkurven*
+- *Nanoleaf Direktsteuerung*
+- *OpenRGB SDK Bridge*
+- *WASM & HID-JSON Plugins*
+- *SpectraSync Forge*
+- *Lokale HTTP-API (Port 27182)*
+
+---
+
+## 5. H150i Cooling & Lüfterkurven
+
+*(Sichtbar, wenn das Modul **H150i Cooling & Lüfterkurven** aktiv ist; erfordert eine verbundene CoolIT/Platinum-AIO wie die Corsair H150i RGB PRO XT.)*
+
+- **Live-Telemetrie:** Zeigt aktuelle Wassertemperatur (`°C`), Pumpendrehzahl (`RPM`) und die 3 Lüfterkanäle (`RPM`).
+- **Pumpenmodus:** `Leise`, `Ausbalanciert` oder `Extrem`.
+- **Radiator-Lüfter 1–3:** Pro Kanal wählbar zwischen:
+  - **Temperatur-Kurve:** 7 Stützpunkte mit `[Temperatur °C, Leistung %]` (bezogen auf die Kühlmitteltemperatur).
+  - **Feste Drehzahl (%):** Konstante PWM-Auslastung (`0–100 %`).
+- **Auf H150i anwenden:** Sendet die eingestellte Kurve und Pumpenstufe an den AIO-Controller.
+- **Beim Start automatisch anwenden:** Wendet die Cooling-Konfiguration beim Start von SpectraSync automatisch an.
+
+---
+
+## 6. Smart Home & Raumlicht (Ausführliche Anleitung)
+
+*(Tab **Smart Home** bzw. **Nanoleaf** – synchronisiert Raumbeleuchtung live mit dem aktiven globalen Effekt bzw. Auto-Audio und berücksichtigt dabei auch Stealth-Sperren.)*
+
+Die vier unterstützten Wege unterscheiden sich stark bei **Latenz / Framerate** und **Einrichtung**:
+
+| System | Protokoll / Port | Geschwindigkeit | Ideal für |
+| :--- | :--- | :--- | :--- |
+| **WLED** | DDP (UDP `4048`) | ~25 FPS, pro LED | Schnelle Wellen, Audio-Visualizer, Ambilight |
+| **Nanoleaf** | HTTP `16021` + UDP `60222` | ~22 FPS, pro Panel | Schnelle Animationen auf Wand-Panels ohne Hub |
+| **Yeelight (LAN)** | TCP (`55443`) | ~3–5 Updates/s | Direkte Steuerung ohne Home Assistant, weiche Farbwechsel |
+| **Home Assistant** | HTTP REST (`8123`) | ~1–3 Updates/s (gedrosselt) | Alles, was bereits in HA hängt (Zigbee, Hue, Tuya, Yeelight usw.) |
+
+---
+
+### 6.1 Home Assistant (REST API)
+
+**Voraussetzung in Home Assistant:**
+1. Öffne Home Assistant im Browser → klicke unten links auf dein **Benutzerprofil** → Tab **Sicherheit** → ganz unten **Langlebige Zugriffstoken (Long-Lived Access Tokens)** → **Token erstellen**.
+2. Kopiere den angezeigten Token sofort (er wird nur einmal angezeigt).
+3. Stelle sicher, dass deine RGB-Lampen/Strips in Home Assistant als `light.*`-Entität vorhanden sind und `rgb_color` unterstützen.
+
+**Einrichtung in SpectraSync (`⚙ → Smart Home`):**
+1. **URL eintragen:** z. B. `http://homeassistant.local:8123` oder direkt per IP `http://192.168.178.10:8123` (zuverlässiger, falls mDNS im LAN zickt).
+2. **Token einfügen:** Den kopierten Long-Lived Access Token in das Passwortfeld einfügen.
+3. Klicke auf **Lichter aus HA laden**. SpectraSync fragt `/api/states` ab und listet alle `light.*`-Entitäten mit aktuellem Status auf.
+4. Klicke bei den gewünschten Lampen auf **`+ Einbinden`** (über die Checkbox lassen sie sich später jederzeit pausieren, über `✕` entfernen).
+5. **Sync-Intervall (`150 – 2000 ms`, Standard `300 ms`):**
+   - Home Assistant arbeitet über HTTP REST. Zu kleine Intervalle überlasten Zigbee-Bridges oder WLAN-Lampen.
+   - **Tipp:** Für ruhige Farben, `System` oder `Atmen` sind `300–600 ms` ideal. SpectraSync sendet ohnehin nur dann einen HTTP-Request, wenn sich die Zielfarbe merklich ändert (Differenzschwelle ≥ 12) oder ein Ein/Aus-Wechsel stattfindet.
+   - Bei Farbe `(0,0,0)` (z. B. Profil *Stealth / Aus* oder Windows-Sperre) sendet SpectraSync automatisch `light/turn_off`.
+
+**Bonus: PC-RGB aus Home Assistant heraus steuern (Rückrichtung):**
+Falls die **Lokale HTTP-API** (`Port 27182`) aktiv ist, kann ein REST-Command in HA (`configuration.yaml`) z. B. beim „Kinoabend“-Skript das Profil auf deinem PC umschalten (siehe Abschnitt 7).
+
+---
+
+### 6.2 Yeelight direkt im LAN (TCP)
+
+Yeelight-Strips und -Lampen lassen sich **ohne Umweg über Home Assistant** direkt über das lokale Netzwerk steuern – schneller und ohne Token.
+
+**Voraussetzung (wichtig!):**
+1. Öffne die **Yeelight-App** (oder Mi Home) auf dem Smartphone.
+2. Wähle die gewünschte Lampe / den Lightstrip → Einstellungen → aktiviere **LAN-Steuerung** (*LAN Control*). Ohne diesen Schalter blockiert die Lampe Port `55443`!
+3. Vergib im Router am besten eine feste IP für die Lampe (z. B. `192.168.178.50`).
+
+**Einrichtung in SpectraSync (`⚙ → Smart Home`):**
+1. Klicke im Bereich **Direkt im LAN** auf **`+ Yeelight IP`**.
+2. Gib die IP-Adresse ein (Standardport ist `55443`; bei Bedarf `IP:Port` angeben).
+3. SpectraSync hält eine direkte TCP-Verbindung offen und sendet bei Farbänderungen `set_power`, `set_rgb` und `set_bright` mit kurzem `smooth`-Übergang (`150 ms`).
+   - **Hinweis:** Die ältere Yeelight-Firmware hat ein Rate-Limit (~60 Befehle/Minute im Normalmodus). Stelle das **Sync-Intervall** daher nicht zu niedrig ein (`300–500 ms` sind ein guter Sweet Spot).
+
+---
+
+### 6.3 WLED über DDP (UDP Echtzeit)
+
+**WLED** (ESP8266/ESP32-LED-Strips) ist die beste Option für echte Echtzeit-Raumeffekte (Wellen, Audio-Visualizer, Ambilight), da SpectraSync jedes einzelne Pixel per **DDP (Distributed Display Protocol)** über **UDP Port `4048`** mit ca. **25 FPS** streamt.
+
+**Voraussetzung auf dem WLED-Controller:**
+1. WLED im Browser öffnen → **Config → Sync Interfaces**:
+   - Stelle sicher, dass **UDP / DDP** nicht deaktiviert ist (Standard: Port `4048` aktiv).
+   - Empfehlung in WLED unter **LED Preferences**: *Automatic brightness limiter* passend zum Netzteil einstellen.
+2. Falls die Windows-Firewall fragt, ausgehenden/eingehenden UDP-Verkehr für `SpectraSync.exe` im privaten Netzwerk zulassen.
+
+**Einrichtung in SpectraSync (`⚙ → Smart Home`):**
+1. Klicke im Bereich **Direkt im LAN** auf **`+ WLED (DDP)`**.
+2. Gib IP-Adresse oder Hostname ein (z. B. `192.168.178.60` oder `wled-desk.local`; Standard-UDP-Port `4048`, optional `host:port`).
+3. Standardmäßig werden **60 LEDs** angesteuert. Falls dein Strip mehr oder weniger LEDs hat (bis `300` unterstützt), kannst du `led_count` in `rgb_profiles.json` anpassen (siehe Abschnitt 6.5).
+
+---
+
+### 6.4 Nanoleaf Direktsteuerung (ohne Home Assistant)
+
+Nanoleaf Shapes, Lines, Canvas oder Light Panels werden direkt über das WLAN gekoppelt und mit **UDP External Control v2** (Port `60222`) panelgenau angesteuert (~22 FPS).
+
+**Schritt-für-Schritt-Kopplung (`⚙ → Nanoleaf`):**
+1. Ermittle die IP-Adresse des Nanoleaf-Controllers im Router (z. B. `192.168.178.42`).
+2. Halte am physischen Nanoleaf-Controller den **Power-Button 5–7 Sekunden gedrückt**, bis die Status-LEDs zu blinken/laufen beginnen (dadurch öffnet Nanoleaf das Pairing-Fenster für ~30 Sekunden).
+3. Gib in SpectraSync die IP-Adresse ein und klicke innerhalb dieser 30 Sekunden auf **`Koppeln & Layout laden`**.
+4. SpectraSync holt automatisch einen `auth_token` über `POST http://<IP>:16021/api/v1/new`, lädt anschließend die echten `(x, y)`-Koordinaten aller Panels (Steuer-Squares ohne LED werden automatisch herausgefiltert) und speichert alles dauerhaft in `rgb_profiles.json`.
+5. Danach lässt sich das Gerät per Checkbox ein-/ausschalten und über den eigenen **Helligkeits-Slider** dimmen.
+   - **Hinweis:** SpectraSync aktiviert und erneuert `extControl v2` automatisch alle 60 Sekunden. Falls die Panels in der Nanoleaf-App manuell umgeschaltet wurden, übernimmt SpectraSync spätestens nach 60s wieder.
+
+---
+
+### 6.5 Erweiterte Positionierung (`sample_pos` & `led_count`)
+
+Alle Smart-Home-Ziele lesen ihre Farbe aus dem **virtuellen 2D-Raumkoordinatenfeld (`0.0 – 1.0`)**:
+- `sample_pos: [x, y]` mit `x = 0.0` (links) bis `1.0` (rechts) und `y = 0.0` (oben) bis `1.0` (unten).
+- Wenn du einen WLED-Strip hinter dem Schreibtisch hast (`sample_pos: [0.5, 0.2]`) und eine Yeelight-Lampe links im Raum (`sample_pos: [0.1, 0.5]`), wandert ein *Regenbogen*- oder *Komet*-Effekt räumlich korrekt durch den Raum!
+- In `rgb_profiles.json` lassen sich diese Werte direkt unter `"smarthome"` und `"nanoleaf"` feinjustieren (z. B. `led_count` für WLED auf `144` erhöhen oder `sample_pos` pro Lampe anpassen).
+
+---
+
+## 7. Automatisierung, Schutz & Lokale HTTP-API
+
+*(Tab **Automatisierung**)*
+
+### System-Schutzfunktionen
+- **Stealth bei Bildschirmsperre / Standby:** Schaltet alle internen Geräte sowie Smart-Home-/Nanoleaf-Lichter sofort dunkel, sobald Windows gesperrt wird (`Win+L`), der Monitor in Standby geht oder der PC in den Energiesparmodus wechselt. Beim Entsperren/Aufwachen werden Hardware-Verbindungen sauber neu initialisiert.
+- **Wassertemp-Warnung (`0 – 60 °C`, `0 = Aus`):** Erreicht die AIO-Kühlmitteltemperatur diesen Schwellenwert, überlagern Lüfter und AIO die aktuelle Farbe mit einem pulsierenden roten Warnsignal.
+
+### Profil-Regeln (Wenn → Dann)
+Mit **`+ Regel`** legst du beliebig viele Regeln an (die erste passende aktive Regel gewinnt; endet die Bedingung, kehrt SpectraSync zum vorherigen manuellen Profil zurück):
+- **Prozess (`.exe`):** z. B. `cs2.exe, Cyberpunk2077.exe` → wechselt automatisch auf *Gaming*.
+- **Uhrzeit (`HH:MM-HH:MM`):** z. B. `22:00-07:00` (Mitternachts-Übergänge funktionieren automatisch) → wechselt z. B. auf *Arbeit / Warmweiß* oder *Stealth / Aus*.
+- **Wassertemp ≥ °C:** z. B. `42` → aktiviert z. B. ein Warn- oder Kühlprofil.
+
+### Lokale HTTP-API (`127.0.0.1:27182`)
+Wenn das Modul **Lokale HTTP-API** und der Schalter **HTTP-API aktiv** eingeschaltet sind, lauscht SpectraSync auf `http://127.0.0.1:27182` (nur lokal erreichbar; Port über `automation.api_port` in `rgb_profiles.json` änderbar).
+
+| Methode & Pfad | Parameter | Wirkung |
+| :--- | :--- | :--- |
+| `GET /status` | – | Liefert JSON mit `active_profile`, `fps`, `connected_count`, `audio_active`, `stealth_active`, `temp_warning`, `cpu`, `gpu`, `ram`, `liquid_temp_c`. |
+| `GET` / `POST /profile` | `?name=Gaming` oder JSON `{"name":"Gaming"}` | Wechselt das aktive Profil und speichert die Auswahl. |
+| `GET` / `POST /brightness` | `?value=120` oder JSON `{"value":120}` | Setzt die globale Helligkeit (`0–255`). |
+| `GET` / `POST /notify` | `?color=FF0055&ms=700` oder JSON `{"color":"FF0055"}` | Löst einen weich ausblendenden Benachrichtigungs-Farbpuls auf allen Geräten aus. |
+| `GET` / `POST /off` | – | Schaltet den globalen Effekt auf `off`. |
+
+**Beispiele (PowerShell / curl):**
+```powershell
+curl.exe "http://127.0.0.1:27182/status"
+curl.exe -X POST "http://127.0.0.1:27182/profile?name=Gaming"
+curl.exe -X POST "http://127.0.0.1:27182/notify?color=00E5FF&ms=800"
+curl.exe -X POST "http://127.0.0.1:27182/brightness?value=160"
+```
+Ideal für **Elgato Stream Deck** (Website-/HTTP-Request-Plugin), Batch-Skripte oder lokale Automatisierungstools.
+
+---
+
+## 8. OpenRGB Bridge, Plugins (WASM / HID-JSON) & Forge
+
+*(Tab **Plugins & Bridge**)*
+
+### OpenRGB SDK Bridge (Port `6742`)
+1. Starte OpenRGB und aktiviere dort den **SDK Server** (Standard: `127.0.0.1:6742`).
+2. Prüfe in SpectraSync unter **OpenRGB SDK Bridge** Host & Port und klicke auf **`SDK testen`**.
+3. Alle gefundenen OpenRGB-Controller werden direkt mit den SpectraSync-Effekten synchronisiert (nützlich für Tastaturen/Mäuse/Mainboards ohne eigenen nativen SpectraSync-Treiber).
+
+### WASM-Effekt- & HID-JSON-Plugins (`plugins/`)
+Klicke auf **`Beispiel-Plugins anlegen`** und **`Plugin-Ordner öffnen`**, um Vorlagen im Ordner `plugins/` neben `rgb_profiles.json` zu erzeugen:
+- **HID-JSON-Geräte (`.rgbplugin.json`):** Zum Aktivieren die Dateiendung `.disabled` entfernen (also `mein_geraet.rgbplugin.json`). Felder: `vid`, `pid`, `usage_page`, `usage`, `report_type` (`"output"` oder `"feature"`), `report_id`, `packet_len`, `led_count`, `r_offset`, `g_offset`, `b_offset`, `stride`, `header_hex`, `rate_hz`.
+- **WASM-Effekte (`.wasm`):** Sandbox-Ausführung über `wasmi`. Das WASM-Modul exportiert `render(t_ms: i32, x_0_1000: i32, y_0_1000: i32) -> i32` (Rückgabe `0x00RRGGBB`). Aktiviert wird ein WASM-Effekt im Profil-JSON über `"effect": "wasm:<dateiname_ohne_endung>"` (für HID-JSON-Plugins).
+- Einzelne Plugins lassen sich im UI per Checkbox deaktivieren (`disabled_plugins`).
+
+### SpectraSync Forge
+Hilfswerkzeug für maßgeschneiderte Builds für andere PCs:
+- Analysiert entweder **diesen PC** oder ein eingefügtes JSON von `python scripts/discover_hardware.py --json`.
+- Ermittelt passende Treiber, listet nicht direkt unterstützte USB-HID-Geräte auf (aktiviert ggf. automatisch die OpenRGB Bridge), erstellt ein passendes `hardware.json` + `forge_plan.json` und erzeugt den fertigen `gh workflow run forge.yml ...`-Befehl.
+
+---
+
+## 9. Konfigurationsdateien, Logs & Fehlerbehebung
+
+### Wichtige Dateien (im Projekt-/Arbeitsordner)
+| Datei | Inhalt |
+| :--- | :--- |
+| `rgb_profiles.json` | Hauptspeicher: Profile, Gruppen, Geräte-Overrides, Kalibrierung, Offline-Beleuchtung, Automatisierung, Module, Smart Home, Cooling, Nanoleaf, Fensterposition. |
+| `rgb_config.json` | Kompatibilitätsdatei für CLI-Daemon / Python-Referenzskripte (wird beim Speichern automatisch synchronisiert). |
+| `hardware.json` | Optionaler Export der Canvas-Karten und LED-Offsets (wird beim Start bevorzugt geladen, falls vorhanden). |
+| `SpectraSync.log` | Rotierendes Diagnose-Protokoll (max. 512 KB + `.log.1`, auch im Diagnose-Modal einsehbar). |
+| `plugins/` | Ordner für `.rgbplugin.json`- und `.wasm`-Dateien. |
+
+### Häufige Probleme & Lösungen
+- **RAM wird nicht erkannt / Fehler bei `PawnIOLib.dll`:**
+  - [PawnIO](https://pawnio.eu) installieren (`winget install namazso.PawnIO`), prüfen ob `pawnio\SmbusPIIX4.bin` (AMD) bzw. `SmbusI801.bin` (Intel) vorhanden ist, und `SpectraSync.exe` **als Administrator** starten.
+- **Geräte flackern oder reagieren verzögert:**
+  - Hersteller-Software (Corsair iCUE, Gigabyte RGB Fusion / GCC, ASUS Armoury Crate) beenden bzw. deren Hintergrunddienste stoppen, da sie gleichzeitig auf dieselben USB-HID-/SMBus-Endpunkte schreiben.
+- **Home Assistant verbindet nicht:**
+  - Prüfe URL (HTTP vs. HTTPS, IP statt `.local`) und ob der Long-Lived Access Token keine Leerzeichen enthält.
+- **Yeelight im LAN reagiert nicht:**
+  - *LAN-Steuerung* in der Yeelight-App aktivieren und Port `55443` im lokalen Netz nicht per Firewall blockieren.
+- **WLED / Nanoleaf bleibt dunkel:**
+  - Bei WLED UDP Port `4048` und LED-Anzahl prüfen; bei Nanoleaf zuerst über den 5–7s-Power-Button neu koppeln und UDP Port `60222` in der Windows-Firewall freigeben.

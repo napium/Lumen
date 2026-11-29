@@ -1,18 +1,25 @@
 # SpectraSync
 
-Schlanke, ressourcenschonende Desktop-RGB-Steuerung in **Rust + Tauri v2** – ohne Hintergrund-Bloatware wie iCUE, RGB Fusion oder Armoury Crate.  
-Steuert kompatible Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C**, inklusive interaktiver **2D-Live-Vorschau**, **Auto-Audio-Visualizer**, **RAM-Tetris**, **System-Tray** und **Autostart-Toggle**.
+Schlanke, ressourcenschonende Desktop-RGB-Steuerung und Lichtzentrale in **Rust + Tauri v2** – ohne Hintergrund-Bloatware wie iCUE, RGB Fusion oder Armoury Crate.  
+Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** und bindet auf Wunsch auch **Smart-Home-Raumlicht** (Home Assistant, Yeelight, WLED, Nanoleaf), **H150i-Lüfterkurven**, **OpenRGB** und **WASM/HID-Plugins** ein.
+
+> **Ausführliches Benutzerhandbuch:** Alle Einstellungen, Smart-Home-Anleitungen, API-Endpunkte und Fehlerbehebung findest du in **[DOKUMENTATION.md](DOKUMENTATION.md)**.
 
 ---
 
 ## Features
 
-- **2D-Live-Canvas:** Geräte frei per Drag & Drop wie im eigenen Gehäuse anordnen; LEDs in Echtzeit mit 30 FPS anzeigen und per Klick oder Auswahlrechteck einzeln einfärben.
-- **Zonen & Gruppen:** Geräte einzeln, als Gruppe oder global steuern (inkl. individueller Helligkeit und An/Aus-Toggle).
-- **Effekte:** `Statisch`, `Farbverlauf`, `Atmen`, `Regenbogen`, `Komet`, `Feuer`, `Aurora`, `Tetris (RAM)` sowie systemreaktive Modi (`System`, `CPU`, `GPU`, `RAM`, `Wassertemp`, `Audio-Visualizer`).
-- **Auto-Audio:** Erkennt automatisch aktive Wiedergabe (z. B. `Spotify.exe` unter Windows via WASAPI, `playerctl` unter Linux) und wechselt bei Stille zurück zum Ruhe-Effekt.
-- **Profile & Tray:** Profile als JSON (`rgb_profiles.json`), Profil-Schnellwechsel im System-Tray, Schließen minimiert in den Tray, **Beenden** aktiviert die gespeicherte Hardware-Beleuchtung (oder schaltet alle LEDs aus).
-- **Offline- / Hardware-Beleuchtung:** Speichert eigenständige Einstellungen direkt in Mainboard (IT5702), GPU (RGB Fusion 2), Lüfter-Controller (Node CORE) und RAM (Vengeance RGB Pro), damit sie beim Booten und ohne laufendes Programm angezeigt werden (inkl. optionaler Geräte-Ausnahmen).
+- **2D-Live-Canvas & Studio:** Geräte per Drag & Drop wie im eigenen Gehäuse anordnen (inkl. Gehäuse-Kontur, Snap-Hilfslinien, Mausrad-Zoom & Pan); LEDs bei 30 FPS anzeigen, einzeln per Klick oder Auswahlrechteck einfärben, per Hover-Test aufblitzen lassen und Änderungen mit **Undo / Redo** (`Strg+Z` / `Strg+Y`) zurücknehmen.
+- **Dynamische Hardware-Erkennung & Gerätetest (`↻ Erkennen`):** Erkennt unterstützte Mainboards (Gigabyte ITE), GPUs (Gigabyte AMD), RAM-Riegel (1–8 Stück auf SMBus), Corsair-Lüfter/AIOs, DualSense-Controller und beliebige QMK/VialRGB-Tastaturen automatisch zur Laufzeit – inklusive R/G/B/Weiß-Hardware-Test und einstellbarer Lüfter-LED-Anzahl (`24`–`204`).
+- **20 Effekte, Compositor & Kalibrierung:** `System`, `Statisch`, `Verlauf` (2–6 Stopps), `Atmen`, `Regenbogen`, `Komet`, `Feuer`, `Aurora`, `Tetris (RAM)`, `Tetris (Lüfter)`, `Screen-Sync (Ambilight)`, `Eingabe-Puls`, `Wassertemp`, `CPU-Last`, `GPU-Last`, `RAM-Pegel`, `Audio Welle / Bass / VU` und `Aus` – kombinierbar über eine zweite **Overlay-Ebene (Compositor)** sowie **Gamma & RGB-Weißabgleich** pro Gerät.
+- **Offline- / Hardware-Beleuchtung:** Speichert eigenständige Beleuchtungsmodi direkt im Controller/Flash (Mainboard, GPU, Node CORE, RAM, VialRGB), damit sie beim Booten und nach dem Beenden aktiv bleiben.
+- **Auto-Audio & Mini-Equalizer:** Erkennt aktive Wiedergabe (einzelne `.exe`-Liste oder `*` für alle Apps unter Windows via WASAPI, `playerctl` unter Linux) mit einstellbarem Nachlauf, Empfindlichkeit und 16-Band-Spektrum im Footer.
+- **H150i Cooling & Lüfterkurven:** Liest Kühlmitteltemperatur sowie Pumpen-/Lüfterdrehzahlen aus und steuert Pumpenmodus (*Leise / Ausbalanciert / Extrem*) sowie 7-Punkt-Lüfterkurven.
+- **Smart Home & Raumlicht:** Synchronisiert den Raum direkt über **Home Assistant** (REST + Discovery), **Yeelight LAN TCP**, **WLED DDP** (UDP Echtzeit) und **Nanoleaf Direktsteuerung** (OpenAPI-Pairing + UDP v2).
+- **Automatisierung, Schutz & Lokale HTTP-API:** Automatisches Stealth bei Windows-Sperre / Monitor-Standby, Wassertemp-Warnung, Wenn-Dann-Profilregeln (*Prozess*, *Uhrzeit*, *Temperatur*) sowie eine lokale HTTP-API (`127.0.0.1:27182`) für Stream Deck & Skripte.
+- **OpenRGB Bridge, Plugins & Forge:** Bindet OpenRGB-SDK-Geräte (`6742`) ein, lädt eigene `.wasm`-Effekte und `.rgbplugin.json`-HID-Geräte aus `plugins/` und erzeugt mit **SpectraSync Forge** maßgeschneiderte Konfigurationen für weitere PCs.
+- **Profile, Tray & Diagnose:** JSON-Profile mit Duplizieren/Umbenennen/Export/Import, System-Tray mit Schnellschaltern, Einzelinstanz-Schutz und integriertes Diagnose-/Log-Fenster (`SpectraSync.log`).
+- **Modulare Architektur:** Jedes optionale Modul (Smart Home, Cooling, Nanoleaf, OpenRGB, Plugins, Forge, HTTP-API) lässt sich im Einstellungs-Menü (`⚙`) einzeln deaktivieren.
 
 ---
 
@@ -25,7 +32,7 @@ Lade dir unter **[Releases](https://github.com/napium/SpectraSync/releases)** da
 ### Hinweise für Windows
 - **RAM-Steuerung (SMBus):** Erfordert [PawnIO](https://pawnio.eu) (`winget install namazso.PawnIO`), das Modul `pawnio\SmbusPIIX4.bin` (AMD FCH) sowie **Administratorrechte**.
 - **GPU-Steuerung:** Benötigt den installierten AMD-Treiber (`atiadlxx.dll`).
-- **Autostart:** Kann direkt oben rechts in der App aktiviert werden (legt eine Aufgabenplanung-Aufgabe `RGB Daemon` mit `--minimized` an).
+- **Autostart:** Kann im Einstellungs-Menü (`⚙ → Allgemein`) aktiviert werden (legt eine Aufgabenplanung-Aufgabe `RGB Daemon` mit `--minimized` an).
 - **Konkurrierende RGB-Software** (iCUE, RGB Fusion usw.) sollte deaktiviert sein, da sie sonst auf dieselben HID-Endpunkte schreibt.
 
 *(Hinweis: Das vorkompilierte Release ist auf das Referenz-Setup zugeschnitten. Wie du SpectraSync für **deinen eigenen PC oder Freunde** anpasst, steht im nächsten Abschnitt.)*
@@ -140,4 +147,4 @@ rgb.exe effect rainbow --speed 0.3 --brightness 200
 rgb.exe off
 ```
 
-Weitere Details zu Protokollen und Architektur: [PROJECT.md](PROJECT.md) · KI-Vorlage: [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md).
+Weitere Details zu Protokollen und Architektur: [PROJECT.md](PROJECT.md) · Vollständige Einstellungs- & Smart-Home-Anleitung: [DOKUMENTATION.md](DOKUMENTATION.md) · KI-Vorlage: [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md).
