@@ -147,12 +147,12 @@ html, body {
   gap: 9px;
 }
 
-.brand-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #8c95a6;
-  box-shadow: 0 0 8px rgba(180, 190, 210, 0.35);
+.brand-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .brand-title {
@@ -620,6 +620,16 @@ html, body {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+#preview-canvas.pan-ready {
+  cursor: grab;
+}
+
+#preview-canvas.panning,
+body.canvas-panning {
+  cursor: grabbing !important;
+  user-select: none;
 }
 
 .canvas-overlay-hint {

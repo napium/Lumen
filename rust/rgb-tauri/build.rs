@@ -1,4 +1,9 @@
 fn main() {
+    println!("cargo:rerun-if-changed=icons/icon.ico");
+    println!("cargo:rerun-if-changed=icons/icon.png");
+    println!("cargo:rerun-if-changed=icons/icon.icns");
+    println!("cargo:rerun-if-changed=ui/logo.png");
+    println!("cargo:rerun-if-changed=tauri.conf.json");
     #[cfg(windows)]
     {
         let attrs = tauri_build::Attributes::new().windows_attributes(
