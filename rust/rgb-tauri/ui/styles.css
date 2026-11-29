@@ -505,6 +505,43 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  transition: opacity 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.dev-card.reordering {
+  opacity: 0.45;
+  border-style: dashed;
+}
+
+.dev-card.drag-over-top {
+  box-shadow: 0 -2px 0 0 #60a5fa;
+}
+
+.dev-card.drag-over-bottom {
+  box-shadow: 0 2px 0 0 #60a5fa;
+}
+
+body.list-reordering,
+body.list-reordering * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  opacity: 0.45;
+  cursor: grab;
+  flex-shrink: 0;
+  padding: 1px 0;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+
+.dev-card:hover .drag-handle {
+  opacity: 0.9;
+  color: var(--muted);
 }
 
 .dev-card:hover, .group-card:hover {

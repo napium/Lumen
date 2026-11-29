@@ -4,11 +4,11 @@
     {
       "name": "Standard",
       "global": {
-        "effect": "fire",
+        "effect": "audio",
         "color": "006EFF",
-        "speed": 0.3,
+        "speed": 0.2,
         "direction": "forward",
-        "brightness": 219,
+        "brightness": 108,
         "gradient_stops": [
           "00E5FF",
           "7B2CBF",
@@ -42,8 +42,8 @@
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.17152466,
-            0.26815644
+            0.17575736,
+            0.25716957
           ],
           "gamma": 1.0,
           "white_balance": [
@@ -76,8 +76,8 @@
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.52242154,
-            0.33519554
+            0.6026046,
+            0.37400356
           ],
           "gamma": 1.0,
           "white_balance": [
@@ -93,8 +93,8 @@
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.103225805,
-            0.41961414
+            0.06916847,
+            0.38523576
           ],
           "gamma": 1.0,
           "white_balance": [
@@ -110,8 +110,8 @@
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.33064517,
-            0.22990353
+            0.2639262,
+            0.13087282
           ],
           "gamma": 1.0,
           "white_balance": [
@@ -127,8 +127,8 @@
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.32735425,
-            0.575419
+            0.3230882,
+            0.6075793
           ],
           "gamma": 1.0,
           "white_balance": [
@@ -144,8 +144,8 @@
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.7532258,
-            0.4340836
+            0.8519164,
+            0.37400356
           ],
           "gamma": 1.0,
           "white_balance": [
@@ -161,8 +161,8 @@
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.8467742,
-            0.6254019
+            0.8519164,
+            0.51657754
           ],
           "gamma": 1.0,
           "white_balance": [
@@ -190,8 +190,8 @@
           },
           "led_overrides": {},
           "canvas_pos": [
-            0.38340807,
-            0.41061452
+            0.41349995,
+            0.40094966
           ],
           "gamma": 1.0,
           "white_balance": [
@@ -201,7 +201,7 @@
           ]
         }
       },
-      "auto_audio": false,
+      "auto_audio": true,
       "audio_mode": "audio",
       "audio_gain": 1.0,
       "player": "Spotify.exe",
@@ -251,39 +251,6 @@
       ]
     },
     {
-      "name": "Arbeit / Warmweiß",
-      "global": {
-        "effect": "static",
-        "color": "FFD8B0",
-        "speed": 0.2,
-        "direction": "forward",
-        "brightness": 160,
-        "gradient_stops": [
-          "00E5FF",
-          "7B2CBF",
-          "FF0080"
-        ],
-        "overlay": null
-      },
-      "groups": {},
-      "devices": {},
-      "auto_audio": false,
-      "audio_mode": "audio",
-      "audio_gain": 1.0,
-      "player": "Spotify.exe",
-      "stop_delay": 8.0,
-      "swatches": [
-        "00E5FF",
-        "FF0080",
-        "FF3B30",
-        "FF9500",
-        "FFD60A",
-        "30D158",
-        "0A84FF",
-        "FFD8B0"
-      ]
-    },
-    {
       "name": "Stealth / Aus",
       "global": {
         "effect": "off",
@@ -317,6 +284,17 @@
       ]
     }
   ],
+  "device_order": [
+    "fans_rear",
+    "fans_top",
+    "fans_front",
+    "board",
+    "aio",
+    "ram",
+    "gpu",
+    "macropad",
+    "pad"
+  ],
   "hardware": {
     "apply_on_exit": true,
     "fans_leds": 48,
@@ -347,8 +325,39 @@
   },
   "smarthome": {
     "ha_url": "http://homeassistant.local:8123",
-    "ha_token": "",
-    "ha_entities": [],
+    "ha_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiI5Y2IxYzY5ZWU2ODc0ZDVkYjQ3NDc1N2Y3Mzk1MDZiYSIsImlhdCI6MTc5NTk4NTM4MiwiZXhwIjoyMTExMzQ1MzgyfQ.u5ztDlBbthItUNj4rI5BMlJWIdM1eACnxSDTLsQ4c5s",
+    "ha_entities": [
+      {
+        "entity_id": "light.yeelink_de_360854272_color4_s_2_light",
+        "label": "Stehlampe rechts  Light",
+        "enabled": true,
+        "brightness": 255,
+        "sample_pos": [
+          1.0,
+          0.64
+        ]
+      },
+      {
+        "entity_id": "light.yeelink_de_392100348_color4_s_2_light",
+        "label": "Stehlampe links  Light",
+        "enabled": true,
+        "brightness": 255,
+        "sample_pos": [
+          0.0,
+          0.64
+        ]
+      },
+      {
+        "entity_id": "light.yeelink_de_334671132_strip6_s_2_light",
+        "label": "Schreibtisch Strip  Light",
+        "enabled": true,
+        "brightness": 255,
+        "sample_pos": [
+          0.752,
+          0.034
+        ]
+      }
+    ],
     "yeelights": [],
     "wleds": [],
     "sync_interval_ms": 300
@@ -470,10 +479,10 @@
     "disabled_plugins": []
   },
   "window": {
-    "width": 1545,
-    "height": 873,
-    "x": 379,
-    "y": 392,
+    "width": 1734,
+    "height": 1053,
+    "x": 297,
+    "y": 132,
     "maximized": false
   }
 }

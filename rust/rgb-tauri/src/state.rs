@@ -571,6 +571,7 @@ impl Default for WindowBounds {
 pub struct ProfileStore {
     pub active_profile: String,
     pub profiles: Vec<Profile>,
+    pub device_order: Vec<String>,
     pub hardware: HardwareSettings,
     pub automation: AutomationSettings,
     pub modules: ModuleConfig,
@@ -658,6 +659,7 @@ impl Default for ProfileStore {
         Self {
             active_profile: "Standard".into(),
             profiles: vec![std_profile, gaming, work, stealth],
+            device_order: Vec::new(),
             hardware,
             automation: AutomationSettings::default(),
             modules: ModuleConfig::default(),

@@ -145,6 +145,16 @@ fn set_led_colors(
 }
 
 #[tauri::command]
+fn set_device_order(state: State<'_, AppHandleState>, device_order: Vec<String>) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.device_order = device_order;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
 fn clear_all_led_overrides(state: State<'_, AppHandleState>, device_id: Option<String>) -> Result<ProfileStore, String> {
     {
         let mut st = state.engine.store.write().unwrap();
@@ -1252,6 +1262,7 @@ fn main() {
             set_global_effect,
             set_group_effect,
             set_device_settings,
+            set_device_order,
             set_led_colors,
             clear_all_led_overrides,
             set_audio_settings,
