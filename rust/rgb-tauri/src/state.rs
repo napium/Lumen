@@ -581,6 +581,7 @@ pub struct ProfileStore {
     pub plugins: PluginsSettings,
     pub window: WindowBounds,
     pub chassis_scale: Option<f32>,
+    pub chassis_pos: Option<[f32; 2]>,
 }
 
 impl Default for ProfileStore {
@@ -670,6 +671,7 @@ impl Default for ProfileStore {
             plugins: PluginsSettings::default(),
             window: WindowBounds::default(),
             chassis_scale: None,
+            chassis_pos: None,
         }
     }
 }

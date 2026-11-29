@@ -430,6 +430,7 @@ function renderSidebarLeft() {
     for (const gname of groupNames) {
       const card = document.createElement("div");
       card.className = "group-card" + (scope.kind === "group" && scope.name === gname ? " selected" : "");
+      card.dataset.groupName = gname;
       const members = devices.filter((d) => (prof.devices[d.id]?.group || "") === gname).length;
 
       const left = document.createElement("div");
@@ -1195,15 +1196,31 @@ function renderInspector() {
         68
       );
       const lbl = sliderEl.querySelector("label");
-      if (lbl && !isAuto) {
-        const rst = document.createElement("button");
-        rst.className = "btn btn-xs";
-        rst.textContent = "Auto";
-        rst.onclick = async () => {
-          store = await invoke("set_chassis_scale", { scale: null });
-          renderInspector();
-        };
-        lbl.insertBefore(rst, lbl.lastElementChild);
+      if (lbl) {
+        const btns = document.createElement("span");
+        btns.style.display = "inline-flex";
+        btns.style.gap = "4px";
+        if (store?.chassis_pos) {
+          const ctr = document.createElement("button");
+          ctr.className = "btn btn-xs";
+          ctr.textContent = "Zentrieren";
+          ctr.onclick = async () => {
+            store = await invoke("set_chassis_pos", { pos: null });
+            renderInspector();
+          };
+          btns.appendChild(ctr);
+        }
+        if (!isAuto) {
+          const rst = document.createElement("button");
+          rst.className = "btn btn-xs";
+          rst.textContent = "Auto";
+          rst.onclick = async () => {
+            store = await invoke("set_chassis_scale", { scale: null });
+            renderInspector();
+          };
+          btns.appendChild(rst);
+        }
+        if (btns.childElementCount > 0) lbl.insertBefore(btns, lbl.lastElementChild);
       }
       body.appendChild(sliderEl);
     }
@@ -2537,21 +2554,39 @@ function hasSurroundingRoom(roomNodes) {
 }
 
 let chassisHandleRect = null;
+let chassisBoundsCache = null;
 
 function getPcBounds(W, H, hasRoom) {
   const userScale = store?.chassis_scale;
+  const userPos = Array.isArray(store?.chassis_pos) && store.chassis_pos.length >= 2 ? store.chassis_pos : null;
   const eff = typeof userScale === "number" && Number.isFinite(userScale)
     ? Math.max(0.40, Math.min(1.00, userScale))
     : (hasRoom ? 0.68 : 1.0);
-  if (!hasRoom && (userScale === null || userScale === undefined)) {
+  if (!hasRoom && !userPos && (userScale === null || userScale === undefined)) {
     return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84, hasRoom: false, scale: 1, eff: 1 };
   }
   const w = W * 0.84 * eff;
   const h = H * 0.84 * eff;
-  const x = (W - w) / 2;
-  const y = (H - h) / 2;
+  let x = (W - w) / 2;
+  let y = (H - h) / 2;
+  if (userPos) {
+    const minX = 12;
+    const maxX = Math.max(12, W - w - 12);
+    const minY = hasRoom ? 28 : 12;
+    const maxY = Math.max(minY, H - h - 12);
+    x = Math.max(minX, Math.min(maxX, userPos[0] * W - w / 2));
+    y = Math.max(minY, Math.min(maxY, userPos[1] * H - h / 2));
+  }
   const cardScale = Math.min(1.0, eff / 0.96);
   return { x, y, w, h, hasRoom, scale: cardScale, eff };
+}
+
+function isOnChassisMoveZone(mx, my) {
+  if (!showChassis || !chassisBoundsCache) return false;
+  const pc = chassisBoundsCache;
+  if (mx < pc.x || mx > pc.x + pc.w || my < pc.y || my > pc.y + pc.h) return false;
+  // Kopfzeile oder äußerer Rahmenrand (8px) zum Verschieben des gesamten PCs
+  return my <= pc.y + 24 || mx <= pc.x + 8 || mx >= pc.x + pc.w - 8 || my >= pc.y + pc.h - 8;
 }
 
 function drawCanvas() {
@@ -2594,6 +2629,7 @@ function drawCanvas() {
 
   // Optionale PC-Gehäuse-Kontur im Hintergrund
   chassisHandleRect = null;
+  chassisBoundsCache = showChassis ? pc : null;
   if (showChassis) {
     ctx.save();
     if (hasRoom) {
@@ -2601,15 +2637,15 @@ function drawCanvas() {
       roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 14);
       ctx.fill();
     }
-    ctx.strokeStyle = hasRoom ? "#2a303c" : "#20242d";
+    ctx.strokeStyle = dragState?.type === "chassisMove" ? "#6c768a" : (hasRoom ? "#2a303c" : "#20242d");
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 5]);
     roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 14);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#2b303c";
+    ctx.fillStyle = "#3a4252";
     ctx.font = "600 10px 'Segoe UI', sans-serif";
-    ctx.fillText(uiLang === "en" ? "PC CHASSIS (SIDE VIEW)" : "PC CHASSIS (SEITENANSICHT)", pc.x + 12, pc.y + 16);
+    ctx.fillText(uiLang === "en" ? "⋮⋮ PC CHASSIS (SIDE VIEW)" : "⋮⋮ PC CHASSIS (SEITENANSICHT)", pc.x + 10, pc.y + 16);
 
     // Resize-Anfasser unten rechts am PC-Chassis
     const hx = pc.x + pc.w - 4;
@@ -2676,7 +2712,7 @@ function drawCanvas() {
   for (const dev of devices) {
     const [rawW, rawH] = getBoxSize(dev);
     const pos = getCanvasPos(dev);
-    const inPc = !isExternalPeripheral(dev) && (hasRoom || pc.eff < 0.99);
+    const inPc = !isExternalPeripheral(dev) && (hasRoom || pc.eff < 0.99 || Boolean(store?.chassis_pos));
     const sc = inPc ? pc.scale : 1;
     const bw = Math.round(rawW * sc);
     const bh = Math.round(rawH * sc);
@@ -3053,6 +3089,17 @@ canvas.addEventListener("mousedown", (e) => {
         return;
       }
     }
+    if (isOnChassisMoveZone(mx, my)) {
+      dragState = {
+        type: "chassisMove",
+        ox: mx - chassisBoundsCache.x,
+        oy: my - chassisBoundsCache.y,
+        w: chassisBoundsCache.w,
+        h: chassisBoundsCache.h,
+      };
+      canvas.style.cursor = "grabbing";
+      return;
+    }
   }
 
   dragState = { type: "marquee", x0: mx, y0: my, x1: mx, y1: my, additive: e.shiftKey || e.ctrlKey };
@@ -3175,6 +3222,9 @@ function clearListDragUi() {
   deviceListEl.querySelectorAll(".reordering, .drag-over-top, .drag-over-bottom").forEach((el) => {
     el.classList.remove("reordering", "drag-over-top", "drag-over-bottom");
   });
+  document.querySelectorAll(".group-card.drop-target, #btn-global-scope.drop-target").forEach((el) => {
+    el.classList.remove("drop-target");
+  });
 }
 
 deviceListEl.addEventListener("mousedown", (e) => {
@@ -3220,7 +3270,27 @@ window.addEventListener("mousemove", (e) => {
 
     const cards = Array.from(deviceListEl.querySelectorAll(`.dev-card[data-order-group="${listDrag.group}"]`));
     cards.forEach((c) => c.classList.remove("drag-over-top", "drag-over-bottom"));
+    document.querySelectorAll(".group-card.drop-target, #btn-global-scope.drop-target").forEach((el) => el.classList.remove("drop-target"));
     listDrag.targetCard = null;
+    listDrag.targetGroup = null;
+    listDrag.targetGlobal = false;
+
+    // Prüfen, ob über eine Gruppen-Karte (oder Global-Button) gezogen wird
+    if (listDrag.group === "hardware") {
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const grpCard = under && under.closest(".group-card[data-group-name]");
+      if (grpCard) {
+        grpCard.classList.add("drop-target");
+        listDrag.targetGroup = grpCard.dataset.groupName;
+        return;
+      }
+      const globalBtn = under && under.closest("#btn-global-scope");
+      if (globalBtn && deviceConfig(listDrag.key).group) {
+        globalBtn.classList.add("drop-target");
+        listDrag.targetGlobal = true;
+        return;
+      }
+    }
 
     if (cards.length > 1) {
       let target = cards[cards.length - 1];
@@ -3257,8 +3327,9 @@ window.addEventListener("mousemove", (e) => {
     const onChassisHandle = showChassis && chassisHandleRect && interactionMode === "move" &&
       mx >= chassisHandleRect.x && mx <= chassisHandleRect.x + chassisHandleRect.w &&
       my >= chassisHandleRect.y && my <= chassisHandleRect.y + chassisHandleRect.h;
-    canvas.style.cursor = onChassisHandle ? "nwse-resize" : "";
-    if (hoverTestEnabled && !spacePanActive && !onChassisHandle) {
+    const onChassisMove = !onChassisHandle && interactionMode === "move" && isOnChassisMoveZone(mx, my);
+    canvas.style.cursor = onChassisHandle ? "nwse-resize" : onChassisMove ? "move" : "";
+    if (hoverTestEnabled && !spacePanActive && !onChassisHandle && !onChassisMove) {
       for (let di = deviceRects.length - 1; di >= 0; di--) {
         const dr = deviceRects[di];
         for (const led of dr.leds) {
@@ -3281,9 +3352,30 @@ window.addEventListener("mousemove", (e) => {
   if (dragState.type === "chassisResize") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
-    const raw = Math.max(Math.abs(mx - W / 2) / (W * 0.42), Math.abs(my - H / 2) / (H * 0.42));
+    const cxCur = chassisBoundsCache ? chassisBoundsCache.x + chassisBoundsCache.w / 2 : W / 2;
+    const cyCur = chassisBoundsCache ? chassisBoundsCache.y + chassisBoundsCache.h / 2 : H / 2;
+    const raw = Math.max(Math.abs(mx - cxCur) / (W * 0.42), Math.abs(my - cyCur) / (H * 0.42));
     if (store) {
       store.chassis_scale = Math.max(0.40, Math.min(1.00, Number(raw.toFixed(2))));
+    }
+    return;
+  }
+
+  if (dragState.type === "chassisMove") {
+    const W = wrap.clientWidth;
+    const H = wrap.clientHeight;
+    const hasRoom = hasSurroundingRoom(getRoomNodes());
+    const minX = 12;
+    const maxX = Math.max(12, W - dragState.w - 12);
+    const minY = hasRoom ? 28 : 12;
+    const maxY = Math.max(minY, H - dragState.h - 12);
+    const nxPx = Math.max(minX, Math.min(maxX, mx - dragState.ox));
+    const nyPx = Math.max(minY, Math.min(maxY, my - dragState.oy));
+    if (store) {
+      store.chassis_pos = [
+        Number(((nxPx + dragState.w / 2) / W).toFixed(3)),
+        Number(((nyPx + dragState.h / 2) / H).toFixed(3)),
+      ];
     }
     return;
   }
@@ -3294,7 +3386,7 @@ window.addEventListener("mousemove", (e) => {
     const draggedDev = devices.find((d) => d.id === dragState.id);
     const hasRoom = hasSurroundingRoom(getRoomNodes());
     const pc = getPcBounds(W, H, hasRoom);
-    const inPc = !isExternalPeripheral(draggedDev) && (hasRoom || pc.eff < 0.99);
+    const inPc = !isExternalPeripheral(draggedDev) && (hasRoom || pc.eff < 0.99 || Boolean(store?.chassis_pos));
     const cx = mx - dragState.ox + dragState.w / 2;
     const cy = my - dragState.oy + dragState.h / 2;
     let nx = Math.max(0.04, Math.min(0.96, inPc ? (cx - pc.x) / pc.w : cx / W));
@@ -3366,6 +3458,30 @@ window.addEventListener("mouseup", async () => {
       suppressNextListClick = true;
       setTimeout(() => { suppressNextListClick = false; }, 50);
       clearListDragUi();
+      if (st.targetGroup && st.group === "hardware") {
+        try {
+          pushUndoSnapshot(activeProfile());
+          store = await invoke("set_device_settings", { deviceId: st.key, group: st.targetGroup });
+          renderAll();
+          const devLbl = devices.find((d) => d.id === st.key)?.label || st.key;
+          toast(`${devLbl} → Gruppe "${st.targetGroup}"`);
+        } catch (err) {
+          toast(String(err), "err");
+        }
+        return;
+      }
+      if (st.targetGlobal && st.group === "hardware") {
+        try {
+          pushUndoSnapshot(activeProfile());
+          store = await invoke("set_device_settings", { deviceId: st.key, group: "" });
+          renderAll();
+          const devLbl = devices.find((d) => d.id === st.key)?.label || st.key;
+          toast(`${devLbl} aus Gruppe entfernt`);
+        } catch (err) {
+          toast(String(err), "err");
+        }
+        return;
+      }
       if (st.targetCard && st.targetCard !== st.card && store) {
         const visibleKeys = st.group === "hardware"
           ? getOrderedDevices().map((d) => d.id)
@@ -3406,6 +3522,14 @@ window.addEventListener("mouseup", async () => {
   if (st.type === "chassisResize") {
     if (store) {
       store = await invoke("set_chassis_scale", { scale: store.chassis_scale ?? null });
+      if (scope.kind === "global") renderInspector();
+    }
+    return;
+  }
+
+  if (st.type === "chassisMove") {
+    if (store) {
+      store = await invoke("set_chassis_pos", { pos: store.chassis_pos ?? null });
       if (scope.kind === "global") renderInspector();
     }
     return;
