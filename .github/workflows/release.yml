@@ -82,7 +82,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -91,15 +91,15 @@ jobs:
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
 
-      - name: Build macOS Universal (.dmg)
+      - name: Build macOS Apple Silicon (arm64 .dmg)
         working-directory: rust/rgb-tauri
-        run: cargo tauri build --target universal-apple-darwin --bundles dmg
+        run: cargo tauri build --target aarch64-apple-darwin --bundles dmg
 
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
         with:
           name: macos-artifacts
-          path: rust/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          path: rust/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
 
   release:
     needs: [build-windows, build-linux, build-macos]
@@ -116,7 +116,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
-          TAG_NAME="${TAG:-v0.2.0}"
+          TAG_NAME="${TAG:-v0.3.0}"
           mkdir -p release_files
           find artifacts -type f -exec cp -f {} release_files/ \;
           (cd release_files && sha256sum * > checksums.txt)
@@ -125,5 +125,5 @@ jobs:
           else
             gh release create "$TAG_NAME" release_files/* -R "$REPO" \
               --title "SpectraSync $TAG_NAME" \
-              --notes "SpectraSync $TAG_NAME (Windows .exe / NSIS-Setup, Linux .AppImage & macOS Universal .dmg + SHA256-Checksummen)."
+              --notes "SpectraSync $TAG_NAME (Windows .exe / NSIS-Setup, Linux .AppImage & macOS Apple Silicon arm64 .dmg + SHA256-Checksummen)."
           fi

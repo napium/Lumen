@@ -87,18 +87,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
 
-      - name: Build Custom macOS DMG
+      - name: Build Custom macOS DMG (Apple Silicon arm64)
         working-directory: rust/rgb-tauri
         run: |
           cargo install tauri-cli --version "^2" --locked
-          cargo tauri build --target universal-apple-darwin --bundles dmg
+          cargo tauri build --target aarch64-apple-darwin --bundles dmg
 
       - uses: actions/upload-artifact@v4
         with:
           name: forge-macos-${{ github.event.inputs.app_name }}
-          path: rust/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          path: rust/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
