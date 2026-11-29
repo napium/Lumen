@@ -2492,6 +2492,15 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel) {
   ctx.restore();
 }
 
+const isExternalPeripheral = (dev) =>
+  ["pad", "macropad", "mouse", "keyboard", "headset"].includes(dev?.hw_id) ||
+  ["pad", "macropad", "mouse", "keyboard", "headset"].includes(dev?.id);
+
+function hasSurroundingRoom(roomNodes) {
+  if (roomNodes.length > 0) return true;
+  return devices.some((d) => isExternalPeripheral(d) && d.connected);
+}
+
 function getPcBounds(W, H, hasRoom) {
   if (!hasRoom) return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84, hasRoom: false };
   return { x: W * 0.13, y: H * 0.13, w: W * 0.74, h: H * 0.74, hasRoom: true };
@@ -2515,10 +2524,10 @@ function drawCanvas() {
   }
 
   const roomNodes = store ? getRoomNodes() : [];
-  const hasRoom = roomNodes.length > 0;
+  const hasRoom = hasSurroundingRoom(roomNodes);
   const pc = getPcBounds(W, H, hasRoom);
 
-  // Kleiner Raum um das PC-Chassis (nur wenn SmartHome- oder Nanoleaf-Geräte vorhanden sind)
+  // Kleiner Raum um das PC-Chassis (bei SmartHome, Nanoleaf oder externer Peripherie)
   if (hasRoom) {
     ctx.save();
     ctx.fillStyle = "rgba(22, 26, 34, 0.42)";
@@ -2531,7 +2540,7 @@ function drawCanvas() {
     ctx.setLineDash([]);
     ctx.fillStyle = "#485164";
     ctx.font = "600 10px 'Segoe UI', sans-serif";
-    ctx.fillText(uiLang === "en" ? "ROOM · SMARTHOME & NANOLEAF" : "RAUM · SMARTHOME & NANOLEAF", 22, 26);
+    ctx.fillText(uiLang === "en" ? "ROOM & DESK · PERIPHERALS & SMARTHOME" : "RAUM & SCHREIBTISCH · PERIPHERIE & SMARTHOME", 22, 26);
     ctx.restore();
   }
 
@@ -2563,7 +2572,7 @@ function drawCanvas() {
 
   // Snap-Hilfslinien beim Ziehen
   if (snapGuides.x !== null) {
-    const sx = hasRoom ? pc.x + snapGuides.x * pc.w : snapGuides.x * W;
+    const sx = snapGuides.inPc ? pc.x + snapGuides.x * pc.w : snapGuides.x * W;
     ctx.save();
     ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
     ctx.setLineDash([4, 4]);
@@ -2574,7 +2583,7 @@ function drawCanvas() {
     ctx.restore();
   }
   if (snapGuides.y !== null) {
-    const sy = hasRoom ? pc.y + snapGuides.y * pc.h : snapGuides.y * H;
+    const sy = snapGuides.inPc ? pc.y + snapGuides.y * pc.h : snapGuides.y * H;
     ctx.save();
     ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
     ctx.setLineDash([4, 4]);
@@ -2607,12 +2616,13 @@ function drawCanvas() {
   for (const dev of devices) {
     const [bw, bh] = getBoxSize(dev);
     const pos = getCanvasPos(dev);
-    const cxTarget = hasRoom ? pc.x + pos[0] * pc.w : pos[0] * W;
-    const cyTarget = hasRoom ? pc.y + pos[1] * pc.h : pos[1] * H;
-    const minX = hasRoom ? pc.x + 6 : 12;
-    const maxX = hasRoom ? pc.x + pc.w - bw - 6 : W - bw - 12;
-    const minY = hasRoom ? pc.y + 18 : 12;
-    const maxY = hasRoom ? pc.y + pc.h - bh - 6 : H - bh - 12;
+    const inPc = hasRoom && !isExternalPeripheral(dev);
+    const cxTarget = inPc ? pc.x + pos[0] * pc.w : pos[0] * W;
+    const cyTarget = inPc ? pc.y + pos[1] * pc.h : pos[1] * H;
+    const minX = inPc ? pc.x + 6 : 14;
+    const maxX = inPc ? pc.x + pc.w - bw - 6 : W - bw - 14;
+    const minY = inPc ? pc.y + 18 : (hasRoom ? 28 : 12);
+    const maxY = inPc ? pc.y + pc.h - bh - 6 : H - bh - 14;
     const bx = Math.round(Math.max(minX, Math.min(maxX, cxTarget - bw / 2)));
     const by = Math.round(Math.max(minY, Math.min(maxY, cyTarget - bh / 2)));
     const isSel = (scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id;
@@ -3180,13 +3190,15 @@ window.addEventListener("mousemove", (e) => {
   if (dragState.type === "card") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
-    const hasRoom = getRoomNodes().length > 0;
+    const draggedDev = devices.find((d) => d.id === dragState.id);
+    const hasRoom = hasSurroundingRoom(getRoomNodes());
     const pc = getPcBounds(W, H, hasRoom);
+    const inPc = hasRoom && !isExternalPeripheral(draggedDev);
     const cx = mx - dragState.ox + dragState.w / 2;
     const cy = my - dragState.oy + dragState.h / 2;
-    let nx = Math.max(0.05, Math.min(0.95, hasRoom ? (cx - pc.x) / pc.w : cx / W));
-    let ny = Math.max(0.05, Math.min(0.95, hasRoom ? (cy - pc.y) / pc.h : cy / H));
-    snapGuides = { x: null, y: null };
+    let nx = Math.max(0.04, Math.min(0.96, inPc ? (cx - pc.x) / pc.w : cx / W));
+    let ny = Math.max(0.04, Math.min(0.96, inPc ? (cy - pc.y) / pc.h : cy / H));
+    snapGuides = { x: null, y: null, inPc };
     if (snapEnabled) {
       for (const dev of devices) {
         if (dev.id === dragState.id) continue;
