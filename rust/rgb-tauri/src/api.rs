@@ -8,19 +8,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
-#[cfg(test)]
-mod tests {
-    use super::is_browser_cross_site;
-
-    #[test]
-    fn api_blocks_cross_site_origins() {
-        assert!(is_browser_cross_site("POST /off HTTP/1.1\r\nOrigin: https://evil.example"));
-        assert!(is_browser_cross_site("GET /off HTTP/1.1\r\nSec-Fetch-Site: cross-site"));
-        assert!(!is_browser_cross_site("POST /off HTTP/1.1\r\nHost: 127.0.0.1:27182"));
-        assert!(!is_browser_cross_site("POST /off HTTP/1.1\r\nOrigin: http://localhost:1420"));
-    }
-}
-
 fn query_param(query: &str, key: &str) -> Option<String> {
     for pair in query.split('&') {
         let mut kv = pair.splitn(2, '=');
@@ -234,4 +221,17 @@ pub fn start_server(eng: Arc<Engine>, app: AppHandle) {
             }
         })
         .ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_browser_cross_site;
+
+    #[test]
+    fn api_blocks_cross_site_origins() {
+        assert!(is_browser_cross_site("POST /off HTTP/1.1\r\nOrigin: https://evil.example"));
+        assert!(is_browser_cross_site("GET /off HTTP/1.1\r\nSec-Fetch-Site: cross-site"));
+        assert!(!is_browser_cross_site("POST /off HTTP/1.1\r\nHost: 127.0.0.1:27182"));
+        assert!(!is_browser_cross_site("POST /off HTTP/1.1\r\nOrigin: http://localhost:1420"));
+    }
 }

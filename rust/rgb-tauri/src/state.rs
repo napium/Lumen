@@ -524,16 +524,10 @@ impl Default for NanoleafDeviceConfig {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct NanoleafSettings {
     pub devices: Vec<NanoleafDeviceConfig>,
-}
-
-impl Default for NanoleafSettings {
-    fn default() -> Self {
-        Self { devices: Vec::new() }
-    }
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -596,11 +590,14 @@ pub struct ProfileStore {
 }
 
 pub fn map_pos_to_screen(pos: [f32; 2], screen_box: Option<[f32; 4]>) -> (f32, f32) {
-    let [cx, cy, w, h] = screen_box.unwrap_or([0.50, 0.20, 0.42, 0.24]);
+    let raw = screen_box.unwrap_or([0.50, 0.20, 0.42, 0.24]);
+    let [cx, cy, w, h] = if raw.iter().all(|v| v.is_finite()) { raw } else { [0.50, 0.20, 0.42, 0.24] };
+    let px = if pos[0].is_finite() { pos[0] } else { 0.5 };
+    let py = if pos[1].is_finite() { pos[1] } else { 0.5 };
     let x0 = cx - w * 0.5;
     let y0 = cy - h * 0.5;
-    let sx = ((pos[0] - x0) / w.max(0.05)).clamp(0.0, 1.0);
-    let sy_canvas = ((pos[1] - y0) / h.max(0.05)).clamp(0.0, 1.0);
+    let sx = ((px - x0) / w.max(0.05)).clamp(0.0, 1.0);
+    let sy_canvas = ((py - y0) / h.max(0.05)).clamp(0.0, 1.0);
     (sx, (1.0 - sy_canvas).clamp(0.0, 1.0))
 }
 

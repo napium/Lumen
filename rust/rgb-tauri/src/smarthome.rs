@@ -94,11 +94,17 @@ fn send_yeelight_tcp(pool: &mut HashMap<String, TcpStream>, ip: &str, rgb: Rgb) 
     }
     if !pool.contains_key(ip) {
         let addr = if ip.contains(':') { ip.to_string() } else { format!("{ip}:55443") };
-        let s = TcpStream::connect_timeout(
-            &addr.parse().map_err(|e| format!("Ungültige IP '{ip}': {e}"))?,
-            Duration::from_millis(600),
-        )
-        .map_err(|e| format!("Yeelight {ip}: {e}"))?;
+        let sock_addr: std::net::SocketAddr = addr
+            .parse()
+            .or_else(|_| {
+                use std::net::ToSocketAddrs;
+                addr.to_socket_addrs()
+                    .map_err(|e| format!("Ungültige Adresse '{ip}': {e}"))?
+                    .next()
+                    .ok_or_else(|| format!("Adresse '{ip}' nicht auflösbar"))
+            })?;
+        let s = TcpStream::connect_timeout(&sock_addr, Duration::from_millis(500))
+            .map_err(|e| format!("Yeelight {ip}: {e}"))?;
         let _ = s.set_write_timeout(Some(Duration::from_millis(400)));
         let _ = s.set_read_timeout(Some(Duration::from_millis(400)));
         pool.insert(ip.to_string(), s);
@@ -163,6 +169,7 @@ pub fn start_worker(eng: Arc<Engine>) {
             let mut last_ha_sent: HashMap<String, Rgb> = HashMap::new();
             let mut last_yee_sent: HashMap<String, Rgb> = HashMap::new();
             let mut yee_pool: HashMap<String, TcpStream> = HashMap::new();
+            let mut fail_cooldown: HashMap<String, Instant> = HashMap::new();
             let mut last_slow_sync = Instant::now() - Duration::from_secs(5);
             let udp = UdpSocket::bind("0.0.0.0:0").ok();
             let t0 = Instant::now();
@@ -307,14 +314,20 @@ pub fn start_worker(eng: Arc<Engine>) {
                             if !ent.enabled || ent.entity_id.trim().is_empty() {
                                 continue;
                             }
+                            let ck = format!("ha:{}", ent.entity_id);
+                            if fail_cooldown.get(&ck).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
+                                continue;
+                            }
                             let c = sample(ent.sample_pos, &ent.group, ent.brightness);
                             let prev = last_ha_sent.get(&ent.entity_id).copied();
                             if prev.is_none_or(|p| rgb_diff(p, c) >= 12 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
                                 match send_ha_rgb(&cfg.ha_url, &cfg.ha_token, &ent.entity_id, c) {
                                     Ok(()) => {
+                                        fail_cooldown.remove(&ck);
                                         last_ha_sent.insert(ent.entity_id.clone(), c);
                                     }
                                     Err(e) => {
+                                        fail_cooldown.insert(ck, Instant::now());
                                         logger::warn(&format!("Home Assistant ({}): {e}", ent.entity_id));
                                     }
                                 }
@@ -326,14 +339,20 @@ pub fn start_worker(eng: Arc<Engine>) {
                         if !y.enabled || y.ip.trim().is_empty() {
                             continue;
                         }
+                        let ck = format!("yee:{}", y.ip);
+                        if fail_cooldown.get(&ck).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
+                            continue;
+                        }
                         let c = sample(y.sample_pos, &y.group, y.brightness);
                         let prev = last_yee_sent.get(&y.ip).copied();
                         if prev.is_none_or(|p| rgb_diff(p, c) >= 10 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
                             match send_yeelight_tcp(&mut yee_pool, &y.ip, c) {
                                 Ok(()) => {
+                                    fail_cooldown.remove(&ck);
                                     last_yee_sent.insert(y.ip.clone(), c);
                                 }
                                 Err(e) => {
+                                    fail_cooldown.insert(ck, Instant::now());
                                     logger::warn(&e);
                                 }
                             }

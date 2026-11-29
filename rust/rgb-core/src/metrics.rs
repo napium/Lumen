@@ -30,6 +30,8 @@ pub struct Metrics {
     gpu_running: AtomicBool,
     audio_gen: AtomicU32,
     audio_running: AtomicBool,
+    screen_gen: AtomicU32,
+    screen_running: AtomicBool,
     gpu_child: Mutex<Option<Child>>,
 }
 
@@ -47,6 +49,8 @@ pub static METRICS: Metrics = Metrics {
     gpu_running: AtomicBool::new(false),
     audio_gen: AtomicU32::new(0),
     audio_running: AtomicBool::new(false),
+    screen_gen: AtomicU32::new(0),
+    screen_running: AtomicBool::new(false),
     gpu_child: Mutex::new(None),
 };
 
@@ -154,6 +158,9 @@ impl Metrics {
         let row = (((1.0 - y.clamp(0.0, 0.999)) * 4.0) as usize).min(3);
         self.screen_grid.lock().map(|g| g[row][col]).unwrap_or((0, 0, 0))
     }
+    pub fn is_screen_running(&self) -> bool {
+        self.screen_running.load(Ordering::Relaxed)
+    }
     pub fn screen_grid_flat(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(8 * 4 * 3);
         if let Ok(g) = self.screen_grid.lock() {
@@ -195,7 +202,14 @@ impl Metrics {
             });
         }
         if need.contains(&"screen") {
-            std::thread::spawn(move || self.screen_loop(g));
+            let sg = self.screen_gen.fetch_add(1, Ordering::Relaxed) + 1;
+            self.screen_running.store(true, Ordering::Relaxed);
+            std::thread::spawn(move || {
+                self.screen_loop(sg);
+                if self.screen_gen.load(Ordering::Relaxed) == sg {
+                    self.screen_running.store(false, Ordering::Relaxed);
+                }
+            });
         }
         if need.contains(&"input") {
             std::thread::spawn(move || self.input_loop(g));
@@ -208,17 +222,21 @@ impl Metrics {
         self.gpu_running.store(false, Ordering::Relaxed);
         self.audio_gen.fetch_add(1, Ordering::Relaxed);
         self.audio_running.store(false, Ordering::Relaxed);
+        self.screen_gen.fetch_add(1, Ordering::Relaxed);
+        self.screen_running.store(false, Ordering::Relaxed);
         if let Some(c) = self.gpu_child.lock().unwrap().take().as_mut() {
             let _ = c.kill();
         }
     }
 
-    /// Stoppt alles außer laufendem `gpu_loop` und `audio_loop` (verhindert Stream-Abbrüche/Knacken im Headset).
+    /// Stoppt alles außer laufendem `gpu_loop`, `audio_loop` und `screen_loop`.
     pub fn restart_keeping_gpu(&'static self, need: &[&str]) {
         let want_gpu = need.contains(&"gpu");
         let gpu_alive = self.gpu_running.load(Ordering::Relaxed);
         let want_audio = need.contains(&"audio");
         let audio_alive = self.audio_running.load(Ordering::Relaxed);
+        let want_screen = need.contains(&"screen");
+        let screen_alive = self.screen_running.load(Ordering::Relaxed);
 
         self.generation.fetch_add(1, Ordering::Relaxed);
         if !want_gpu {
@@ -231,6 +249,10 @@ impl Metrics {
         if !want_audio {
             self.audio_gen.fetch_add(1, Ordering::Relaxed);
             self.audio_running.store(false, Ordering::Relaxed);
+        }
+        if !want_screen {
+            self.screen_gen.fetch_add(1, Ordering::Relaxed);
+            self.screen_running.store(false, Ordering::Relaxed);
         }
         let g = self.generation.load(Ordering::Relaxed);
         if need.contains(&"sys") {
@@ -253,8 +275,15 @@ impl Metrics {
                 }
             });
         }
-        if need.contains(&"screen") {
-            std::thread::spawn(move || self.screen_loop(g));
+        if want_screen && !screen_alive {
+            let sg = self.screen_gen.fetch_add(1, Ordering::Relaxed) + 1;
+            self.screen_running.store(true, Ordering::Relaxed);
+            std::thread::spawn(move || {
+                self.screen_loop(sg);
+                if self.screen_gen.load(Ordering::Relaxed) == sg {
+                    self.screen_running.store(false, Ordering::Relaxed);
+                }
+            });
         }
         if need.contains(&"input") {
             std::thread::spawn(move || self.input_loop(g));
@@ -515,16 +544,16 @@ impl Metrics {
             }
             let old = SelectObject(hdc_mem, hbm);
             SetStretchBltMode(hdc_mem, HALFTONE);
-            while self.generation.load(Ordering::Relaxed) == g {
+            while self.screen_gen.load(Ordering::Relaxed) == g {
                 let sw = GetSystemMetrics(0).max(1);
                 let sh = GetSystemMetrics(1).max(1);
                 if StretchBlt(hdc_mem, 0, 0, 8, 4, hdc_screen, 0, 0, sw, sh, SRCCOPY) != 0 {
                     let px = std::slice::from_raw_parts(bits, 8 * 4 * 4);
                     let mut grid = [[(0u8, 0u8, 0u8); 8]; 4];
-                    for row in 0..4 {
-                        for col in 0..8 {
+                    for (row, r_arr) in grid.iter_mut().enumerate() {
+                        for (col, cell) in r_arr.iter_mut().enumerate() {
                             let idx = (row * 8 + col) * 4;
-                            grid[row][col] = (px[idx + 2], px[idx + 1], px[idx]);
+                            *cell = (px[idx + 2], px[idx + 1], px[idx]);
                         }
                     }
                     if let Ok(mut sg) = self.screen_grid.lock() {
@@ -542,7 +571,7 @@ impl Metrics {
 
     #[cfg(not(windows))]
     fn screen_loop(&self, g: u32) {
-        while self.generation.load(Ordering::Relaxed) == g {
+        while self.screen_gen.load(Ordering::Relaxed) == g {
             std::thread::sleep(Duration::from_millis(200));
         }
     }

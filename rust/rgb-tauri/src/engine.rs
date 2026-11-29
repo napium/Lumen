@@ -771,7 +771,7 @@ impl Engine {
                         seg_transition_keys.insert(spec.id.clone(), t_key);
 
                         let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
-                        let need_rebuild = cached_fx.get(&spec.id).map_or(true, |(k, _)| k != &key);
+                        let need_rebuild = cached_fx.get(&spec.id).is_none_or(|(k, _)| k != &key);
                         if need_rebuild {
                             let color = if eff_cfg.color.is_empty() {
                                 None
@@ -787,7 +787,7 @@ impl Engine {
                         // Optionaler Overlay-Layer (Compositor)
                         let ov_opt = if let Some(ov) = eff_cfg.overlay.as_ref().filter(|o| o.enabled) {
                             let okey = format!("{}|{}|{}", ov.effect, ov.color, ov.speed);
-                            if cached_ov.get(&spec.id).map_or(true, |(k, _)| k != &okey) {
+                            if cached_ov.get(&spec.id).is_none_or(|(k, _)| k != &okey) {
                                 let ocol = if ov.color.is_empty() { None } else { parse_color(&ov.color).ok() };
                                 let ofx = effects::make(&ov.effect, ocol, ov.speed, &METRICS);
                                 cached_ov.insert(spec.id.clone(), (okey, ofx));
@@ -1085,7 +1085,6 @@ impl Engine {
                         rgb = lerp_rgb(rgb, ncol, nstrength);
                     }
 
-                    let mut rgb = rgb;
                     if let Some((started, from)) = fade_from {
                         let frac = started.elapsed().as_secs_f32() / (CROSSFADE_MS as f32 / 1000.0);
                         if frac < 1.0 {
@@ -1597,7 +1596,7 @@ impl Engine {
 
     pub fn apply_fans_led_layout(&self, total_leds: usize) {
         let total = total_leds.clamp(6, 204);
-        if total % 6 != 0 {
+        if !total.is_multiple_of(6) {
             return;
         }
         let per = total / 6;
@@ -1843,7 +1842,7 @@ impl Engine {
             temp_warning: self.temp_warning_active.load(Ordering::Relaxed),
             stealth_active: self.stealth_active.load(Ordering::Relaxed),
             room_colors,
-            screen_grid: METRICS.screen_grid_flat(),
+            screen_grid: if METRICS.is_screen_running() { METRICS.screen_grid_flat() } else { Vec::new() },
         }
     }
 

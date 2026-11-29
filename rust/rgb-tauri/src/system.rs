@@ -184,10 +184,11 @@ mod imp {
                                 if st.display_off.swap(false, Ordering::Relaxed) {
                                     logger::info("Monitor wieder aktiv");
                                 }
-                            } else if val == 0 && SEEN_DISPLAY_ON.load(Ordering::Relaxed) {
-                                if !st.display_off.swap(true, Ordering::Relaxed) {
-                                    logger::info("Monitor-Standby erkannt");
-                                }
+                            } else if val == 0
+                                && SEEN_DISPLAY_ON.load(Ordering::Relaxed)
+                                && !st.display_off.swap(true, Ordering::Relaxed)
+                            {
+                                logger::info("Monitor-Standby erkannt");
                             }
                         }
                     }

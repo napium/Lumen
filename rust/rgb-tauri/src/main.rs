@@ -112,7 +112,9 @@ fn set_device_settings(
             dev.canvas_pos = Some(v);
         }
         if let Some(v) = gamma {
-            dev.gamma = v.clamp(0.5, 2.8);
+            if v.is_finite() {
+                dev.gamma = v.clamp(0.5, 2.8);
+            }
         }
         if let Some(v) = white_balance {
             dev.white_balance = v;
@@ -747,14 +749,16 @@ fn reset_canvas_layout(state: State<'_, AppHandleState>) -> Result<ProfileStore,
 fn set_screen_box(state: State<'_, AppHandleState>, screen_box: Option<[f32; 4]>) -> Result<ProfileStore, String> {
     {
         let mut st = state.engine.store.write().unwrap();
-        st.screen_box = screen_box.map(|[cx, cy, w, h]| {
-            [
-                cx.clamp(0.08, 0.92),
-                cy.clamp(0.08, 0.92),
-                w.clamp(0.16, 0.88),
-                h.clamp(0.10, 0.78),
-            ]
-        });
+        st.screen_box = screen_box
+            .filter(|arr| arr.iter().all(|v| v.is_finite()))
+            .map(|[cx, cy, w, h]| {
+                [
+                    cx.clamp(0.08, 0.92),
+                    cy.clamp(0.08, 0.92),
+                    w.clamp(0.16, 0.88),
+                    h.clamp(0.10, 0.78),
+                ]
+            });
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
@@ -764,7 +768,7 @@ fn set_screen_box(state: State<'_, AppHandleState>, screen_box: Option<[f32; 4]>
 fn set_chassis_scale(state: State<'_, AppHandleState>, scale: Option<f32>) -> Result<ProfileStore, String> {
     {
         let mut st = state.engine.store.write().unwrap();
-        st.chassis_scale = scale.map(|s| s.clamp(0.40, 1.00));
+        st.chassis_scale = scale.filter(|s| s.is_finite()).map(|s| s.clamp(0.40, 1.00));
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
@@ -774,7 +778,9 @@ fn set_chassis_scale(state: State<'_, AppHandleState>, scale: Option<f32>) -> Re
 fn set_chassis_pos(state: State<'_, AppHandleState>, pos: Option<[f32; 2]>) -> Result<ProfileStore, String> {
     {
         let mut st = state.engine.store.write().unwrap();
-        st.chassis_pos = pos.map(|[x, y]| [x.clamp(0.08, 0.92), y.clamp(0.08, 0.92)]);
+        st.chassis_pos = pos
+            .filter(|[x, y]| x.is_finite() && y.is_finite())
+            .map(|[x, y]| [x.clamp(0.08, 0.92), y.clamp(0.08, 0.92)]);
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
