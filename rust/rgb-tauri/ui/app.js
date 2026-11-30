@@ -2964,10 +2964,14 @@ function getGridCanvas(W, H) {
   return c;
 }
 
+function scheduleDraw() {
+  setTimeout(() => drawCanvas(performance.now()), document.hidden ? 500 : DRAW_INTERVAL_MS);
+}
+
 function drawCanvas(ts) {
-  // Pausiert bei verstecktem Fenster und begrenzt auf ~30 FPS
-  if (document.hidden || ts - lastDrawTs < DRAW_INTERVAL_MS) {
-    requestAnimationFrame(drawCanvas);
+  // Pausiert bei verstecktem Fenster; Takt über Timer statt 144-Hz-rAF
+  if (document.hidden || ts - lastDrawTs < DRAW_INTERVAL_MS - 2) {
+    scheduleDraw();
     return;
   }
   lastDrawTs = ts;
@@ -3108,7 +3112,7 @@ function drawCanvas(ts) {
 
   if (!store) {
     ctx.restore();
-    requestAnimationFrame(drawCanvas);
+    scheduleDraw();
     return;
   }
 
@@ -3385,7 +3389,7 @@ function drawCanvas(ts) {
   }
 
   ctx.restore();
-  requestAnimationFrame(drawCanvas);
+  scheduleDraw();
 }
 
 function roundRect(ctx, x, y, w, h, r) {
