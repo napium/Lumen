@@ -3142,7 +3142,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3152,7 +3152,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "cpal",
@@ -3166,7 +3166,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-tauri"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "hidapi",
