@@ -621,6 +621,7 @@ impl Engine {
                 let mut consec_errors = 0u32;
                 let mut last_written: Vec<Rgb> = Vec::new();
                 let mut last_write_at = Instant::now();
+                let mut applied_ram_order: Option<Vec<usize>> = None;
 
                 while !eng.stop.load(Ordering::Relaxed) {
                     let cur_epoch = eng.sys_state.reconnect_epoch.load(Ordering::Relaxed);
@@ -686,6 +687,18 @@ impl Engine {
                                 eng.sync_device_meta("fans", slot, d.as_ref());
                                 eng.apply_fans_led_layout(desired_fans);
                             }
+                        }
+                    }
+
+                    if hw_id == "ram" {
+                        let want = eng.store.read().unwrap().hardware.ram_order.clone();
+                        if let Some(ref mut d) = dev_opt {
+                            if applied_ram_order.as_ref() != Some(&want) {
+                                d.set_order(&want);
+                                applied_ram_order = Some(want);
+                            }
+                        } else {
+                            applied_ram_order = None;
                         }
                     }
 
@@ -980,7 +993,7 @@ impl Engine {
                             seen_hw_seq = req_seq;
                             eng.record_hw_apply(req_seq, "pad", Err(anyhow::anyhow!("DualSense nicht verbunden")));
                         }
-                        if force_probe || last_probe.elapsed() >= Duration::from_millis(4000) {
+                        if force_probe || last_probe.elapsed() >= Duration::from_millis(15000) {
                             last_probe = Instant::now();
                             match DualSense::open() {
                                 Ok(d) => {
@@ -1161,6 +1174,8 @@ impl Engine {
                 let period = Duration::from_secs_f32(1.0 / 25.0);
                 let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
                 let mut seen_probe_seq = eng.probe_seq.load(Ordering::Relaxed);
+                let mut mp_last: Vec<Rgb> = Vec::new();
+                let mut mp_at = Instant::now();
 
                 while !eng.stop.load(Ordering::Relaxed) {
                     let frame_start = Instant::now();
@@ -1318,7 +1333,10 @@ impl Engine {
                         }
                     }
 
-                    if let Some(ref mut d) = macro_dev {
+                    let mp_due = mp_last != colors && mp_at.elapsed() >= Duration::from_millis(80) || mp_at.elapsed() >= Duration::from_millis(1000);
+                    if let Some(ref mut d) = macro_dev.as_mut().filter(|_| mp_due) {
+                        mp_at = Instant::now();
+                        mp_last.clone_from(&colors);
                         if d.show_colors(&colors).is_err() {
                             macro_dev = None;
                             eng.set_hw_connected("macropad", false);

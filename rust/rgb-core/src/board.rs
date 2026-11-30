@@ -143,7 +143,7 @@ impl Device for Board {
     }
 
     fn rate(&self) -> f32 {
-        8.0
+        5.0
     }
 
     fn led_count(&self) -> usize {

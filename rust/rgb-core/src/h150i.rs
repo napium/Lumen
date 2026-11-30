@@ -189,7 +189,7 @@ impl Device for H150i {
     }
 
     fn rate(&self) -> f32 {
-        20.0
+        12.0
     }
 
     fn led_count(&self) -> usize {

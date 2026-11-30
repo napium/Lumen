@@ -58,6 +58,9 @@ pub struct HardwareSettings {
     pub apply_on_exit: bool,
     #[serde(default = "default_fans_leds")]
     pub fans_leds: usize,
+    /// Reihenfolge der RAM-Module von links nach rechts (Indizes der erkannten Module); leer = Standard
+    #[serde(default)]
+    pub ram_order: Vec<usize>,
     #[serde(default = "default_true")]
     pub auto_test_new_hardware: bool,
     pub global: HardwareEffectConfig,
@@ -70,6 +73,7 @@ impl Default for HardwareSettings {
         Self {
             apply_on_exit: true,
             fans_leds: default_fans_leds(),
+            ram_order: Vec::new(),
             auto_test_new_hardware: true,
             global: HardwareEffectConfig::default(),
             overrides: BTreeMap::new(),
@@ -687,6 +691,7 @@ impl Default for ProfileStore {
         let hardware = HardwareSettings {
             apply_on_exit: true,
             fans_leds: default_fans_leds(),
+            ram_order: Vec::new(),
             auto_test_new_hardware: true,
             global: HardwareEffectConfig {
                 mode: "static".into(),

@@ -2913,7 +2913,7 @@ function isOnChassisMoveZone(mx, my) {
 let lastDrawTs = 0;
 let lastDomTs = 0;
 let gridCache = null;
-const DRAW_INTERVAL_MS = 33;
+const DRAW_INTERVAL_MS = 50;
 
 // Weiches Leuchten ohne teures shadowBlur
 function glowFill(x, y, r, red, green, blue, lum, enabled = true) {
@@ -4477,6 +4477,37 @@ function renderDiscoveryBody() {
         };
         presetWrap.appendChild(sel);
         acts.appendChild(presetWrap);
+      } else if (c.hw_id === "ram" && c.led_count >= 20) {
+        const n = Math.round(c.led_count / 10);
+        let order = (store.hardware.ram_order || []);
+        if (order.length !== n || new Set(order).size !== n || order.some((i) => i < 0 || i >= n)) {
+          order = Array.from({ length: n }, (_, i) => i);
+        }
+        const wrap = document.createElement("div");
+        wrap.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px";
+        wrap.innerHTML = `<span>Reihenfolge (links → rechts):</span>`;
+        order.forEach((mod, pos) => {
+          const sel = document.createElement("select");
+          sel.title = `Position ${pos + 1} von links`;
+          for (let m = 0; m < n; m++) {
+            const opt = document.createElement("option");
+            opt.value = String(m);
+            opt.textContent = `Riegel ${m + 1}`;
+            if (m === mod) opt.selected = true;
+            sel.appendChild(opt);
+          }
+          sel.onchange = async () => {
+            const next = order.slice();
+            const other = next.indexOf(Number(sel.value));
+            next[other] = next[pos];
+            next[pos] = Number(sel.value);
+            store = await invoke("set_ram_order", { order: next });
+            renderDiscoveryBody();
+            toast("RAM-Reihenfolge gespeichert");
+          };
+          wrap.appendChild(sel);
+        });
+        acts.appendChild(wrap);
       } else {
         acts.appendChild(document.createElement("span"));
       }

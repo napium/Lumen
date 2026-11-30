@@ -929,6 +929,16 @@ async fn test_hardware(state: State<'_, AppHandleState>, hw_ids: Vec<String>) ->
 }
 
 #[tauri::command]
+fn set_ram_order(state: State<'_, AppHandleState>, order: Vec<usize>) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.hardware.ram_order = order;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
 fn set_fans_leds(state: State<'_, AppHandleState>, leds: usize) -> Result<ProfileStore, String> {
     let clamped = leds.clamp(6, 204);
     {
@@ -1114,7 +1124,7 @@ fn start_preview_stream(state: State<'_, AppHandleState>, channel: Channel<Previ
                     if channel.send(pkt).is_err() {
                         break;
                     }
-                    std::thread::sleep(Duration::from_millis(33));
+                    std::thread::sleep(Duration::from_millis(50));
                 } else {
                     // Streaming pausieren, solange Fenster versteckt/minimiert ist
                     std::thread::sleep(Duration::from_millis(200));
@@ -1542,6 +1552,7 @@ fn main() {
             reset_and_scan_hardware,
             test_hardware,
             set_fans_leds,
+            set_ram_order,
             get_autostart,
             set_autostart,
             start_preview_stream,

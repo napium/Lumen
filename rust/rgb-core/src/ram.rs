@@ -195,6 +195,7 @@ mod imp {
     pub struct Ram {
         io: PawnIo,
         addresses: Vec<u64>,
+        detected: Vec<u64>,
     }
 
     impl Ram {
@@ -236,7 +237,7 @@ mod imp {
                             .filter(|&a| Self::probe_corsair_stick(&io, a))
                             .collect();
                         if !addresses.is_empty() {
-                            return Ok(Self { io, addresses });
+                            return Ok(Self { io, detected: addresses.clone(), addresses });
                         }
                         last_err = Some(anyhow!("Kein Corsair-RGB-RAM auf SMBus 0x58–0x5F gefunden"));
                     }
@@ -326,8 +327,19 @@ mod imp {
 
     impl Device for Ram {
         fn name(&self) -> &'static str { "ram" }
-        fn rate(&self) -> f32 { 12.0 }
+        fn rate(&self) -> f32 { 8.0 }
         fn led_count(&self) -> usize { self.addresses.len() * LEDS }
+
+        fn set_order(&mut self, order: &[usize]) {
+            let n = self.detected.len();
+            let mut seen = vec![false; n];
+            let valid = order.len() == n && order.iter().all(|&i| i < n && !std::mem::replace(&mut seen[i], true));
+            self.addresses = if valid {
+                order.iter().map(|&i| self.detected[i]).collect()
+            } else {
+                self.detected.clone()
+            };
+        }
 
         fn led_positions(&self) -> Vec<(f32, f32)> {
             let count = self.addresses.len();

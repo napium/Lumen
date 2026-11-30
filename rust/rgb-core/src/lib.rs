@@ -108,6 +108,8 @@ pub trait Device: Send {
     fn set_led_count(&mut self, _count: usize) -> Result<()> {
         Ok(())
     }
+    /// Optionale Reihenfolge der Module von links nach rechts (Indizes der erkannten Module, z. B. RAM).
+    fn set_order(&mut self, _order: &[usize]) {}
     /// Liest optionale Kühlungs-Telemetrie (Pumpen-/Lüfter-RPM & Duty).
     fn cooling_status(&mut self) -> Result<Option<AioTelemetry>> {
         Ok(None)

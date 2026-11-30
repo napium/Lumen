@@ -514,12 +514,14 @@ impl Metrics {
     #[cfg(windows)]
     fn screen_loop(&self, g: u32) {
         const SRCCOPY: u32 = 0x00CC_0020;
-        const HALFTONE: i32 = 4;
+        const COLORONCOLOR: i32 = 3;
+        const SW: i32 = 64;
+        const SH: i32 = 32;
         unsafe {
             let bmi = BitmapInfoHeader {
                 bi_size: std::mem::size_of::<BitmapInfoHeader>() as u32,
-                bi_width: 8,
-                bi_height: -4, // top-down
+                bi_width: SW,
+                bi_height: -SH, // top-down
                 bi_planes: 1,
                 bi_bit_count: 32,
                 bi_compression: 0,
@@ -543,24 +545,32 @@ impl Metrics {
                 return;
             }
             let old = SelectObject(hdc_mem, hbm);
-            SetStretchBltMode(hdc_mem, HALFTONE);
+            SetStretchBltMode(hdc_mem, COLORONCOLOR);
             while self.screen_gen.load(Ordering::Relaxed) == g {
                 let sw = GetSystemMetrics(0).max(1);
                 let sh = GetSystemMetrics(1).max(1);
-                if StretchBlt(hdc_mem, 0, 0, 8, 4, hdc_screen, 0, 0, sw, sh, SRCCOPY) != 0 {
-                    let px = std::slice::from_raw_parts(bits, 8 * 4 * 4);
+                if StretchBlt(hdc_mem, 0, 0, SW, SH, hdc_screen, 0, 0, sw, sh, SRCCOPY) != 0 {
+                    let px = std::slice::from_raw_parts(bits, (SW * SH * 4) as usize);
                     let mut grid = [[(0u8, 0u8, 0u8); 8]; 4];
                     for (row, r_arr) in grid.iter_mut().enumerate() {
                         for (col, cell) in r_arr.iter_mut().enumerate() {
-                            let idx = (row * 8 + col) * 4;
-                            *cell = (px[idx + 2], px[idx + 1], px[idx]);
+                            let (mut r, mut gg, mut b) = (0u32, 0u32, 0u32);
+                            for y in 0..8 {
+                                for x in 0..8 {
+                                    let idx = (((row * 8 + y) * SW as usize) + col * 8 + x) * 4;
+                                    r += px[idx + 2] as u32;
+                                    gg += px[idx + 1] as u32;
+                                    b += px[idx] as u32;
+                                }
+                            }
+                            *cell = ((r / 64) as u8, (gg / 64) as u8, (b / 64) as u8);
                         }
                     }
                     if let Ok(mut sg) = self.screen_grid.lock() {
                         *sg = grid;
                     }
                 }
-                std::thread::sleep(Duration::from_millis(55));
+                std::thread::sleep(Duration::from_millis(66));
             }
             SelectObject(hdc_mem, old);
             DeleteObject(hbm);
