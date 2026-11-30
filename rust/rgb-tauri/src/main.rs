@@ -712,6 +712,11 @@ async fn check_for_update() -> Result<UpdateCheckInfo, String> {
 }
 
 #[tauri::command]
+fn get_app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let u = url.trim();
     if !u.starts_with("https://") && !u.starts_with("http://") {
@@ -1553,6 +1558,7 @@ fn main() {
             test_hardware,
             set_fans_leds,
             set_ram_order,
+            get_app_version,
             get_autostart,
             set_autostart,
             start_preview_stream,

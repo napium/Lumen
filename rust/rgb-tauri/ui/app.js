@@ -1731,6 +1731,7 @@ function getModules() {
   );
 }
 
+let appVersion = "";
 function renderSettingsModal() {
   if (!store) return;
   const tabsEl = document.getElementById("settings-tabs");
@@ -1748,6 +1749,7 @@ function renderSettingsModal() {
   if (mods.smarthome) availTabs.push(["smarthome", "Smart Home"]);
   if (mods.nanoleaf) availTabs.push(["nanoleaf", "Nanoleaf"]);
   if (mods.openrgb_bridge || mods.wasm_plugins || mods.forge) availTabs.push(["plugins", "Plugins & Build-Generator"]);
+  availTabs.push(["about", "Über"]);
 
   if (!availTabs.some(([id]) => id === settingsTab)) settingsTab = "general";
 
@@ -1847,47 +1849,6 @@ function renderSettingsModal() {
       }
       body.appendChild(hidGroup);
     }
-
-    const upd = { auto_check: true, interval_days: 7, last_check_unix: 0, ...(store.updates || {}) };
-    const updGroup = document.createElement("div");
-    updGroup.className = "settings-group";
-    updGroup.innerHTML = `<div class="settings-group-title">Updates</div>`;
-    updGroup.appendChild(
-      mkToggle("Automatisch nach Updates suchen", "Fragt bei einer neuen Version, ob aktualisiert werden soll", upd.auto_check, async (chk) => {
-        store = await invoke("set_update_settings", { updates: { ...store.updates, auto_check: chk.checked } });
-      })
-    );
-    const intRow = document.createElement("div");
-    intRow.className = "settings-row";
-    intRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Prüf-Intervall</span><span class="settings-row-desc">Wie oft automatisch gesucht wird (Standard: wöchentlich)</span></div>`;
-    const intSel = document.createElement("select");
-    const intervals = [[1, "Täglich"], [7, "Wöchentlich"], [14, "Alle 2 Wochen"], [30, "Monatlich"]];
-    if (!intervals.some(([d]) => d === upd.interval_days)) intervals.push([upd.interval_days, `Alle ${upd.interval_days} Tage`]);
-    for (const [d, label] of intervals) {
-      const o = document.createElement("option");
-      o.value = d;
-      o.textContent = label;
-      intSel.appendChild(o);
-    }
-    intSel.value = String(upd.interval_days);
-    intSel.onchange = async () => {
-      store = await invoke("set_update_settings", { updates: { ...store.updates, interval_days: Number(intSel.value) } });
-    };
-    intRow.appendChild(intSel);
-    updGroup.appendChild(intRow);
-    const manRow = document.createElement("div");
-    manRow.className = "settings-row";
-    manRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Manuell prüfen</span><span class="settings-row-desc">Sucht sofort nach einer neuen Version</span></div>`;
-    const manBtn = document.createElement("button");
-    manBtn.className = "btn btn-xs";
-    manBtn.textContent = "Jetzt nach Updates suchen";
-    manBtn.onclick = async () => {
-      manBtn.disabled = true;
-      try { await checkUpdates(true); } finally { manBtn.disabled = false; }
-    };
-    manRow.appendChild(manBtn);
-    updGroup.appendChild(manRow);
-    body.appendChild(updGroup);
 
     const audioGroup = document.createElement("div");
     audioGroup.className = "settings-group";
@@ -1989,8 +1950,7 @@ function renderSettingsModal() {
       mkBtn("hardware.json exportieren", async () => {
         try { toast(`Gespeichert: ${await invoke("export_hardware_layout")}`); } catch (e) { toast(String(e), "err"); }
       }),
-      mkBtn("Einführungstour starten", () => { closeSettingsModal(); openOnboarding(0); }),
-      mkBtn("Nach Updates suchen", () => checkUpdates(true))
+      mkBtn("Einführungstour starten", () => { closeSettingsModal(); openOnboarding(0); })
     );
     const langWrap = document.createElement("label");
     langWrap.className = "field-inline";
@@ -2012,6 +1972,66 @@ function renderSettingsModal() {
     langWrap.appendChild(langSel);
     viewGroup.append(actions, langWrap);
     body.appendChild(viewGroup);
+  } else if (settingsTab === "about") {
+    const mkRow = (title, desc, control) => {
+      const row = document.createElement("div");
+      row.className = "settings-row";
+      row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${title}</span><span class="settings-row-desc">${desc}</span></div>`;
+      if (control) row.appendChild(control);
+      return row;
+    };
+    const mkLink = (txt, url) => {
+      const b = document.createElement("button");
+      b.className = "btn btn-xs";
+      b.textContent = txt;
+      b.onclick = () => invoke("open_external_url", { url }).catch((e) => toast(String(e), "err"));
+      return b;
+    };
+    const infoGroup = document.createElement("div");
+    infoGroup.className = "settings-group";
+    infoGroup.innerHTML = `<div class="settings-group-title">Über SpectraSync</div>`;
+    infoGroup.appendChild(mkRow("Installierte Version", "Open-Source RGB- &amp; Hardware-Steuerung (Rust + Tauri)", Object.assign(document.createElement("span"), { className: "mono", textContent: `v${appVersion || "?"}` })));
+    infoGroup.appendChild(mkRow("Lizenz", "Open Source (siehe Repository)"));
+    infoGroup.appendChild(mkRow("Projektseite", "Quellcode, Releases &amp; Fehlermeldungen", mkLink("GitHub öffnen", "https://github.com/napium/SpectraSync")));
+    infoGroup.appendChild(mkRow("Neueste Version", "Alle Releases mit Changelog", mkLink("Releases öffnen", "https://github.com/napium/SpectraSync/releases")));
+    body.appendChild(infoGroup);
+
+    const upd = { auto_check: true, interval_days: 7, last_check_unix: 0, ...(store.updates || {}) };
+    const updGroup = document.createElement("div");
+    updGroup.className = "settings-group";
+    updGroup.innerHTML = `<div class="settings-group-title">Updates</div>`;
+    const autoChk = document.createElement("input");
+    autoChk.type = "checkbox";
+    autoChk.checked = upd.auto_check;
+    autoChk.onchange = async () => {
+      store = await invoke("set_update_settings", { updates: { ...store.updates, auto_check: autoChk.checked } });
+    };
+    const autoRowU = mkRow("Automatisch nach Updates suchen", "Fragt bei einer neuen Version, ob aktualisiert werden soll", autoChk);
+    autoRowU.style.cursor = "pointer";
+    updGroup.appendChild(autoRowU);
+    const intSel = document.createElement("select");
+    const intervals = [[1, "Täglich"], [7, "Wöchentlich"], [14, "Alle 2 Wochen"], [30, "Monatlich"]];
+    if (!intervals.some(([d]) => d === upd.interval_days)) intervals.push([upd.interval_days, `Alle ${upd.interval_days} Tage`]);
+    for (const [d, label] of intervals) {
+      const o = document.createElement("option");
+      o.value = d;
+      o.textContent = label;
+      intSel.appendChild(o);
+    }
+    intSel.value = String(upd.interval_days);
+    intSel.onchange = async () => {
+      store = await invoke("set_update_settings", { updates: { ...store.updates, interval_days: Number(intSel.value) } });
+    };
+    updGroup.appendChild(mkRow("Prüf-Intervall", "Wie oft automatisch gesucht wird (Standard: wöchentlich)", intSel));
+    const manBtn = document.createElement("button");
+    manBtn.className = "btn btn-xs";
+    manBtn.textContent = "Nach Updates suchen";
+    manBtn.onclick = async () => {
+      manBtn.disabled = true;
+      try { await checkUpdates(true); } finally { manBtn.disabled = false; }
+    };
+    updGroup.appendChild(mkRow("Manuell prüfen", "Sucht sofort nach einer neuen Version", manBtn));
+    body.appendChild(updGroup);
   } else if (settingsTab === "modules") {
     const grp = document.createElement("div");
     grp.className = "settings-group";
@@ -2702,7 +2722,8 @@ function renderSettingsModal() {
   }
 }
 
-function openSettingsModal() {
+async function openSettingsModal() {
+  if (!appVersion) appVersion = await invoke("get_app_version").catch(() => "");
   renderSettingsModal();
   document.getElementById("settings-modal").classList.remove("hidden");
 }
