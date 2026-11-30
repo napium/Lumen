@@ -619,6 +619,8 @@ impl Engine {
                 let mut seen_epoch = eng.sys_state.reconnect_epoch.load(Ordering::Relaxed);
                 let mut last_probe = Instant::now() - Duration::from_secs(5);
                 let mut consec_errors = 0u32;
+                let mut last_written: Vec<Rgb> = Vec::new();
+                let mut last_write_at = Instant::now();
 
                 while !eng.stop.load(Ordering::Relaxed) {
                     let cur_epoch = eng.sys_state.reconnect_epoch.load(Ordering::Relaxed);
@@ -886,7 +888,10 @@ impl Engine {
                     }
 
                     let wr_start = Instant::now();
-                    if let Some(ref mut d) = dev_opt {
+                    let unchanged = last_written == colors && wr_start.duration_since(last_write_at) < Duration::from_millis(1000);
+                    if let Some(ref mut d) = dev_opt.as_mut().filter(|_| !unchanged) {
+                        last_write_at = wr_start;
+                        last_written.clone_from(&colors);
                         if let Err(e) = d.show_colors(&colors) {
                             let msg = e.to_string();
                             logger::warn(&format!("{hw_id}: {msg}"));

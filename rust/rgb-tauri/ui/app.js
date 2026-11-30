@@ -2910,7 +2910,46 @@ function isOnChassisMoveZone(mx, my) {
   return my <= pc.y + 24 || mx <= pc.x + 8 || mx >= pc.x + pc.w - 8 || my >= pc.y + pc.h - 8;
 }
 
-function drawCanvas() {
+let lastDrawTs = 0;
+let lastDomTs = 0;
+let gridCache = null;
+const DRAW_INTERVAL_MS = 33;
+
+// Weiches Leuchten ohne teures shadowBlur
+function glowFill(x, y, r, red, green, blue, lum, enabled = true) {
+  if (enabled && lum > 18) {
+    ctx.fillStyle = `rgba(${red},${green},${blue},0.28)`;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = enabled && lum > 8 ? `rgb(${red},${green},${blue})` : "#262930";
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function getGridCanvas(W, H) {
+  if (gridCache && gridCache.w === W && gridCache.h === H) return gridCache.canvas;
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.ceil(W));
+  c.height = Math.max(1, Math.ceil(H));
+  const g = c.getContext("2d");
+  g.fillStyle = "#1c1f27";
+  for (let gx = 24; gx < W; gx += 28) {
+    for (let gy = 24; gy < H; gy += 28) g.fillRect(gx, gy, 1.5, 1.5);
+  }
+  gridCache = { w: W, h: H, canvas: c };
+  return c;
+}
+
+function drawCanvas(ts) {
+  // Pausiert bei verstecktem Fenster und begrenzt auf ~30 FPS
+  if (document.hidden || ts - lastDrawTs < DRAW_INTERVAL_MS) {
+    requestAnimationFrame(drawCanvas);
+    return;
+  }
+  lastDrawTs = ts;
   const W = wrap.clientWidth;
   const H = wrap.clientHeight;
   ctx.clearRect(0, 0, W, H);
@@ -2919,13 +2958,7 @@ function drawCanvas() {
   ctx.translate(cam.panX, cam.panY);
   ctx.scale(cam.zoom, cam.zoom);
 
-  // Dezentes Punkt-Raster
-  ctx.fillStyle = "#1c1f27";
-  for (let gx = 24; gx < W; gx += 28) {
-    for (let gy = 24; gy < H; gy += 28) {
-      ctx.fillRect(gx, gy, 1.5, 1.5);
-    }
-  }
+  ctx.drawImage(getGridCanvas(W, H), 0, 0);
 
   const roomNodes = store ? getRoomNodes() : [];
   const screenVis = isScreenVisible();
@@ -3166,16 +3199,7 @@ function drawCanvas() {
       }
 
       const lum = r + g + b;
-      ctx.save();
-      if (lum > 18) {
-        ctx.shadowColor = `rgb(${r},${g},${b})`;
-        ctx.shadowBlur = 12;
-      }
-      ctx.fillStyle = lum > 8 ? `rgb(${r},${g},${b})` : "#262930";
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      glowFill(cx, cy, radius, r, g, b, lum);
 
       const ledSelected = scope.kind === "leds" && scope.id === dev.id && scope.indices.has(i);
       if (ledSelected) {
@@ -3242,16 +3266,7 @@ function drawCanvas() {
         const g = rgb ? rgb[1] : 42;
         const b = rgb ? rgb[2] : 50;
         const lum = r + g + b;
-        ctx.save();
-        if (node.enabled && lum > 18) {
-          ctx.shadowColor = `rgb(${r},${g},${b})`;
-          ctx.shadowBlur = 10;
-        }
-        ctx.fillStyle = node.enabled && lum > 8 ? `rgb(${r},${g},${b})` : "#262930";
-        ctx.beginPath();
-        ctx.arc(px, py, 6, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        glowFill(px, py, 6, r, g, b, lum, node.enabled);
       }
       ctx.restore();
       roomNodeRects.push({ ...node, x: bx, y: by, w: bw, h: bh });
@@ -3287,16 +3302,7 @@ function drawCanvas() {
         const g = rgb ? rgb[1] : 42;
         const b = rgb ? rgb[2] : 50;
         const lum = r + g + b;
-        ctx.save();
-        if (node.enabled && lum > 18) {
-          ctx.shadowColor = `rgb(${r},${g},${b})`;
-          ctx.shadowBlur = 9;
-        }
-        ctx.fillStyle = node.enabled && lum > 8 ? `rgb(${r},${g},${b})` : "#262930";
-        ctx.beginPath();
-        ctx.arc(dx, dy, 4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        glowFill(dx, dy, 4, r, g, b, lum, node.enabled);
       }
       ctx.restore();
       roomNodeRects.push({ ...node, x: bx, y: by, w: bw, h: bh });
@@ -3322,14 +3328,7 @@ function drawCanvas() {
       const lx = bx + 20;
       const ly = by + bh / 2;
       ctx.save();
-      if (node.enabled && lum > 16) {
-        ctx.shadowColor = `rgb(${r},${g},${b})`;
-        ctx.shadowBlur = 14;
-      }
-      ctx.fillStyle = node.enabled && lum > 8 ? `rgb(${r},${g},${b})` : "#262930";
-      ctx.beginPath();
-      ctx.arc(lx, ly, 8.5, 0, Math.PI * 2);
-      ctx.fill();
+      glowFill(lx, ly, 8.5, r, g, b, lum, node.enabled);
       ctx.strokeStyle = node.enabled ? "rgba(255,255,255,0.28)" : "#3a404d";
       ctx.lineWidth = 1;
       ctx.stroke();
@@ -4778,6 +4777,9 @@ async function init() {
         });
       }
     }
+    const nowMs = performance.now();
+    if (document.hidden || nowMs - lastDomTs < 100) return;
+    lastDomTs = nowMs;
     const audioTxt = pkt.stealth_active
       ? "Stealth (Sperre)"
       : pkt.active_rule
