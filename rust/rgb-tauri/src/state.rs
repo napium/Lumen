@@ -323,6 +323,24 @@ impl Default for AutomationSettings {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
+pub struct UpdateSettings {
+    pub auto_check: bool,
+    pub interval_days: u32,
+    pub last_check_unix: u64,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            auto_check: true,
+            interval_days: 7,
+            last_check_unix: 0,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
 pub struct ModuleConfig {
     pub smarthome: bool,
     pub h150i_cooling: bool,
@@ -576,8 +594,11 @@ pub struct ProfileStore {
     pub active_profile: String,
     pub profiles: Vec<Profile>,
     pub device_order: Vec<String>,
+    pub device_names: BTreeMap<String, String>,
+    pub hidden_devices: BTreeMap<String, String>,
     pub hardware: HardwareSettings,
     pub automation: AutomationSettings,
+    pub updates: UpdateSettings,
     pub modules: ModuleConfig,
     pub smarthome: SmartHomeSettings,
     pub cooling: CoolingSettings,
@@ -679,8 +700,11 @@ impl Default for ProfileStore {
             active_profile: "Standard".into(),
             profiles: vec![std_profile, gaming, work, stealth],
             device_order: Vec::new(),
+            device_names: BTreeMap::new(),
+            hidden_devices: BTreeMap::new(),
             hardware,
             automation: AutomationSettings::default(),
+            updates: UpdateSettings::default(),
             modules: ModuleConfig::default(),
             smarthome: SmartHomeSettings::default(),
             cooling: CoolingSettings::default(),

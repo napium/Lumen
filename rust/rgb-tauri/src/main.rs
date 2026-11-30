@@ -20,7 +20,7 @@ use smarthome::HaLightInfo;
 use state::{
     export_card_specs, AutomationSettings, CoolingSettings, EffectConfig, HardwareSettings,
     ModuleConfig, NanoleafDeviceConfig, NanoleafSettings, PluginsSettings, Profile, ProfileStore,
-    SmartHomeSettings, WindowBounds,
+    SmartHomeSettings, UpdateSettings, WindowBounds,
 };
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -45,7 +45,56 @@ struct AppHandleState {
 
 #[tauri::command]
 fn get_devices(state: State<'_, AppHandleState>) -> Vec<DeviceMeta> {
-    state.engine.devices_snapshot()
+    let mut list = state.engine.devices_snapshot();
+    let st = state.engine.store.read().unwrap();
+    list.retain(|d| !st.hidden_devices.contains_key(&d.id));
+    for d in list.iter_mut() {
+        if let Some(n) = st.device_names.get(&d.id) {
+            d.label = n.clone();
+        }
+    }
+    list
+}
+
+#[tauri::command]
+fn set_device_hidden(state: State<'_, AppHandleState>, device_id: String, hidden: bool) -> Result<ProfileStore, String> {
+    {
+        let label = state
+            .engine
+            .devices_snapshot()
+            .into_iter()
+            .find(|d| d.id == device_id)
+            .map(|d| d.label)
+            .unwrap_or_else(|| device_id.clone());
+        let mut st = state.engine.store.write().unwrap();
+        if hidden {
+            let shown = st.device_names.get(&device_id).cloned().unwrap_or(label);
+            st.hidden_devices.insert(device_id.clone(), shown);
+        } else {
+            st.hidden_devices.remove(&device_id);
+        }
+        // Ausgeblendete Geräte werden in allen Profilen abgeschaltet
+        for p in st.profiles.iter_mut() {
+            p.devices.entry(device_id.clone()).or_default().enabled = !hidden;
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_device_name(state: State<'_, AppHandleState>, device_id: String, name: String) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        let n = name.trim();
+        if n.is_empty() {
+            st.device_names.remove(&device_id);
+        } else {
+            st.device_names.insert(device_id, n.chars().take(60).collect());
+        }
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
 }
 
 #[tauri::command]
@@ -807,6 +856,19 @@ fn set_automation_settings(state: State<'_, AppHandleState>, automation: Automat
 }
 
 #[tauri::command]
+fn set_update_settings(state: State<'_, AppHandleState>, updates: UpdateSettings) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.updates = UpdateSettings {
+            interval_days: updates.interval_days.clamp(1, 365),
+            ..updates
+        };
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
 async fn apply_hardware_now(state: State<'_, AppHandleState>) -> Result<HardwareApplyReport, String> {
     let eng = state.engine.clone();
     tauri::async_runtime::spawn_blocking(move || eng.apply_hardware_now())
@@ -820,6 +882,42 @@ async fn scan_hardware(state: State<'_, AppHandleState>) -> Result<HardwareDisco
     tauri::async_runtime::spawn_blocking(move || eng.rescan_hardware())
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn reset_and_scan_hardware(state: State<'_, AppHandleState>) -> Result<HardwareDiscoveryReport, String> {
+    let eng = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        {
+            let all = eng.devices_snapshot();
+            let mut st = eng.store.write().unwrap();
+            st.device_names.clear();
+            st.hidden_devices.clear();
+            for d in &all {
+                st.hidden_devices.insert(d.id.clone(), d.label.clone());
+            }
+            for p in st.profiles.iter_mut() {
+                for d in &all {
+                    p.devices.entry(d.id.clone()).or_default().enabled = false;
+                }
+            }
+        }
+        let report = eng.rescan_hardware();
+        {
+            let found: Vec<DeviceMeta> = eng.devices_snapshot().into_iter().filter(|d| d.connected).collect();
+            let mut st = eng.store.write().unwrap();
+            for d in &found {
+                st.hidden_devices.remove(&d.id);
+                for p in st.profiles.iter_mut() {
+                    p.devices.entry(d.id.clone()).or_default().enabled = true;
+                }
+            }
+        }
+        eng.persist().map_err(|e| e.to_string())?;
+        Ok(report)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1389,6 +1487,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_devices,
+            set_device_name,
+            set_device_hidden,
             get_store,
             get_telemetry,
             set_global_effect,
@@ -1420,6 +1520,7 @@ fn main() {
             set_screen_box,
             set_hardware_settings,
             set_automation_settings,
+            set_update_settings,
             set_modules,
             set_smarthome_settings,
             discover_ha_lights,
@@ -1438,6 +1539,7 @@ fn main() {
             forge_export,
             apply_hardware_now,
             scan_hardware,
+            reset_and_scan_hardware,
             test_hardware,
             set_fans_leds,
             get_autostart,

@@ -151,6 +151,17 @@
     </div>
   </div>
 
+  <div id="update-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-title">Update verfügbar</div>
+      <p id="update-modal-text"></p>
+      <div class="modal-actions">
+        <button id="update-later" class="btn btn-ghost">Später</button>
+        <button id="update-now" class="btn">Jetzt aktualisieren</button>
+      </div>
+    </div>
+  </div>
+
   <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
     <div class="modal-card modal-card-xl">
       <div class="settings-header">
@@ -188,6 +199,7 @@
       </div>
       <div id="disc-body" class="settings-body"></div>
       <div class="modal-actions">
+        <button id="disc-reset" class="btn btn-ghost" title="Alle Geräte entfernen und neu nach RGB-Hardware suchen">Zurücksetzen &amp; neu suchen</button>
         <button id="disc-test-all" class="btn btn-ghost">Alle verbundenen testen</button>
         <button id="disc-rescan" class="btn btn-primary">Erneut scannen</button>
         <button id="disc-close" class="btn">Schließen</button>

@@ -1824,6 +1824,71 @@ function renderSettingsModal() {
     );
     body.appendChild(sysGroup);
 
+    const hiddenIds = Object.entries(store.hidden_devices || {});
+    if (hiddenIds.length) {
+      const hidGroup = document.createElement("div");
+      hidGroup.className = "settings-group";
+      hidGroup.innerHTML = `<div class="settings-group-title">Entfernte Geräte</div>`;
+      for (const [id, label] of hiddenIds) {
+        const row = document.createElement("div");
+        row.className = "settings-row";
+        row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${escHtml(label)}</span><span class="settings-row-desc mono">${escHtml(id)}</span></div>`;
+        const b = document.createElement("button");
+        b.className = "btn btn-xs";
+        b.textContent = "Wiederherstellen";
+        b.onclick = async () => {
+          store = await invoke("set_device_hidden", { deviceId: id, hidden: false });
+          devices = await invoke("get_devices");
+          renderAll();
+          renderSettingsModal();
+        };
+        row.appendChild(b);
+        hidGroup.appendChild(row);
+      }
+      body.appendChild(hidGroup);
+    }
+
+    const upd = { auto_check: true, interval_days: 7, last_check_unix: 0, ...(store.updates || {}) };
+    const updGroup = document.createElement("div");
+    updGroup.className = "settings-group";
+    updGroup.innerHTML = `<div class="settings-group-title">Updates</div>`;
+    updGroup.appendChild(
+      mkToggle("Automatisch nach Updates suchen", "Fragt bei einer neuen Version, ob aktualisiert werden soll", upd.auto_check, async (chk) => {
+        store = await invoke("set_update_settings", { updates: { ...store.updates, auto_check: chk.checked } });
+      })
+    );
+    const intRow = document.createElement("div");
+    intRow.className = "settings-row";
+    intRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Prüf-Intervall</span><span class="settings-row-desc">Wie oft automatisch gesucht wird (Standard: wöchentlich)</span></div>`;
+    const intSel = document.createElement("select");
+    const intervals = [[1, "Täglich"], [7, "Wöchentlich"], [14, "Alle 2 Wochen"], [30, "Monatlich"]];
+    if (!intervals.some(([d]) => d === upd.interval_days)) intervals.push([upd.interval_days, `Alle ${upd.interval_days} Tage`]);
+    for (const [d, label] of intervals) {
+      const o = document.createElement("option");
+      o.value = d;
+      o.textContent = label;
+      intSel.appendChild(o);
+    }
+    intSel.value = String(upd.interval_days);
+    intSel.onchange = async () => {
+      store = await invoke("set_update_settings", { updates: { ...store.updates, interval_days: Number(intSel.value) } });
+    };
+    intRow.appendChild(intSel);
+    updGroup.appendChild(intRow);
+    const manRow = document.createElement("div");
+    manRow.className = "settings-row";
+    manRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Manuell prüfen</span><span class="settings-row-desc">Sucht sofort nach einer neuen Version</span></div>`;
+    const manBtn = document.createElement("button");
+    manBtn.className = "btn btn-xs";
+    manBtn.textContent = "Jetzt nach Updates suchen";
+    manBtn.onclick = async () => {
+      manBtn.disabled = true;
+      try { await checkUpdates(true); } finally { manBtn.disabled = false; }
+    };
+    manRow.appendChild(manBtn);
+    updGroup.appendChild(manRow);
+    body.appendChild(updGroup);
+
     const audioGroup = document.createElement("div");
     audioGroup.className = "settings-group";
     audioGroup.innerHTML = `<div class="settings-group-title">Auto-Audio (aktives Profil: ${escHtml(prof.name)})</div>`;
@@ -3576,6 +3641,28 @@ canvas.addEventListener("contextmenu", (e) => {
     store = await invoke("set_device_settings", { deviceId: hit.id, enabled: !dcfg.enabled });
     renderAll();
   });
+  addItem("Umbenennen …", async () => {
+    const name = await openModal(`Neuer Name für „${hit.label}“`, hit.label);
+    if (!name) return;
+    store = await invoke("set_device_name", { deviceId: hit.id, name });
+    devices = await invoke("get_devices");
+    renderAll();
+  });
+  if (store.device_names && store.device_names[hit.id]) {
+    addItem("Originalnamen wiederherstellen", async () => {
+      store = await invoke("set_device_name", { deviceId: hit.id, name: "" });
+      devices = await invoke("get_devices");
+      renderAll();
+    });
+  }
+  addItem("Gerät entfernen", async () => {
+    const ok = await openModal(`„${hit.label}“ entfernen? Zum Bestätigen „ja“ eingeben (Wiederherstellen unter Einstellungen → Allgemein).`);
+    if (!ok || ok.toLowerCase() !== "ja") return;
+    store = await invoke("set_device_hidden", { deviceId: hit.id, hidden: true });
+    devices = await invoke("get_devices");
+    if (scope.kind === "device" && scope.id === hit.id) scope = { kind: "global" };
+    renderAll();
+  });
   addItem("Identifizieren (LED-Blitz)", async () => {
     for (let i = 0; i < Math.min(hit.led_count, 8); i++) {
       invoke("flash_led", { deviceId: hit.id, ledIndex: i });
@@ -4448,14 +4535,15 @@ function renderDiscoveryBody() {
   }
 }
 
-async function runHardwareScan() {
+async function runHardwareScan(reset = false) {
   const btnScan = document.getElementById("disc-rescan");
   const btnTestAll = document.getElementById("disc-test-all");
   btnScan.disabled = true;
   btnTestAll.disabled = true;
   btnScan.textContent = "Scanne…";
   try {
-    lastDiscovery = await invoke("scan_hardware");
+    lastDiscovery = await invoke(reset ? "reset_and_scan_hardware" : "scan_hardware");
+    if (reset) store = await invoke("get_store");
     for (const c of lastDiscovery.supported || []) {
       if (c.tested_ok !== null && c.tested_ok !== undefined) {
         testStatusByHw.set(c.hw_id, { hw_id: c.hw_id, ok: c.tested_ok, error: c.test_error });
@@ -4485,7 +4573,11 @@ async function openDiscoveryModal() {
 }
 
 document.getElementById("btn-scan-hardware").onclick = openDiscoveryModal;
-document.getElementById("disc-rescan").onclick = runHardwareScan;
+document.getElementById("disc-rescan").onclick = () => runHardwareScan(false);
+document.getElementById("disc-reset").onclick = async () => {
+  const ok = await openModal("Alle Geräte entfernen und neu suchen? Zum Bestätigen „ja“ eingeben. Nur erkannte RGB-Hardware wird wieder aktiviert.");
+  if (ok && ok.toLowerCase() === "ja") await runHardwareScan(true);
+};
 document.getElementById("disc-test-all").onclick = async () => {
   if (!lastDiscovery) return;
   const ids = (lastDiscovery.supported || []).filter((c) => c.connected).map((c) => c.hw_id);
@@ -4797,7 +4889,8 @@ async function init() {
   });
 
   applyLanguage();
-  setTimeout(() => checkUpdates(false), 2500);
+  setTimeout(maybeAutoCheckUpdates, 2500);
+  setInterval(maybeAutoCheckUpdates, 3600 * 1000);
   if (!localStorage.getItem("spectrasync.onboarded")) {
     setTimeout(() => openOnboarding(0), 2100);
   }
@@ -4806,15 +4899,40 @@ async function init() {
 }
 
 // --- In-App Update-Check ---
+function askUpdate(info) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById("update-modal");
+    document.getElementById("update-modal-text").textContent =
+      `Version ${info.latest} ist verfügbar (aktuell: v${info.current}). Möchtest du jetzt aktualisieren? Die Download-Seite wird im Browser geöffnet.`;
+    modal.classList.remove("hidden");
+    const close = (v) => { modal.classList.add("hidden"); resolve(v); };
+    document.getElementById("update-later").onclick = () => close(false);
+    document.getElementById("update-now").onclick = () => close(true);
+  });
+}
+
+async function maybeAutoCheckUpdates() {
+  const u = store && store.updates;
+  if (!u || !u.auto_check) return;
+  const due = u.last_check_unix + Math.max(1, u.interval_days) * 86400;
+  if (Date.now() / 1000 < due) return;
+  await checkUpdates(false);
+}
+
 async function checkUpdates(manual) {
   try {
     const info = await invoke("check_for_update");
+    if (store && store.updates) {
+      store = await invoke("set_update_settings", {
+        updates: { ...store.updates, last_check_unix: Math.floor(Date.now() / 1000) },
+      });
+    }
     const badge = document.getElementById("btn-update");
     if (info && info.has_update) {
       badge.textContent = `Update ${info.latest}`;
       badge.classList.remove("hidden");
       badge.onclick = () => invoke("open_external_url", { url: info.url });
-      if (manual) toast(`Neue Version ${info.latest} verfügbar!`, "ok");
+      if (await askUpdate(info)) invoke("open_external_url", { url: info.url });
     } else if (manual) {
       toast(`Du nutzt bereits die aktuelle Version v${info.current}`);
     }
@@ -4849,7 +4967,17 @@ function openOnboarding(idx = 0) {
 function renderOnboarding() {
   const step = ONBOARD_STEPS[onboardIdx];
   document.getElementById("onboard-body").innerHTML =
-    `<div class="onboard-step"><h3>${escHtml(step.title)}</h3><p>${escHtml(step.text)}</p></div>`;
+    `<div class="onboard-step"><h3>${escHtml(step.title)}</h3><p>${escHtml(step.text)}</p>${onboardIdx === 0 ? '<button id="onboard-reset" class="btn btn-ghost">Zurücksetzen &amp; neu suchen</button>' : ""}</div>`;
+  const resetBtn = document.getElementById("onboard-reset");
+  if (resetBtn) {
+    resetBtn.onclick = async () => {
+      finishOnboarding();
+      document.getElementById("discovery-modal").classList.remove("hidden");
+      lastDiscovery = null;
+      renderDiscoveryBody();
+      document.getElementById("disc-reset").click();
+    };
+  }
   const dots = document.getElementById("onboard-dots");
   dots.innerHTML = ONBOARD_STEPS.map((_, i) => `<span class="onboard-dot ${i === onboardIdx ? "active" : ""}"></span>`).join("");
   document.getElementById("onboard-prev").disabled = onboardIdx === 0;

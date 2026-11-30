@@ -53,6 +53,7 @@ Lade dir unter **[Releases](https://github.com/napium/SpectraSync/releases)** da
 - **Windows:** `SpectraSync.exe` (portabel) oder `SpectraSync_..._x64-setup.exe`
 - **Linux:** `SpectraSync_..._amd64.AppImage` (`chmod +x SpectraSync_*.AppImage && ./SpectraSync_*.AppImage`)
 - **macOS (Apple Silicon):** `SpectraSync_..._aarch64.dmg` (USB-HID-Geräte, Smart Home & Effekte; SMBus-RAM und AMD-GPU-I2C sind Windows-only)
+  - Meldet macOS „SpectraSync.app ist beschädigt“ (die App ist nicht von Apple notarisiert), nach dem Kopieren nach `/Programme` einmal ausführen: `xattr -cr /Applications/SpectraSync.app`
 
 ### Hinweise für Windows
 - **RAM-Steuerung (SMBus):** Erfordert [PawnIO](https://pawnio.eu) (`winget install namazso.PawnIO`), das Modul `pawnio\SmbusPIIX4.bin` (AMD FCH) sowie **Administratorrechte**.
