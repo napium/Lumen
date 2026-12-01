@@ -513,6 +513,14 @@ impl Metrics {
 
     #[cfg(windows)]
     fn screen_loop(&self, g: u32) {
+        let grid = &self.screen_grid;
+        if crate::dxgi_capture::run(grid, || self.screen_gen.load(Ordering::Relaxed) == g).is_err() {
+            self.screen_loop_gdi(g);
+        }
+    }
+
+    #[cfg(windows)]
+    fn screen_loop_gdi(&self, g: u32) {
         const SRCCOPY: u32 = 0x00CC_0020;
         const COLORONCOLOR: i32 = 3;
         const SW: i32 = 64;
@@ -570,7 +578,7 @@ impl Metrics {
                         *sg = grid;
                     }
                 }
-                std::thread::sleep(Duration::from_millis(66));
+                std::thread::sleep(Duration::from_millis(150));
             }
             SelectObject(hdc_mem, old);
             DeleteObject(hbm);

@@ -10,6 +10,8 @@ pub mod player;
 pub mod dualsense;
 pub mod effects;
 pub mod metrics;
+#[cfg(windows)]
+mod dxgi_capture;
 pub mod gpu;
 pub mod ram;
 pub mod h150i;

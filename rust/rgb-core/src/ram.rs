@@ -327,7 +327,7 @@ mod imp {
 
     impl Device for Ram {
         fn name(&self) -> &'static str { "ram" }
-        fn rate(&self) -> f32 { 8.0 }
+        fn rate(&self) -> f32 { 5.0 }
         fn led_count(&self) -> usize { self.addresses.len() * LEDS }
 
         fn set_order(&mut self, order: &[usize]) {
