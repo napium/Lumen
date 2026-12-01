@@ -26,6 +26,9 @@ jobs:
 
       - name: Build Windows (.exe & NSIS)
         working-directory: rust/rgb-tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cargo tauri build --bundles nsis
 
       - name: Upload Windows binaries
@@ -35,6 +38,7 @@ jobs:
           path: |
             rust/target/release/SpectraSync.exe
             rust/target/release/bundle/nsis/*-setup.exe
+            rust/target/release/bundle/nsis/*-setup.exe.sig
 
   build-linux:
     runs-on: ubuntu-22.04
@@ -67,13 +71,17 @@ jobs:
         working-directory: rust/rgb-tauri
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cargo tauri build --bundles appimage
 
       - name: Upload Linux AppImage
         uses: actions/upload-artifact@v4
         with:
           name: linux-artifacts
-          path: rust/target/release/bundle/appimage/*.AppImage
+          path: |
+            rust/target/release/bundle/appimage/*.AppImage
+            rust/target/release/bundle/appimage/*.AppImage.sig
 
   build-macos:
     runs-on: macos-latest
@@ -93,18 +101,26 @@ jobs:
 
       - name: Build macOS Apple Silicon (arm64 .dmg)
         working-directory: rust/rgb-tauri
-        run: cargo tauri build --target aarch64-apple-darwin --bundles dmg
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: cargo tauri build --target aarch64-apple-darwin --bundles dmg,app
 
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
         with:
           name: macos-artifacts
-          path: rust/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          path: |
+            rust/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            rust/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+            rust/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
 
   release:
     needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -119,6 +135,7 @@ jobs:
           TAG_NAME="${TAG:-v0.3.0}"
           mkdir -p release_files
           find artifacts -type f -exec cp -f {} release_files/ \;
+          python3 scripts/make_latest_json.py "$TAG_NAME" "$REPO" release_files release_files/latest.json
           (cd release_files && sha256sum * > checksums.txt)
           if gh release view "$TAG_NAME" -R "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" release_files/* -R "$REPO" --clobber

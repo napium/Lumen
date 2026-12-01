@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri_plugin_updater::UpdaterExt;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent, State, WebviewWindow, Wry, WindowEvent};
 
 struct AppHandleState {
@@ -717,6 +718,31 @@ fn get_app_version() -> String {
 }
 
 #[tauri::command]
+async fn install_update(app: AppHandle, state: State<'_, AppHandleState>) -> Result<String, String> {
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|e| format!("Update-Prüfung fehlgeschlagen: {e}"))?
+        .ok_or_else(|| "Kein Update verfügbar".to_string())?;
+    let mut downloaded: u64 = 0;
+    let app_progress = app.clone();
+    update
+        .download_and_install(
+            move |chunk, total| {
+                downloaded += chunk as u64;
+                let _ = app_progress.emit("update-progress", (downloaded, total));
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| format!("Update-Installation fehlgeschlagen: {e}"))?;
+    let _ = state.engine.persist();
+    state.engine.shutdown();
+    app.restart();
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let u = url.trim();
     if !u.starts_with("https://") && !u.starts_with("http://") {
@@ -1395,6 +1421,7 @@ fn main() {
     let win_save_seq_ev = win_save_seq.clone();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppHandleState {
             engine,
             tray: Mutex::new(None),
@@ -1563,6 +1590,7 @@ fn main() {
             set_autostart,
             start_preview_stream,
             check_for_update,
+            install_update,
             open_external_url,
         ])
         .build(tauri::generate_context!())

@@ -33,7 +33,7 @@ SpectraSync ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
   - **Profil-Auswahl & „Speichern als…“:** Schneller Wechsel zwischen gespeicherten Profilen (z. B. *Standard*, *Gaming*, *Arbeit / Warmweiß*, *Stealth / Aus*).
   - **Profil-Menü (`•••`):** *Duplizieren*, *Umbenennen*, *JSON exportieren* (Text zum Kopieren/Teilen), *JSON importieren* und *Profil löschen*.
   - **Rückgängig / Wiederholen (`↩` / `↪`):** Alternativ über `Strg+Z` und `Strg+Y`.
-  - **Zahnrad-Symbol (`⚙`):** Öffnet das Einstellungs-Fenster (Allgemein, Module, Automatisierung, Cooling, Smart Home, Nanoleaf, Plugins & Build-Generator). Dort lässt sich auch die Sprache (DE/EN) umschalten und nach Updates suchen.
+  - **Zahnrad-Symbol (`⚙`):** Öffnet das Einstellungs-Fenster (Allgemein, Module, Automatisierung, Cooling, Smart Home, Nanoleaf, Plugins & Build-Generator). Dort lässt sich auch die Sprache (DE/EN) umschalten und nach Updates suchen (siehe [Automatische Updates](#automatische-updates)).
 - **Linke Sidebar (Hardware & Zonen):**
   - **Global / Offline:** Wechselt im rechten Inspector zwischen den globalen Live-Einstellungen und der *Offline-Beleuchtung* (ohne laufende App).
   - **Zonen / Gruppen (`+ Gruppe`):** Beliebige Gruppen anlegen, umbenennen (`✎`) oder löschen (`✕`). Pro Gruppe lässt sich der **Audio-Visualizer ausklammern**.
@@ -330,6 +330,17 @@ SpectraSync sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die
 | `hardware.json` | Optionaler Export der Canvas-Karten und LED-Offsets (wird beim Start bevorzugt geladen, falls vorhanden). |
 | `SpectraSync.log` | Rotierendes Diagnose-Protokoll (max. 512 KB + `.log.1`, auch im Diagnose-Modal einsehbar). |
 | `plugins/` | Ordner für `.rgbplugin.json`- und `.wasm`-Dateien. |
+
+### Automatische Updates
+SpectraSync prüft kurz nach dem Start gegen die GitHub Releases, ob eine neuere Version existiert (manuell: `⚙` → *Nach Updates suchen*). Gibt es eine, erscheint oben das Badge **„Update vX.Y.Z“**:
+
+1. Klick auf das Badge lädt das signierte Update herunter (Fortschritt in Prozent im Badge).
+2. Die Signatur wird gegen den fest eingebauten öffentlichen Schlüssel geprüft; ungültige Pakete werden abgelehnt.
+3. Das Update wird installiert (Windows: NSIS im stillen Modus), Einstellungen werden gespeichert und SpectraSync startet automatisch neu.
+
+Schlägt das automatische Update fehl (z. B. kein Netz oder macOS-Gatekeeper), erscheint eine Meldung und die Release-Seite öffnet sich zum manuellen Download. Deine Konfigurationsdateien bleiben dabei erhalten.
+
+**Für Entwickler (Release-Prozess):** Einmalig `cargo tauri signer generate -w spectrasync.key` ausführen, den öffentlichen Schlüssel in `rust/rgb-tauri/tauri.conf.json` unter `plugins.updater.pubkey` eintragen und den privaten Schlüssel als GitHub-Secret `TAURI_SIGNING_PRIVATE_KEY` (optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) hinterlegen. Beim Tag-Push (`v*`) baut `release.yml` signierte Pakete und erzeugt mit `scripts/make_latest_json.py` die `latest.json`, die der Updater abruft.
 
 ### Häufige Probleme & Lösungen
 - **RAM wird nicht erkannt / Fehler bei `PawnIOLib.dll`:**

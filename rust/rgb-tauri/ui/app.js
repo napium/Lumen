@@ -4961,7 +4961,7 @@ function askUpdate(info) {
   return new Promise((resolve) => {
     const modal = document.getElementById("update-modal");
     document.getElementById("update-modal-text").textContent =
-      `Version ${info.latest} ist verfügbar (aktuell: v${info.current}). Möchtest du jetzt aktualisieren? Die Download-Seite wird im Browser geöffnet.`;
+      `Version ${info.latest} ist verfügbar (aktuell: v${info.current}). Möchtest du jetzt aktualisieren? Das Update wird heruntergeladen und installiert, danach startet SpectraSync neu.`;
     modal.classList.remove("hidden");
     const close = (v) => { modal.classList.add("hidden"); resolve(v); };
     document.getElementById("update-later").onclick = () => close(false);
@@ -4989,13 +4989,33 @@ async function checkUpdates(manual) {
     if (info && info.has_update) {
       badge.textContent = `Update ${info.latest}`;
       badge.classList.remove("hidden");
-      badge.onclick = () => invoke("open_external_url", { url: info.url });
-      if (await askUpdate(info)) invoke("open_external_url", { url: info.url });
+      badge.onclick = () => installUpdate(info, badge);
+      if (await askUpdate(info)) installUpdate(info, badge);
     } else if (manual) {
       toast(`Du nutzt bereits die aktuelle Version v${info.current}`);
     }
   } catch (e) {
     if (manual) toast(String(e), "err");
+  }
+}
+
+async function installUpdate(info, badge) {
+  if (badge.dataset.busy) return;
+  badge.dataset.busy = "1";
+  const unlisten = await listen("update-progress", (ev) => {
+    const [done, total] = ev.payload;
+    badge.textContent = total ? `Lade ${Math.round((done / total) * 100)} %` : "Lade …";
+  });
+  try {
+    badge.textContent = "Lade …";
+    await invoke("install_update");
+  } catch (e) {
+    toast(`Automatisches Update nicht möglich: ${e}`, "err");
+    badge.textContent = `Update ${info.latest}`;
+    delete badge.dataset.busy;
+    invoke("open_external_url", { url: info.url });
+  } finally {
+    unlisten();
   }
 }
 
