@@ -175,7 +175,7 @@ pub fn run(out: &Mutex<Grid>, active: impl Fn() -> bool) -> Result<(), ()> {
                     Ok(None) => failed = false,
                     Err(_) => break,
                 }
-                std::thread::sleep(Duration::from_millis(60));
+                std::thread::sleep(Duration::from_millis(30));
             }
         }
         if failed {

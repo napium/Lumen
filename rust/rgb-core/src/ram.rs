@@ -237,7 +237,9 @@ mod imp {
                             .filter(|&a| Self::probe_corsair_stick(&io, a))
                             .collect();
                         if !addresses.is_empty() {
-                            return Ok(Self { io, detected: addresses.clone(), addresses });
+                            let mut s = Self { io, detected: addresses.clone(), addresses };
+                            s.set_order(&[]);
+                            return Ok(s);
                         }
                         last_err = Some(anyhow!("Kein Corsair-RGB-RAM auf SMBus 0x58–0x5F gefunden"));
                     }
@@ -336,6 +338,9 @@ mod imp {
             let valid = order.len() == n && order.iter().all(|&i| i < n && !std::mem::replace(&mut seen[i], true));
             self.addresses = if valid {
                 order.iter().map(|&i| self.detected[i]).collect()
+            } else if n == 4 {
+                // Standard bei 4 Riegeln: SMBus-Reihenfolge 1,3,2,4 entspricht der Slot-Reihenfolge
+                [0, 2, 1, 3].iter().map(|&i| self.detected[i]).collect()
             } else {
                 self.detected.clone()
             };
