@@ -50,6 +50,16 @@
 
         <button id="btn-update" class="btn btn-xs update-badge hidden" title="Neues Update verfügbar"></button>
 
+        <button id="btn-fans" class="btn btn-icon btn-sm" title="Lüfter &amp; Pumpe" aria-label="Lüfter &amp; Pumpe">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="1.6"></circle>
+            <path d="M12 10.4C12 6 10.5 3 8 3c-1.7 0-2.6 1.6-2 3.4.7 2 3.4 3.4 6 4"></path>
+            <path d="M13.6 12c4.4 0 7.4-1.5 7.4-4 0-1.7-1.6-2.6-3.4-2-2 .7-3.4 3.4-4 6"></path>
+            <path d="M12 13.6c0 4.4 1.5 7.4 4 7.4 1.7 0 2.6-1.6 2-3.4-.7-2-3.4-3.4-6-4"></path>
+            <path d="M10.4 12C6 12 3 13.5 3 16c0 1.7 1.6 2.6 3.4 2 2-.7 3.4-3.4 4-6"></path>
+          </svg>
+        </button>
+
         <button id="btn-settings" class="btn btn-icon btn-sm" title="Allgemeine Einstellungen" aria-label="Allgemeine Einstellungen">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
@@ -168,6 +178,20 @@
       <div id="settings-body" class="settings-body"></div>
       <div class="modal-actions">
         <button id="settings-close" class="btn">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="fan-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="fan-modal-title">
+    <div class="modal-card modal-card-xl">
+      <div class="settings-header">
+        <div class="modal-title" id="fan-modal-title">Lüfter &amp; Pumpe</div>
+        <button id="fan-close-x" class="btn btn-icon btn-ghost btn-sm" aria-label="Schließen">✕</button>
+      </div>
+      <div id="fan-tabs" class="settings-tabs"></div>
+      <div id="fan-body" class="settings-body"></div>
+      <div class="modal-actions">
+        <button id="fan-close" class="btn">Schließen</button>
       </div>
     </div>
   </div>

@@ -1704,16 +1704,40 @@ function getModules() {
 
 let appVersion = "";
 
+let fanTab = "cooling";
+let fanMode = false;
+
+function renderFanModal() {
+  const saved = settingsTab;
+  settingsTab = fanTab;
+  fanMode = true;
+  try {
+    renderSettingsModal();
+  } finally {
+    fanTab = settingsTab;
+    settingsTab = saved;
+    fanMode = false;
+  }
+}
+
+function fanModalOpen() {
+  return !document.getElementById("fan-modal").classList.contains("hidden");
+}
+
 function startBoardFanPolling() {
   const tick = async () => {
     const prev = !!boardFans;
     boardFans = await invoke("get_board_fans").catch(() => null);
-    const body = document.getElementById("settings-body");
-    const visible = body && body.offsetParent !== null;
-    if (!visible) return;
-    if (prev !== !!boardFans) {
+    if (fanModalOpen()) {
+      if (prev !== !!boardFans) {
+        renderFanModal();
+        return;
+      }
+    } else if (prev !== !!boardFans && !document.getElementById("settings-modal").classList.contains("hidden")) {
       renderSettingsModal();
-    } else if (boardFans && settingsTab === "boardfans") {
+    }
+    const body = document.getElementById("fan-body");
+    if (boardFans && fanModalOpen() && fanTab === "boardfans") {
       boardFans.fans.forEach((f, i) => {
         const r = body.querySelector(`[data-bf-rpm="${i}"]`);
         if (r) r.textContent = f.rpm == null ? "–" : `${f.rpm} U/min`;
@@ -1732,40 +1756,51 @@ function startBoardFanPolling() {
 }
 function renderSettingsModal() {
   if (!store) return;
-  const tabsEl = document.getElementById("settings-tabs");
-  const body = document.getElementById("settings-body");
+  const fm = fanMode;
+  const rerender = () => (fm ? renderFanModal() : renderSettingsModal());
+  const tabsEl = document.getElementById(fm ? "fan-tabs" : "settings-tabs");
+  const body = document.getElementById(fm ? "fan-body" : "settings-body");
   tabsEl.innerHTML = "";
   body.innerHTML = "";
 
   const mods = getModules();
-  const availTabs = [
-    ["general", "Allgemein"],
-    ["modules", "Module"],
-    ["automation", "Automatisierung"],
-  ];
+  const availTabs = fm
+    ? []
+    : [
+        ["general", "Allgemein"],
+        ["modules", "Module"],
+        ["automation", "Automatisierung"],
+      ];
   // Hardware-Reiter nur zeigen, wenn die Hardware verbunden ist oder schon einmal verbunden war
   const hasHw = (id) => devices.some((d) => d.hw_id === id);
-  if (mods.h150i_cooling && hasHw("aio")) availTabs.push(["cooling", "Kühlung (H150i)"]);
-  if (boardFans) availTabs.push(["boardfans", "Mainboard-Lüfter"]);
-  if (mods.smarthome) availTabs.push(["smarthome", "Smart Home"]);
-  if (mods.nanoleaf) availTabs.push(["nanoleaf", "Nanoleaf"]);
-  if (mods.openrgb_bridge || mods.wasm_plugins || mods.forge) availTabs.push(["plugins", "Plugins & Build-Generator"]);
-  availTabs.push(["about", "Über"]);
+  if (fm) {
+    if (mods.h150i_cooling && hasHw("aio")) availTabs.push(["cooling", "H150i: Lüfter & Pumpe"]);
+    if (boardFans) availTabs.push(["boardfans", "Mainboard-Lüfter"]);
+  } else {
+    if (mods.smarthome) availTabs.push(["smarthome", "Smart Home"]);
+    if (mods.nanoleaf) availTabs.push(["nanoleaf", "Nanoleaf"]);
+    if (mods.openrgb_bridge || mods.wasm_plugins || mods.forge) availTabs.push(["plugins", "Plugins & Build-Generator"]);
+    availTabs.push(["about", "Über"]);
+  }
 
-  if (!availTabs.some(([id]) => id === settingsTab)) settingsTab = "general";
+  if (fm && !availTabs.length) {
+    body.innerHTML = `<div class="hint-box">Keine steuerbaren Lüfter gefunden. Die H150i oder ein unterstützter Mainboard-Chip (ITE, via PawnIO) muss erkannt sein.</div>`;
+    return;
+  }
+  if (!availTabs.some(([id]) => id === settingsTab)) settingsTab = fm ? availTabs[0][0] : "general";
 
   for (const [id, label] of availTabs) {
     const btn = document.createElement("button");
     btn.className = "tab-btn" + (settingsTab === id ? " active" : "");
     btn.textContent = label;
     btn.onclick = async () => {
-      settingsTab = id;
+      if (fm) fanTab = id; else settingsTab = id;
       if (id === "cooling") {
         aioTelemetry = await invoke("get_aio_telemetry").catch(() => null);
       } else if (id === "plugins" && mods.wasm_plugins) {
         pluginsList = await invoke("list_plugins_cmd").catch(() => []);
       }
-      renderSettingsModal();
+      rerender();
     };
     tabsEl.appendChild(btn);
   }
@@ -2188,7 +2223,7 @@ function renderSettingsModal() {
         await invoke("apply_cooling_now");
         aioTelemetry = await invoke("get_aio_telemetry").catch(() => null);
         toast("H150i Kühlung übernommen");
-        renderSettingsModal();
+        rerender();
       } catch (e) {
         toast(String(e), "err");
       } finally {
@@ -2212,7 +2247,7 @@ function renderSettingsModal() {
         if (fc.mode === mv) o.selected = true;
         mSel.appendChild(o);
       }
-      mSel.onchange = async () => { fc.mode = mSel.value; await saveCool(); renderSettingsModal(); };
+      mSel.onchange = async () => { fc.mode = mSel.value; await saveCool(); rerender(); };
       head.appendChild(mSel);
       fg.appendChild(head);
 
@@ -2240,7 +2275,7 @@ function renderSettingsModal() {
           pb.onclick = async () => {
             fc.points = pts.map((p) => [...p]);
             await saveCool();
-            renderSettingsModal();
+            rerender();
           };
           presetsRow.appendChild(pb);
         }
@@ -2420,7 +2455,7 @@ function renderSettingsModal() {
         if (fc.mode === mv) o.selected = true;
         mSel.appendChild(o);
       }
-      mSel.onchange = async () => { fc.mode = mSel.value; await saveBf(); renderSettingsModal(); };
+      mSel.onchange = async () => { fc.mode = mSel.value; await saveBf(); rerender(); };
       head.append(nameInp, live, mSel);
       fg.appendChild(head);
 
@@ -2826,6 +2861,7 @@ function renderAll() {
   if (!document.getElementById("settings-modal").classList.contains("hidden")) {
     renderSettingsModal();
   }
+  if (fanModalOpen()) renderFanModal();
 }
 
 // --- HTML5 Canvas Live-Vorschau ---
@@ -5011,6 +5047,7 @@ window.addEventListener("keydown", async (e) => {
     store = await invoke("set_led_colors", { deviceId: scope.id, indices: Array.from(scope.indices), color: null });
   } else if (e.key === "Escape") {
     document.getElementById("settings-modal").classList.add("hidden");
+    document.getElementById("fan-modal").classList.add("hidden");
     document.getElementById("diag-modal").classList.add("hidden");
     document.getElementById("discovery-modal").classList.add("hidden");
   }
@@ -5049,6 +5086,18 @@ document.getElementById("btn-settings").onclick = () => {
 };
 
 document.getElementById("settings-close").onclick = closeSettingsModal;
+const closeFanModal = () => document.getElementById("fan-modal").classList.add("hidden");
+document.getElementById("btn-fans").onclick = async () => {
+  aioTelemetry = await invoke("get_aio_telemetry").catch(() => null);
+  boardFans = await invoke("get_board_fans").catch(() => null);
+  renderFanModal();
+  document.getElementById("fan-modal").classList.remove("hidden");
+};
+document.getElementById("fan-close").onclick = closeFanModal;
+document.getElementById("fan-close-x").onclick = closeFanModal;
+document.getElementById("fan-modal").onclick = (e) => {
+  if (e.target.id === "fan-modal") closeFanModal();
+};
 document.getElementById("settings-close-x").onclick = closeSettingsModal;
 document.getElementById("settings-modal").onclick = (e) => {
   if (e.target.id === "settings-modal") closeSettingsModal();
