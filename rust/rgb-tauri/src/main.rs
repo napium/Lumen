@@ -948,23 +948,34 @@ async fn apply_hardware_now(state: State<'_, AppHandleState>) -> Result<Hardware
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-async fn scan_hardware(state: State<'_, AppHandleState>) -> Result<HardwareDiscoveryReport, String> {
-    let eng = state.engine.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let report = eng.rescan_hardware();
-        {
-            let found: Vec<DeviceMeta> = eng.devices_snapshot().into_iter().filter(|d| d.connected).collect();
-            let mut st = eng.store.write().unwrap();
-            for d in &found {
-                if st.hidden_devices.remove(&d.id).is_some() {
-                    for p in st.profiles.iter_mut() {
-                        p.devices.entry(d.id.clone()).or_default().enabled = true;
-                    }
-                }
-                st.seen_devices.insert(d.id.clone());
+/// Entfernt nicht verbundene Geräte aus „gesehen“ (bei `purge`) und blendet unbekannte Controller im Bericht aus
+fn filter_discovery(eng: &Engine, report: &mut HardwareDiscoveryReport, purge: bool) {
+    let all = eng.devices_snapshot();
+    let mut st = eng.store.write().unwrap();
+    for d in all.iter().filter(|d| d.connected) {
+        if st.hidden_devices.remove(&d.id).is_some() {
+            for p in st.profiles.iter_mut() {
+                p.devices.entry(d.id.clone()).or_default().enabled = true;
             }
         }
+        st.seen_devices.insert(d.id.clone());
+    }
+    if purge {
+        for d in all.iter().filter(|d| !d.connected) {
+            st.seen_devices.remove(&d.id);
+        }
+    }
+    report.supported.retain(|c| {
+        c.connected || all.iter().any(|d| d.hw_id == c.hw_id && st.seen_devices.contains(&d.id))
+    });
+}
+
+#[tauri::command]
+async fn scan_hardware(state: State<'_, AppHandleState>, purge: Option<bool>) -> Result<HardwareDiscoveryReport, String> {
+    let eng = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut report = eng.rescan_hardware();
+        filter_discovery(&eng, &mut report, purge.unwrap_or(false));
         let _ = eng.persist();
         report
     })
@@ -990,7 +1001,7 @@ async fn reset_and_scan_hardware(state: State<'_, AppHandleState>) -> Result<Har
                 }
             }
         }
-        let report = eng.rescan_hardware();
+        let mut report = eng.rescan_hardware();
         {
             let found: Vec<DeviceMeta> = eng.devices_snapshot().into_iter().filter(|d| d.connected).collect();
             let mut st = eng.store.write().unwrap();
@@ -1003,6 +1014,7 @@ async fn reset_and_scan_hardware(state: State<'_, AppHandleState>) -> Result<Har
                 }
             }
         }
+        filter_discovery(&eng, &mut report, true);
         eng.persist().map_err(|e| e.to_string())?;
         Ok(report)
     })

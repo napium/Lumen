@@ -4556,14 +4556,14 @@ function renderDiscoveryBody() {
   }
 }
 
-async function runHardwareScan(reset = false) {
+async function runHardwareScan(reset = false, purge = false) {
   const btnScan = document.getElementById("disc-rescan");
   const btnTestAll = document.getElementById("disc-test-all");
   btnScan.disabled = true;
   btnTestAll.disabled = true;
   btnScan.textContent = "Scanne…";
   try {
-    lastDiscovery = await invoke(reset ? "reset_and_scan_hardware" : "scan_hardware");
+    lastDiscovery = await invoke(reset ? "reset_and_scan_hardware" : "scan_hardware", reset ? {} : { purge });
     if (reset) store = await invoke("get_store");
     for (const c of lastDiscovery.supported || []) {
       if (c.tested_ok !== null && c.tested_ok !== undefined) {
@@ -4594,7 +4594,7 @@ async function openDiscoveryModal() {
 }
 
 document.getElementById("btn-scan-hardware").onclick = openDiscoveryModal;
-document.getElementById("disc-rescan").onclick = () => runHardwareScan(false);
+document.getElementById("disc-rescan").onclick = () => runHardwareScan(false, true);
 document.getElementById("disc-reset").onclick = async () => {
   const ok = await openModal("Alle Geräte entfernen und neu suchen? Zum Bestätigen „ja“ eingeben. Nur erkannte RGB-Hardware wird wieder aktiviert.");
   if (ok && ok.toLowerCase() === "ja") await runHardwareScan(true);
