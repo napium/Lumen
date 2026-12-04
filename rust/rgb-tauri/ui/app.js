@@ -1826,30 +1826,6 @@ function renderSettingsModal() {
     );
     body.appendChild(sysGroup);
 
-    const hiddenIds = Object.entries(store.hidden_devices || {});
-    if (hiddenIds.length) {
-      const hidGroup = document.createElement("div");
-      hidGroup.className = "settings-group";
-      hidGroup.innerHTML = `<div class="settings-group-title">Entfernte Geräte</div>`;
-      for (const [id, label] of hiddenIds) {
-        const row = document.createElement("div");
-        row.className = "settings-row";
-        row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${escHtml(label)}</span><span class="settings-row-desc mono">${escHtml(id)}</span></div>`;
-        const b = document.createElement("button");
-        b.className = "btn btn-xs";
-        b.textContent = "Wiederherstellen";
-        b.onclick = async () => {
-          store = await invoke("set_device_hidden", { deviceId: id, hidden: false });
-          devices = await invoke("get_devices");
-          renderAll();
-          renderSettingsModal();
-        };
-        row.appendChild(b);
-        hidGroup.appendChild(row);
-      }
-      body.appendChild(hidGroup);
-    }
-
     const audioGroup = document.createElement("div");
     audioGroup.className = "settings-group";
     audioGroup.innerHTML = `<div class="settings-group-title">Auto-Audio (aktives Profil: ${escHtml(prof.name)})</div>`;
@@ -3680,7 +3656,7 @@ canvas.addEventListener("contextmenu", (e) => {
     });
   }
   addItem("Gerät entfernen", async () => {
-    const ok = await openModal(`„${hit.label}“ entfernen? Zum Bestätigen „ja“ eingeben (Wiederherstellen unter Einstellungen → Allgemein).`);
+    const ok = await openModal(`„${hit.label}“ wirklich löschen? Zum Bestätigen „ja“ eingeben (Über „Hardware erkennen“ wieder hinzufügbar, sofern angeschlossen).`);
     if (!ok || ok.toLowerCase() !== "ja") return;
     store = await invoke("set_device_hidden", { deviceId: hit.id, hidden: true });
     devices = await invoke("get_devices");

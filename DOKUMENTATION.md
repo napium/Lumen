@@ -110,6 +110,7 @@ Wenn Weiß auf einem Gerät leicht bläulich oder grünlich wirkt, findest du im
 3. **Testen (RGBW):** Lässt ein Gerät (oder alle gleichzeitig) nacheinander **Rot → Grün → Blau → Weiß** aufleuchten und verifiziert den Hardware-Schreibzugriff. Unter *Allgemein* lässt sich **Neue Hardware automatisch testen** ein-/ausschalten.
 4. **Lüfter-LEDs (Node CORE / PRO):** Über das Dropdown direkt beim Lüfter-Controller wählst du das passende Preset (`24` ML Pro, `48` SP Pro, `72` HD, `96` LL, `204` QL).
 5. **Weitere USB-RGB-Geräte ohne Treiber:** Listet alle übrigen angeschlossenen RGB-HID-Geräte bekannter Hersteller (`VID:PID`, Interface) zur Übersicht auf.
+6. **Pro Maschine nur eigene Hardware:** In der Geräteliste erscheint nur, was auf diesem Rechner schon einmal verbunden war. *Gerät entfernen* (Rechtsklick) löscht ein Gerät endgültig aus der Liste; ist es angeschlossen, taucht es nach **↻ Erkennen** wieder auf.
 
 ### Offline-Beleuchtung (ohne laufendes Programm)
 Klicke links oben auf **Offline**, um festzulegen, was beim Booten oder nach dem Beenden von SpectraSync angezeigt wird:

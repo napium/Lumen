@@ -2,6 +2,7 @@
 
 use crate::Rgb;
 use anyhow::{anyhow, Result};
+#[cfg(not(target_os = "macos"))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rustfft::{num_complex::Complex, FftPlanner};
 use std::io::{BufRead, BufReader};
@@ -467,6 +468,7 @@ impl Metrics {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn audio_loop(&self, g: u32) -> Result<()> {
         let host = cpal::default_host();
         let dev = host.default_output_device().ok_or_else(|| anyhow!("kein Ausgabegerät"))?;
@@ -495,24 +497,53 @@ impl Metrics {
             None,
         )?;
         stream.play()?;
+        self.audio_pump(&shared, &mut an, || self.audio_gen.load(Ordering::Relaxed) == g);
+        drop(stream);
+        Ok(())
+    }
+
+    /// Liest gesammelte Samples aus `shared` und aktualisiert die Spektrum-Bänder, solange `keep_going` gilt.
+    fn audio_pump(&self, shared: &Mutex<Vec<f32>>, an: &mut Analyzer, keep_going: impl Fn() -> bool) {
         let mut local = Vec::<f32>::with_capacity(16384);
-        while self.audio_gen.load(Ordering::Relaxed) == g {
+        while keep_going() {
             std::thread::sleep(Duration::from_millis(16));
             if let Ok(mut q) = shared.lock() {
                 std::mem::swap(&mut *q, &mut local);
             }
             if !local.is_empty() {
-                let gain = me.audio_gain();
+                let gain = self.audio_gain();
                 for &s in &local {
                     an.push(s, gain);
                     if let Some(bands) = an.take() {
-                        *me.bands.lock().unwrap() = bands;
+                        *self.bands.lock().unwrap() = bands;
                     }
                 }
                 local.clear();
             }
         }
-        Ok(())
+    }
+
+    /// macOS: Systemton über ScreenCaptureKit (kein Loopback über CoreAudio/cpal verfügbar).
+    #[cfg(target_os = "macos")]
+    fn audio_loop(&self, g: u32) -> Result<()> {
+        let shared = std::sync::Arc::new(Mutex::new(Vec::<f32>::with_capacity(16384)));
+        let failure = std::sync::Arc::new(Mutex::new(None::<String>));
+        let mut an = Analyzer::new(crate::mac_capture::AUDIO_RATE as f32);
+        let alive = || self.audio_gen.load(Ordering::Relaxed) == g;
+        std::thread::scope(|sc| {
+            let (sh, fl) = (shared.clone(), failure.clone());
+            sc.spawn(move || {
+                if let Err(e) = crate::mac_capture::run_audio(sh, alive) {
+                    *fl.lock().unwrap() = Some(e.to_string());
+                }
+            });
+            self.audio_pump(&shared, &mut an, || alive() && failure.lock().unwrap().is_none());
+        });
+        let err = failure.lock().unwrap().take();
+        match err {
+            Some(e) => Err(anyhow!(e)),
+            None => Ok(()),
+        }
     }
 
     #[cfg(windows)]
@@ -591,7 +622,12 @@ impl Metrics {
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    fn screen_loop(&self, g: u32) {
+        crate::mac_capture::run_screen(&METRICS.screen_grid, || self.screen_gen.load(Ordering::Relaxed) == g);
+    }
+
+    #[cfg(not(any(windows, target_os = "macos")))]
     fn screen_loop(&self, g: u32) {
         while self.screen_gen.load(Ordering::Relaxed) == g {
             std::thread::sleep(Duration::from_millis(200));

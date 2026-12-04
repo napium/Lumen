@@ -47,12 +47,23 @@ struct AppHandleState {
 #[tauri::command]
 fn get_devices(state: State<'_, AppHandleState>) -> Vec<DeviceMeta> {
     let mut list = state.engine.devices_snapshot();
-    let st = state.engine.store.read().unwrap();
-    list.retain(|d| !st.hidden_devices.contains_key(&d.id));
-    for d in list.iter_mut() {
-        if let Some(n) = st.device_names.get(&d.id) {
-            d.label = n.clone();
+    let mut newly_seen = false;
+    {
+        let mut st = state.engine.store.write().unwrap();
+        list.retain(|d| !st.hidden_devices.contains_key(&d.id));
+        for d in list.iter().filter(|d| d.connected) {
+            newly_seen |= st.seen_devices.insert(d.id.clone());
         }
+        // Nur Geräte anzeigen, die auf dieser Maschine schon einmal verbunden waren
+        list.retain(|d| d.connected || st.seen_devices.contains(&d.id));
+        for d in list.iter_mut() {
+            if let Some(n) = st.device_names.get(&d.id) {
+                d.label = n.clone();
+            }
+        }
+    }
+    if newly_seen {
+        let _ = state.engine.persist();
     }
     list
 }
@@ -69,8 +80,16 @@ fn set_device_hidden(state: State<'_, AppHandleState>, device_id: String, hidden
             .unwrap_or_else(|| device_id.clone());
         let mut st = state.engine.store.write().unwrap();
         if hidden {
+            let connected = state.engine.devices_snapshot().iter().any(|d| d.id == device_id && d.connected);
             let shown = st.device_names.get(&device_id).cloned().unwrap_or(label);
-            st.hidden_devices.insert(device_id.clone(), shown);
+            st.seen_devices.remove(&device_id);
+            st.device_names.remove(&device_id);
+            // Noch verbundene Geräte bleiben bis zum nächsten „Erkennen“ ausgeblendet
+            if connected {
+                st.hidden_devices.insert(device_id.clone(), shown);
+            } else {
+                st.hidden_devices.remove(&device_id);
+            }
         } else {
             st.hidden_devices.remove(&device_id);
         }
@@ -910,9 +929,25 @@ async fn apply_hardware_now(state: State<'_, AppHandleState>) -> Result<Hardware
 #[tauri::command]
 async fn scan_hardware(state: State<'_, AppHandleState>) -> Result<HardwareDiscoveryReport, String> {
     let eng = state.engine.clone();
-    tauri::async_runtime::spawn_blocking(move || eng.rescan_hardware())
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let report = eng.rescan_hardware();
+        {
+            let found: Vec<DeviceMeta> = eng.devices_snapshot().into_iter().filter(|d| d.connected).collect();
+            let mut st = eng.store.write().unwrap();
+            for d in &found {
+                if st.hidden_devices.remove(&d.id).is_some() {
+                    for p in st.profiles.iter_mut() {
+                        p.devices.entry(d.id.clone()).or_default().enabled = true;
+                    }
+                }
+                st.seen_devices.insert(d.id.clone());
+            }
+        }
+        let _ = eng.persist();
+        report
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -937,7 +972,9 @@ async fn reset_and_scan_hardware(state: State<'_, AppHandleState>) -> Result<Har
         {
             let found: Vec<DeviceMeta> = eng.devices_snapshot().into_iter().filter(|d| d.connected).collect();
             let mut st = eng.store.write().unwrap();
+            st.seen_devices.clear();
             for d in &found {
+                st.seen_devices.insert(d.id.clone());
                 st.hidden_devices.remove(&d.id);
                 for p in st.profiles.iter_mut() {
                     p.devices.entry(d.id.clone()).or_default().enabled = true;

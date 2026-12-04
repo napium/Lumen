@@ -600,6 +600,8 @@ pub struct ProfileStore {
     pub device_order: Vec<String>,
     pub device_names: BTreeMap<String, String>,
     pub hidden_devices: BTreeMap<String, String>,
+    /// Geräte, die auf dieser Maschine schon einmal verbunden waren; nur diese werden angezeigt
+    pub seen_devices: std::collections::BTreeSet<String>,
     pub hardware: HardwareSettings,
     pub automation: AutomationSettings,
     pub updates: UpdateSettings,
@@ -707,6 +709,7 @@ impl Default for ProfileStore {
             device_order: Vec::new(),
             device_names: BTreeMap::new(),
             hidden_devices: BTreeMap::new(),
+            seen_devices: Default::default(),
             hardware,
             automation: AutomationSettings::default(),
             updates: UpdateSettings::default(),

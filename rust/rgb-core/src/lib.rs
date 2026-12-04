@@ -12,6 +12,8 @@ pub mod effects;
 pub mod metrics;
 #[cfg(windows)]
 mod dxgi_capture;
+#[cfg(target_os = "macos")]
+mod mac_capture;
 pub mod gpu;
 pub mod ram;
 pub mod h150i;
