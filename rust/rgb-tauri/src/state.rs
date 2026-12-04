@@ -149,7 +149,10 @@ pub struct DeviceConfig {
     pub group: String,
     pub override_effect: Option<EffectConfig>,
     pub led_overrides: BTreeMap<usize, String>,
+    /// Position relativ zum Anker-Bereich (siehe `anchor`)
     pub canvas_pos: Option<[f32; 2]>,
+    /// Bereich, an dem das Gerät andockt und mitwandert: "pc", "screen" oder "room"; `None` = nach Gerätetyp
+    pub anchor: Option<String>,
     pub gamma: f32,
     pub white_balance: [u8; 3],
 }
@@ -163,10 +166,39 @@ impl Default for DeviceConfig {
             override_effect: None,
             led_overrides: BTreeMap::new(),
             canvas_pos: None,
+            anchor: None,
             gamma: 1.0,
             white_balance: [255, 255, 255],
         }
     }
+}
+
+/// Peripherie, die standardmäßig frei im Raum statt im PC-Gehäuse liegt
+pub fn is_external_device(id: &str, hw_id: &str) -> bool {
+    const EXTERNAL: [&str; 5] = ["pad", "macropad", "mouse", "keyboard", "headset"];
+    EXTERNAL.contains(&id) || EXTERNAL.contains(&hw_id)
+}
+
+pub fn device_anchor(cfg: &DeviceConfig, id: &str, hw_id: &str) -> &'static str {
+    match cfg.anchor.as_deref() {
+        Some("pc") => "pc",
+        Some("screen") => "screen",
+        Some("room") => "room",
+        _ if is_external_device(id, hw_id) => "room",
+        _ => "pc",
+    }
+}
+
+const DEFAULT_SCREEN_BOX: [f32; 4] = [0.50, 0.20, 0.42, 0.24];
+
+/// Position im gemeinsamen Effekt-Raum. Monitor-verankerte Geräte liegen relativ zum Monitor
+/// und werden hier in Canvas-Koordinaten umgerechnet; alle anderen Anker bleiben unverändert.
+pub fn device_effect_pos(anchor: &str, pos: [f32; 2], screen_box: Option<[f32; 4]>) -> [f32; 2] {
+    if anchor != "screen" {
+        return pos;
+    }
+    let raw = screen_box.filter(|b| b.iter().all(|v| v.is_finite())).unwrap_or(DEFAULT_SCREEN_BOX);
+    [raw[0] - raw[2] * 0.5 + pos[0] * raw[2], raw[1] - raw[3] * 0.5 + pos[1] * raw[3]]
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -614,8 +646,11 @@ pub struct ProfileStore {
     pub chassis_scale: Option<f32>,
     pub chassis_pos: Option<[f32; 2]>,
     pub screen_box: Option<[f32; 4]>,
-    /// PC-Gehäuse-Rahmen [Mitte x, Mitte y, Breite, Höhe] (normiert); Geräte bleiben unabhängig davon frei platziert
+    /// PC-Gehäuse-Rahmen [Mitte x, Mitte y, Breite, Höhe] (normiert); PC-verankerte Geräte liegen relativ dazu und wandern mit
     pub chassis_box: Option<[f32; 4]>,
+    /// 0 = Altbestand (Geräte lagen in einer festen Referenzfläche), 1 = Geräte relativ zu ihrem Anker-Bereich
+    #[serde(default)]
+    pub layout_version: u32,
 }
 
 pub fn map_pos_to_screen(pos: [f32; 2], screen_box: Option<[f32; 4]>) -> (f32, f32) {
@@ -725,6 +760,7 @@ impl Default for ProfileStore {
             chassis_pos: None,
             screen_box: None,
             chassis_box: None,
+            layout_version: 1,
         }
     }
 }
@@ -764,7 +800,50 @@ pub fn load_store() -> ProfileStore {
     if store.profiles.is_empty() {
         store = ProfileStore::default();
     }
+    if store.layout_version < 1 {
+        migrate_device_anchors(&mut store, &load_card_specs());
+        let _ = save_store(&store);
+    }
     store
+}
+
+/// Früher lagen Geräte in einer festen Fläche (x 8–92 %, y 6–90 %), unabhängig vom Gehäuse-Rahmen.
+/// Jetzt sind sie relativ zum Gehäuse verankert. Bei angepasstem Rahmen werden die Positionen
+/// umgerechnet, damit nichts springt: Geräte innerhalb des Rahmens bleiben am PC verankert, die übrigen werden frei im Raum.
+fn migrate_device_anchors(store: &mut ProfileStore, specs: &[HardwareCardSpec]) {
+    store.layout_version = 1;
+    let Some([cx, cy, cw, ch]) = store.chassis_box.filter(|b| b.iter().all(|v| v.is_finite()) && b[2] > 0.0 && b[3] > 0.0) else {
+        return;
+    };
+    const FRAME: [f32; 4] = [0.08, 0.06, 0.84, 0.84];
+    let (left, top) = (cx - cw * 0.5, cy - ch * 0.5);
+    let is_frame = (left - FRAME[0]).abs() < 1e-3 && (top - FRAME[1]).abs() < 1e-3 && (cw - FRAME[2]).abs() < 1e-3 && (ch - FRAME[3]).abs() < 1e-3;
+    if is_frame {
+        return;
+    }
+    for prof in &mut store.profiles {
+        let mut ids: Vec<(String, String, [f32; 2])> = specs.iter().map(|s| (s.id.clone(), s.hw_id.clone(), s.default_pos)).collect();
+        for (id, cfg) in &prof.devices {
+            if let Some(pos) = cfg.canvas_pos.filter(|_| !ids.iter().any(|(i, _, _)| i == id)) {
+                ids.push((id.clone(), String::new(), pos));
+            }
+        }
+        for (id, hw_id, default_pos) in ids {
+            if is_external_device(&id, &hw_id) {
+                continue;
+            }
+            let cfg = prof.devices.entry(id).or_default();
+            let pos = cfg.canvas_pos.unwrap_or(default_pos);
+            let abs = [FRAME[0] + FRAME[2] * pos[0], FRAME[1] + FRAME[3] * pos[1]];
+            let rel = [(abs[0] - left) / cw, (abs[1] - top) / ch];
+            if (0.0..=1.0).contains(&rel[0]) && (0.0..=1.0).contains(&rel[1]) {
+                cfg.canvas_pos = Some(rel);
+            } else {
+                cfg.canvas_pos = Some(abs);
+                cfg.anchor = Some("room".into());
+            }
+        }
+    }
 }
 
 pub fn save_store(store: &ProfileStore) -> anyhow::Result<()> {
@@ -793,9 +872,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_layout_migrates_to_chassis_relative_anchors() {
+        let specs = default_card_specs();
+        let mut store = ProfileStore::default();
+        store.layout_version = 0;
+        // Gehäuse links oben: Mitte (0.3, 0.3), 0.4 x 0.4 -> Fläche x 0.1..0.5, y 0.1..0.5
+        store.chassis_box = Some([0.3, 0.3, 0.4, 0.4]);
+        let prof = store.active_mut();
+        prof.devices.entry("ram".into()).or_default().canvas_pos = Some([0.2, 0.2]); // abs (0.248, 0.228) -> innen
+        prof.devices.entry("gpu".into()).or_default().canvas_pos = Some([0.9, 0.9]); // abs (0.836, 0.816) -> außen
+        prof.devices.entry("pad".into()).or_default().canvas_pos = Some([0.16, 0.78]);
+
+        migrate_device_anchors(&mut store, &specs);
+
+        assert_eq!(store.layout_version, 1);
+        let p = store.active();
+        let ram = &p.devices["ram"];
+        assert_eq!(ram.anchor, None);
+        let rel = ram.canvas_pos.unwrap();
+        assert!((rel[0] - 0.37).abs() < 1e-3 && (rel[1] - 0.32).abs() < 1e-3, "{rel:?}");
+        let gpu = &p.devices["gpu"];
+        assert_eq!(gpu.anchor.as_deref(), Some("room"));
+        assert!((gpu.canvas_pos.unwrap()[0] - 0.836).abs() < 1e-3);
+        assert_eq!(p.devices["pad"].canvas_pos, Some([0.16, 0.78]));
+    }
+
+    #[test]
+    fn default_chassis_keeps_positions_untouched() {
+        let mut store = ProfileStore::default();
+        store.layout_version = 0;
+        store.chassis_box = Some([0.5, 0.48, 0.84, 0.84]);
+        store.active_mut().devices.entry("ram".into()).or_default().canvas_pos = Some([-0.05, 0.5]);
+        migrate_device_anchors(&mut store, &default_card_specs());
+        let ram = &store.active().devices["ram"];
+        assert_eq!(ram.canvas_pos, Some([-0.05, 0.5]));
+        assert_eq!(ram.anchor, None);
+    }
+
+    #[test]
+    fn effect_pos_converts_only_monitor_anchored_devices() {
+        let sb = Some([0.5, 0.2, 0.4, 0.2]);
+        assert_eq!(device_effect_pos("pc", [0.3, 0.4], sb), [0.3, 0.4]);
+        assert_eq!(device_effect_pos("room", [0.3, 0.4], sb), [0.3, 0.4]);
+        let p = device_effect_pos("screen", [0.5, 0.5], sb);
+        assert!((p[0] - 0.5).abs() < 1e-6 && (p[1] - 0.2).abs() < 1e-6);
+        let corner = device_effect_pos("screen", [0.0, 0.0], sb);
+        assert!((corner[0] - 0.3).abs() < 1e-6 && (corner[1] - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn anchor_defaults_follow_device_type() {
+        let cfg = DeviceConfig::default();
+        assert_eq!(device_anchor(&cfg, "ram", "ram"), "pc");
+        assert_eq!(device_anchor(&cfg, "pad", "pad"), "room");
+        let pinned = DeviceConfig { anchor: Some("screen".into()), ..Default::default() };
+        assert_eq!(device_anchor(&pinned, "ram", "ram"), "screen");
+    }
+
+    #[test]
     fn legacy_profile_store_deserializes_with_hardware_defaults() {
         let legacy_json = r#"{"active_profile":"Standard","profiles":[{"name":"Standard"}]}"#;
         let store: ProfileStore = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(store.layout_version, 0);
         assert!(store.hardware.apply_on_exit);
         assert_eq!(store.hardware.fans_leds, 48);
         assert!(store.hardware.auto_test_new_hardware);

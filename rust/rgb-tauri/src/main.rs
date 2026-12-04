@@ -166,6 +166,7 @@ fn set_device_settings(
     override_effect: Option<Option<EffectConfig>>,
     clear_override: Option<bool>,
     canvas_pos: Option<[f32; 2]>,
+    anchor: Option<String>,
     gamma: Option<f32>,
     white_balance: Option<[u8; 3]>,
 ) -> Result<ProfileStore, String> {
@@ -186,8 +187,14 @@ fn set_device_settings(
         } else if let Some(v) = override_effect {
             dev.override_effect = v;
         }
-        if let Some(v) = canvas_pos {
+        if let Some(v) = canvas_pos.filter(|p| p.iter().all(|c| c.is_finite())) {
             dev.canvas_pos = Some(v);
+        }
+        if let Some(v) = anchor {
+            dev.anchor = match v.as_str() {
+                "pc" | "screen" | "room" => Some(v),
+                _ => None,
+            };
         }
         if let Some(v) = gamma {
             if v.is_finite() {
@@ -844,6 +851,7 @@ fn reset_canvas_layout(state: State<'_, AppHandleState>) -> Result<ProfileStore,
         let mut st = state.engine.store.write().unwrap();
         for d in st.active_mut().devices.values_mut() {
             d.canvas_pos = None;
+            d.anchor = None;
         }
         st.chassis_scale = None;
         st.chassis_pos = None;

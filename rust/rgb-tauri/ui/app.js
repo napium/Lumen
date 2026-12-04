@@ -230,6 +230,7 @@ async function applyProfileSnapshot(profObj) {
       overrideEffect: d.override_effect,
       clearOverride: d.override_effect === null || d.override_effect === undefined,
       canvasPos: d.canvas_pos || undefined,
+      anchor: d.anchor || "",
     });
     const ovEntries = Object.entries(d.led_overrides || {});
     store = await invoke("clear_all_led_overrides", { deviceId: id });
@@ -2833,7 +2834,7 @@ function getScreenBounds(W, H) {
 const CHASSIS_MIN_W = 200;
 const CHASSIS_MIN_H = 140;
 
-// Gehäuse-Rahmen: frei verschiebbar/skalierbar wie der Monitor, die Geräte darin bleiben unverändert
+// Gehäuse-Rahmen: frei verschiebbar/skalierbar wie der Monitor; PC-verankerte Geräte wandern und skalieren mit
 function getPcBounds(W, H) {
   const raw = Array.isArray(store?.chassis_box) && store.chassis_box.length >= 4
     ? store.chassis_box
@@ -2845,9 +2846,48 @@ function getPcBounds(W, H) {
   return { x, y, w, h };
 }
 
-// Feste Referenzfläche für die Geräte-Koordinaten (unabhängig vom Gehäuse-Rahmen)
-function getDeviceFrame(W, H) {
-  return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84 };
+// Anker-Bereiche für Geräte: PC-Gehäuse, Monitor oder frei im Raum (ganzer Canvas)
+const ANCHOR_LABELS = {
+  pc: { de: "PC-Gehäuse", en: "PC case", tag: "PC", color: "#8e7dff" },
+  screen: { de: "Monitor", en: "Monitor", tag: "MON", color: "#38bdf8" },
+  room: { de: "Raum / Schreibtisch", en: "Room / desk", tag: "", color: "#8a93a8" },
+};
+
+function anchorLabel(anchor) {
+  const l = ANCHOR_LABELS[anchor] || ANCHOR_LABELS.room;
+  return uiLang === "en" ? l.en : l.de;
+}
+
+function getDeviceAnchor(dev) {
+  const a = deviceConfig(dev.id).anchor;
+  if (a === "pc" || a === "screen" || a === "room") return a;
+  return isExternalPeripheral(dev) ? "room" : "pc";
+}
+
+function anchorRect(anchor, W, H) {
+  if (anchor === "pc") return getPcBounds(W, H);
+  if (anchor === "screen") return getScreenBounds(W, H);
+  return { x: 0, y: 0, w: W, h: H };
+}
+
+// Mittelpunkt-Grenzen, damit Karten komplett im Canvas bleiben (wie beim Zeichnen)
+function deviceCenterLimits(W, H, bw, bh, hasRoom) {
+  return {
+    minX: 14 + bw / 2,
+    maxX: W - 14 - bw / 2,
+    minY: (hasRoom ? 28 : 12) + bh / 2,
+    maxY: H - 14 - bh / 2,
+  };
+}
+
+// Andock-Ziel für einen Kartenmittelpunkt: sichtbarer Monitor vor PC-Gehäuse, sonst Raum.
+// Ist der bisherige Bereich ausgeblendet, bleibt die Verankerung bestehen.
+function dockTarget(cx, cy, currentAnchor, W, H) {
+  const inside = (r) => cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h;
+  if (isScreenVisible() && inside(getScreenBounds(W, H))) return "screen";
+  if (showChassis && inside(getPcBounds(W, H))) return "pc";
+  if ((currentAnchor === "pc" && !showChassis) || (currentAnchor === "screen" && !isScreenVisible())) return currentAnchor;
+  return "room";
 }
 
 function drawPcCase(pc, hasRoom, active) {
@@ -2987,13 +3027,13 @@ function drawCanvas(ts) {
   if (scrBtn) scrBtn.classList.toggle("active", screenVis);
   const hasRoom = hasSurroundingRoom(roomNodes);
   const pc = getPcBounds(W, H);
-  const frame = getDeviceFrame(W, H);
+  const dockTargetNow = dragState?.type === "card" ? dragState.dock : null;
 
   // Kleiner Raum um das PC-Chassis (bei SmartHome, Nanoleaf oder externer Peripherie)
   if (hasRoom) {
     ctx.save();
     ctx.fillStyle = "rgba(22, 26, 34, 0.42)";
-    ctx.strokeStyle = "#272d3f";
+    ctx.strokeStyle = dockTargetNow === "room" ? "#6b7590" : "#272d3f";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([7, 5]);
     roundRect(ctx, 10, 10, W - 20, H - 20, 16);
@@ -3011,7 +3051,7 @@ function drawCanvas(ts) {
   chassisBoundsCache = showChassis ? pc : null;
   if (showChassis) {
     ctx.save();
-    drawPcCase(pc, hasRoom, dragState?.type === "chassisMove" || dragState?.type === "chassisResize");
+    drawPcCase(pc, hasRoom, dragState?.type === "chassisMove" || dragState?.type === "chassisResize" || dockTargetNow === "pc");
     // Resize-Anfasser unten rechts am PC-Chassis
     const hx = pc.x + pc.w - 4;
     const hy = pc.y + pc.h - 4;
@@ -3044,7 +3084,7 @@ function drawCanvas(ts) {
 
     // Monitor-Panel
     ctx.fillStyle = "rgba(12, 15, 22, 0.84)";
-    ctx.strokeStyle = dragState?.type === "screenMove" || dragState?.type === "screenResize" ? "#38bdf8" : "#343c52";
+    ctx.strokeStyle = dragState?.type === "screenMove" || dragState?.type === "screenResize" || dockTargetNow === "screen" ? "#38bdf8" : "#343c52";
     ctx.lineWidth = 1.6;
     roundRect(ctx, sb.x, sb.y, sb.w, sb.h, 8);
     ctx.fill();
@@ -3099,9 +3139,9 @@ function drawCanvas(ts) {
     return;
   }
 
-  // Snap-Hilfslinien beim Ziehen
+  // Snap-Hilfslinien beim Ziehen (Karten: Pixelposition, Smart-Home-Knoten: normiert auf den Canvas)
   if (snapGuides.x !== null) {
-    const sx = snapGuides.inPc ? frame.x + snapGuides.x * frame.w : snapGuides.x * W;
+    const sx = snapGuides.px ? snapGuides.x : snapGuides.x * W;
     ctx.save();
     ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
     ctx.setLineDash([4, 4]);
@@ -3112,7 +3152,7 @@ function drawCanvas(ts) {
     ctx.restore();
   }
   if (snapGuides.y !== null) {
-    const sy = snapGuides.inPc ? frame.y + snapGuides.y * frame.h : snapGuides.y * H;
+    const sy = snapGuides.px ? snapGuides.y : snapGuides.y * H;
     ctx.save();
     ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
     ctx.setLineDash([4, 4]);
@@ -3130,12 +3170,13 @@ function drawCanvas(ts) {
   for (const dev of devices) {
     const [rawW, rawH] = getBoxSize(dev);
     const pos = getCanvasPos(dev);
-    const inPc = !isExternalPeripheral(dev);
+    const anchor = getDeviceAnchor(dev);
+    const ar = anchorRect(anchor, W, H);
     const sc = 1;
     const bw = Math.round(rawW);
     const bh = Math.round(rawH);
-    const cxTarget = inPc ? frame.x + pos[0] * frame.w : pos[0] * W;
-    const cyTarget = inPc ? frame.y + pos[1] * frame.h : pos[1] * H;
+    const cxTarget = ar.x + pos[0] * ar.w;
+    const cyTarget = ar.y + pos[1] * ar.h;
     const minX = 14;
     const maxX = W - bw - 14;
     const minY = hasRoom ? 28 : 12;
@@ -3152,11 +3193,30 @@ function drawCanvas(ts) {
     const padTop = Math.round(26 * sc);
     const padBot = Math.round(10 * sc);
 
+    // Anker-Marke (PC / MON) oben rechts: zeigt, woran das Gerät andockt
+    const anchorTag = ANCHOR_LABELS[anchor].tag;
+    let tagW = 0;
+    if (anchorTag) {
+      ctx.font = "700 8.5px 'Segoe UI', sans-serif";
+      tagW = Math.round(ctx.measureText(anchorTag).width) + 8;
+      const tx = bx + bw - padX - tagW + 2;
+      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      ctx.strokeStyle = dev.connected ? ANCHOR_LABELS[anchor].color : "#4a5366";
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = 1;
+      roundRect(ctx, tx, by + 6, tagW, 13, 6.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = dev.connected ? ANCHOR_LABELS[anchor].color : "#4a5366";
+      ctx.fillText(anchorTag, tx + 4, by + 15.5);
+      ctx.globalAlpha = 1;
+    }
+
     // Kopfzeile
     ctx.fillStyle = dev.connected ? "#d8dde7" : "#676e7b";
     ctx.font = `600 ${sc < 1 ? 9.5 : 11}px 'Segoe UI', sans-serif`;
     let lblTxt = dev.label;
-    const maxLblW = bw - padX * 2;
+    const maxLblW = bw - padX * 2 - (tagW ? tagW + 2 : 0);
     if (ctx.measureText(lblTxt).width > maxLblW) {
       while (lblTxt.length > 3 && ctx.measureText(lblTxt + "…").width > maxLblW) {
         lblTxt = lblTxt.slice(0, -1);
@@ -3211,6 +3271,29 @@ function drawCanvas(ts) {
     }
 
     deviceRects.push({ id: dev.id, x: bx, y: by, w: bw, h: bh, leds });
+  }
+
+  // Beim Ziehen: Hinweis, woran die Karte andockt
+  if (dockTargetNow) {
+    const dr = deviceRects.find((r) => r.id === dragState.id);
+    if (dr) {
+      const text = uiLang === "en" ? `Docks to: ${anchorLabel(dockTargetNow)}` : `Dockt an: ${anchorLabel(dockTargetNow)}`;
+      ctx.save();
+      ctx.font = "600 10.5px 'Segoe UI', sans-serif";
+      const tw = Math.ceil(ctx.measureText(text).width) + 16;
+      const tx = Math.max(6, Math.min(W - tw - 6, dr.x + dr.w / 2 - tw / 2));
+      const ty = dr.y > 34 ? dr.y - 28 : dr.y + dr.h + 8;
+      const col = ANCHOR_LABELS[dockTargetNow].color;
+      ctx.fillStyle = "rgba(11, 14, 20, 0.94)";
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      roundRect(ctx, tx, ty, tw, 20, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.fillText(text, tx + 8, ty + 14);
+      ctx.restore();
+    }
   }
 
   // Nanoleaf-Wandlayout & Smart-Home Raum-Nodes auf dem Canvas darstellen (wenn Module aktiv)
@@ -3502,18 +3585,17 @@ canvas.addEventListener("mousedown", (e) => {
         }
         const multiStart = {};
         for (const id of selectedDeviceIds) {
+          const r = deviceRects.find((x) => x.id === id);
           const d = devices.find((x) => x.id === id);
-          if (d) multiStart[id] = [...getCanvasPos(d)];
+          if (r && d) multiStart[id] = { cx: r.x + r.w / 2, cy: r.y + r.h / 2, w: r.w, h: r.h, anchor: getDeviceAnchor(d) };
         }
         dragState = {
           type: "card",
           id: dr.id,
-          ox: mx - dr.x,
-          oy: my - dr.y,
-          w: dr.w,
-          h: dr.h,
-          startPos: [...getCanvasPos(devices.find((x) => x.id === dr.id) || { id: dr.id, default_canvas_pos: [0.5, 0.5] })],
+          mx0: mx,
+          my0: my,
           multiStart,
+          dock: multiStart[dr.id]?.anchor || null,
         };
         renderAll();
         return;
@@ -3673,10 +3755,41 @@ canvas.addEventListener("contextmenu", (e) => {
       toast("Effekt global übernommen");
     });
   }
+  // Verankerung: Das Gerät wandert mit PC-Gehäuse bzw. Monitor mit
+  const anchorTargets = selectedDeviceIds.size > 1 && selectedDeviceIds.has(hit.id) ? Array.from(selectedDeviceIds) : [hit.id];
+  const curAnchor = getDeviceAnchor(hit);
+  const anchorHead = document.createElement("div");
+  anchorHead.className = "ctx-head";
+  anchorHead.style.marginTop = "4px";
+  anchorHead.textContent = anchorTargets.length > 1 ? `${anchorTargets.length} Geräte verankern an` : "Verankern an";
+  ctxMenu.appendChild(anchorHead);
+  for (const a of ["pc", "screen", "room"]) {
+    if (a === "pc" && !showChassis && curAnchor !== "pc") continue;
+    if (a === "screen" && !isScreenVisible() && curAnchor !== "screen") continue;
+    addItem(`${a === curAnchor && anchorTargets.length === 1 ? "✓ " : ""}${anchorLabel(a)}`, () => setDevicesAnchor(anchorTargets, a));
+  }
   ctxMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 200)}px`;
-  ctxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 160)}px`;
+  ctxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 330)}px`;
   ctxMenu.classList.remove("hidden");
 });
+
+// Verankert Geräte an einem Bereich und behält ihre sichtbare Position bei
+async function setDevicesAnchor(ids, anchor) {
+  const W = wrap.clientWidth;
+  const H = wrap.clientHeight;
+  const ar = anchorRect(anchor, W, H);
+  pushUndoSnapshot(activeProfile());
+  let n = 0;
+  for (const id of ids) {
+    const r = deviceRects.find((x) => x.id === id);
+    if (!r) continue;
+    const pos = [(r.x + r.w / 2 - ar.x) / ar.w, (r.y + r.h / 2 - ar.y) / ar.h];
+    store = await invoke("set_device_settings", { deviceId: id, canvasPos: pos, anchor });
+    n++;
+  }
+  renderAll();
+  if (n > 0) toast(n > 1 ? `${n} Geräte verankert: ${anchorLabel(anchor)}` : `Verankert: ${anchorLabel(anchor)}`);
+}
 
 const deviceListEl = document.getElementById("device-list");
 
@@ -3901,47 +4014,46 @@ window.addEventListener("mousemove", (e) => {
   if (dragState.type === "card") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
-    const draggedDev = devices.find((d) => d.id === dragState.id);
     const hasRoom = hasSurroundingRoom(getRoomNodes());
-    const frame = getDeviceFrame(W, H);
-    const inPc = !isExternalPeripheral(draggedDev);
-    const cx = mx - dragState.ox + dragState.w / 2;
-    const cy = my - dragState.oy + dragState.h / 2;
-    let nx = Math.max(-0.09, Math.min(1.09, inPc ? (cx - frame.x) / frame.w : cx / W));
-    let ny = Math.max(-0.09, Math.min(1.09, inPc ? (cy - frame.y) / frame.h : cy / H));
-    if (!inPc) {
-      nx = Math.max(0.04, Math.min(0.96, nx));
-      ny = Math.max(0.04, Math.min(0.96, ny));
-    }
-    snapGuides = { x: null, y: null, inPc };
+    const starts = dragState.multiStart;
+    const prim = starts[dragState.id];
+    if (!prim) return;
+    let ddx = mx - dragState.mx0;
+    let ddy = my - dragState.my0;
+    snapGuides = { x: null, y: null, px: true };
     if (snapEnabled) {
-      for (const dev of devices) {
-        if (dev.id === dragState.id) continue;
-        const other = getCanvasPos(dev);
-        if (Math.abs(nx - other[0]) < 0.015) {
-          nx = other[0];
-          snapGuides.x = nx;
+      const SNAP_PX = 12;
+      let bestX = SNAP_PX;
+      let bestY = SNAP_PX;
+      for (const r of deviceRects) {
+        if (starts[r.id]) continue;
+        const ox = r.x + r.w / 2;
+        const oy = r.y + r.h / 2;
+        const dxAbs = Math.abs(prim.cx + ddx - ox);
+        const dyAbs = Math.abs(prim.cy + ddy - oy);
+        if (dxAbs < bestX) {
+          bestX = dxAbs;
+          snapGuides.x = ox;
         }
-        if (Math.abs(ny - other[1]) < 0.018) {
-          ny = other[1];
-          snapGuides.y = ny;
+        if (dyAbs < bestY) {
+          bestY = dyAbs;
+          snapGuides.y = oy;
         }
       }
+      if (snapGuides.x !== null) ddx = snapGuides.x - prim.cx;
+      if (snapGuides.y !== null) ddy = snapGuides.y - prim.cy;
     }
     const prof = activeProfile();
-    if (!prof.devices[dragState.id]) prof.devices[dragState.id] = deviceConfig(dragState.id);
-    prof.devices[dragState.id].canvas_pos = [nx, ny];
-    if (dragState.multiStart && dragState.startPos && Object.keys(dragState.multiStart).length > 1) {
-      const dx = nx - dragState.startPos[0];
-      const dy = ny - dragState.startPos[1];
-      for (const [id, spos] of Object.entries(dragState.multiStart)) {
-        if (id === dragState.id) continue;
-        if (!prof.devices[id]) prof.devices[id] = deviceConfig(id);
-        prof.devices[id].canvas_pos = [
-          Math.max(0.04, Math.min(0.96, spos[0] + dx)),
-          Math.max(0.04, Math.min(0.96, spos[1] + dy)),
-        ];
-      }
+    for (const [id, s] of Object.entries(starts)) {
+      const lim = deviceCenterLimits(W, H, s.w, s.h, hasRoom);
+      const ncx = Math.max(lim.minX, Math.min(lim.maxX, s.cx + ddx));
+      const ncy = Math.max(lim.minY, Math.min(lim.maxY, s.cy + ddy));
+      const anchor = dockTarget(ncx, ncy, s.anchor, W, H);
+      const ar = anchorRect(anchor, W, H);
+      if (!prof.devices[id]) prof.devices[id] = deviceConfig(id);
+      prof.devices[id].canvas_pos = [(ncx - ar.x) / ar.w, (ncy - ar.y) / ar.h];
+      prof.devices[id].anchor = anchor;
+      if (id === dragState.id) dragState.dock = anchor;
     }
   } else if (dragState.type === "roomNode") {
     const W = wrap.clientWidth;
@@ -4111,9 +4223,9 @@ window.addEventListener("mouseup", async () => {
   if (st.type === "card") {
     const idsToSave = st.multiStart && Object.keys(st.multiStart).length > 1 ? Object.keys(st.multiStart) : [st.id];
     for (const id of idsToSave) {
-      const pos = deviceConfig(id).canvas_pos;
-      if (pos) {
-        store = await invoke("set_device_settings", { deviceId: id, canvasPos: pos });
+      const cfg = deviceConfig(id);
+      if (cfg.canvas_pos) {
+        store = await invoke("set_device_settings", { deviceId: id, canvasPos: cfg.canvas_pos, anchor: cfg.anchor || "" });
       }
     }
   } else if (st.type === "roomNode") {
@@ -4982,7 +5094,7 @@ const ONBOARD_STEPS = [
   },
   {
     title: "2/3 · 2D-Studio-Canvas & 1-Klick-Szenen",
-    text: "Verschiebe deine Komponenten im 2D-Layout exakt wie in deinem PC. Per Rechtsklick öffnest du das Geräte-Menü; rechts im Inspector warten 1-Klick-Szenen, Multi-Stop-Verläufe und Einzel-LED-Auswahl.",
+    text: "Verschiebe deine Komponenten im 2D-Layout exakt wie in deinem PC. Sie docken an PC-Gehäuse oder Monitor an und wandern mit. Per Rechtsklick öffnest du das Geräte-Menü (u. a. „Verankern an“); rechts im Inspector warten 1-Klick-Szenen, Multi-Stop-Verläufe und Einzel-LED-Auswahl.",
   },
   {
     title: "3/3 · Modulare Power-Features",

@@ -1,5 +1,5 @@
 use crate::logger;
-use crate::state::{load_card_specs, load_store, map_pos_to_screen, save_store, AutoRule, CoolingSettings, DeviceConfig, EffectConfig, HardwareCardSpec, ProfileStore};
+use crate::state::{device_anchor, device_effect_pos, load_card_specs, load_store, map_pos_to_screen, save_store, AutoRule, CoolingSettings, DeviceConfig, EffectConfig, HardwareCardSpec, ProfileStore};
 use crate::system::{local_minutes_of_day, running_processes, start_power_monitor, SystemState};
 use rgb_core::board::Board;
 use rgb_core::discovery::{enumerate_unknown_rgb_hid, UnknownHidDevice};
@@ -764,7 +764,7 @@ impl Engine {
                     let segments = eng.segments_for_hw(&hw_id);
 
                     for (spec, local) in &segments {
-                        let (prof_name, dev_cfg, eff_cfg): (String, DeviceConfig, EffectConfig) = {
+                        let (prof_name, dev_cfg, eff_cfg, screen_box): (String, DeviceConfig, EffectConfig, Option<[f32; 4]>) = {
                             let st = eng.store.read().unwrap();
                             let prof = st.active();
                             let d_cfg = prof.devices.get(&spec.id).cloned().unwrap_or_default();
@@ -781,7 +781,7 @@ impl Engine {
                                 eff.brightness = prof.global.brightness;
                                 eff.overlay = None;
                             }
-                            (prof.name.clone(), d_cfg, eff)
+                            (prof.name.clone(), d_cfg, eff, st.screen_box)
                         };
 
                         let t_key = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
@@ -818,7 +818,11 @@ impl Engine {
                         };
 
                         let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
-                        let cpos = dev_cfg.canvas_pos.unwrap_or(spec.default_pos);
+                        let cpos = device_effect_pos(
+                            device_anchor(&dev_cfg, &spec.id, &spec.hw_id),
+                            dev_cfg.canvas_pos.unwrap_or(spec.default_pos),
+                            screen_box,
+                        );
 
                         for local_i in 0..spec.default_leds {
                             let hw_i = spec.led_offset + local_i;
@@ -1080,7 +1084,11 @@ impl Engine {
                     }
 
                     let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
-                    let cpos = dev_cfg.canvas_pos.unwrap_or(spec.default_pos);
+                    let cpos = device_effect_pos(
+                        device_anchor(&dev_cfg, &spec.id, &spec.hw_id),
+                        dev_cfg.canvas_pos.unwrap_or(spec.default_pos),
+                        screen_box,
+                    );
                     let t = t0.elapsed().as_secs_f32();
                     let flash_hit = eng.active_flash();
                     let mut rgb: Rgb = if flash_hit.as_ref().is_some_and(|(fid, fi)| fid == "pad" && *fi == 0) {
@@ -1279,7 +1287,11 @@ impl Engine {
                     }
 
                     let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
-                    let cpos = dev_cfg.canvas_pos.unwrap_or(spec.default_pos);
+                    let cpos = device_effect_pos(
+                        device_anchor(&dev_cfg, &spec.id, &spec.hw_id),
+                        dev_cfg.canvas_pos.unwrap_or(spec.default_pos),
+                        screen_box,
+                    );
                     let t = t0.elapsed().as_secs_f32();
                     let mut colors = Vec::with_capacity(macro_leds);
                     let mut raw = Vec::with_capacity(macro_leds * 3);
