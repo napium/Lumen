@@ -13,12 +13,12 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 
 - **2D-Live-Canvas & Studio:** Geräte per Drag & Drop wie im eigenen Gehäuse anordnen (Gehäuse-Kontur verschieb- und skalierbar, Snap-Hilfslinien, Mausrad-Zoom & Pan); LEDs live anzeigen (Lüfter kreisrund), einzeln per Klick oder Auswahlrechteck einfärben, per Hover-Test aufblitzen lassen und Änderungen mit **Undo / Redo** (`Strg+Z` / `Strg+Y`) zurücknehmen. Sobald Smart-Home-Lampen, Nanoleaf, Peripherie oder ein Monitor vorhanden sind, erscheint automatisch ein **Raum** um das Gehäuse.
 - **Mehrfachauswahl & Gruppen:** Geräte per Auswahlrechteck oder `Shift`/`Strg` in der Liste markieren und per Drag & Drop (auch Smart-Home/Nanoleaf) in Gruppen verschieben. Einzelne Gruppen lassen sich vom Audio-Visualizer ausklammern.
-- **Screen-Sync mit Monitor-Zone:** Im Canvas gibt es einen verschieb- und skalierbaren Monitor mit Live-Vorschau; Lampen werden anhand ihrer Position zum Bildschirm zugeordnet.
+- **Screen-Sync mit Monitor-Zone:** Im Canvas gibt es ein frei skalierbares PC-Gehäuse und einen verschieb- und skalierbaren Monitor mit Live-Vorschau; Lampen werden anhand ihrer Position zum Bildschirm zugeordnet.
 - **Szenen, Lüfterkurven-Editor & Co.:** 1-Klick-Szenen, ziehbarer SVG-Lüfterkurven-Editor, Rechtsklick-Kontextmenü, Deutsch/Englisch, Erststart-Onboarding und **automatischem Update** (Ein-Klick-Download, signiert, mit Neustart) über GitHub Releases.
 - **Dynamische Hardware-Erkennung & Gerätetest (`↻ Erkennen`):** Erkennt unterstützte Mainboards (Gigabyte ITE), GPUs (Gigabyte AMD), RAM-Riegel (1–8 Stück auf SMBus), Corsair-Lüfter/AIOs, DualSense-Controller und beliebige QMK/VialRGB-Tastaturen automatisch zur Laufzeit – inklusive R/G/B/Weiß-Hardware-Test und einstellbarer Lüfter-LED-Anzahl (`24`–`204`).
 - **20 Effekte, Compositor & Kalibrierung:** `System`, `Statisch`, `Verlauf` (2–6 Stopps), `Atmen`, `Regenbogen`, `Komet`, `Feuer`, `Aurora`, `Tetris (RAM)`, `Tetris (Lüfter)`, `Screen-Sync (Ambilight)`, `Eingabe-Puls`, `Wassertemp`, `CPU-Last`, `GPU-Last`, `RAM-Pegel`, `Audio Welle / Bass / VU` und `Aus` – kombinierbar über eine zweite **Overlay-Ebene (Compositor)** sowie **Gamma & RGB-Weißabgleich** pro Gerät.
 - **Offline- / Hardware-Beleuchtung:** Speichert eigenständige Beleuchtungsmodi direkt im Controller/Flash (Mainboard, GPU, Node CORE, RAM, VialRGB), damit sie beim Booten und nach dem Beenden aktiv bleiben.
-- **Auto-Audio & Mini-Equalizer:** Erkennt aktive Wiedergabe (einzelne `.exe`-Liste oder `*` für alle Apps unter Windows via WASAPI, `playerctl` unter Linux, `osascript` unter macOS) mit einstellbarem Nachlauf, Empfindlichkeit und 16-Band-Spektrum im Footer.
+- **Auto-Audio & Mini-Equalizer:** Erkennt aktive Wiedergabe (einzelne `.exe`-Liste oder `*` für alle Apps unter Windows via WASAPI, `playerctl` unter Linux, `osascript` unter macOS; der Audio-Visualizer nutzt unter macOS ScreenCaptureKit) mit einstellbarem Nachlauf, Empfindlichkeit und 16-Band-Spektrum im Footer.
 - **H150i Cooling & Lüfterkurven:** Liest Kühlmitteltemperatur sowie Pumpen-/Lüfterdrehzahlen aus und steuert Pumpenmodus (*Leise / Ausbalanciert / Extrem*) sowie 7-Punkt-Lüfterkurven.
 - **Smart Home & Raumlicht:** Synchronisiert den Raum direkt über **Home Assistant** (REST + Discovery), **Yeelight LAN TCP**, **WLED DDP** (UDP Echtzeit) und **Nanoleaf Direktsteuerung** (OpenAPI-Pairing + UDP v2) – mit eigener Helligkeit pro Gerät.
 - **Automatisierung, Schutz & Lokale HTTP-API:** Automatisches Stealth bei Windows-Sperre / Monitor-Standby, Wassertemp-Warnung, Wenn-Dann-Profilregeln (*Prozess*, *Uhrzeit*, *Temperatur*) sowie eine lokale HTTP-API (`127.0.0.1:27182`) für Stream Deck & Skripte.
@@ -52,7 +52,7 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 Lade dir unter **[Releases](https://github.com/napium/SpectraSync/releases)** das passende Paket herunter:
 - **Windows:** `SpectraSync.exe` (portabel) oder `SpectraSync_..._x64-setup.exe`
 - **Linux:** `SpectraSync_..._amd64.AppImage` (`chmod +x SpectraSync_*.AppImage && ./SpectraSync_*.AppImage`)
-- **macOS (Apple Silicon):** `SpectraSync_..._aarch64.dmg` (USB-HID-Geräte, Smart Home & Effekte; SMBus-RAM und AMD-GPU-I2C sind Windows-only)
+- **macOS (Apple Silicon):** `SpectraSync_..._aarch64.dmg` (USB-HID-Geräte, Smart Home, Effekte, Audio-Visualizer & Screen-Sync – dafür einmalig die Berechtigung *Bildschirmaufnahme* erteilen; SMBus-RAM und AMD-GPU-I2C sind Windows-only)
   - Meldet macOS „SpectraSync.app ist beschädigt“ (die App ist nicht von Apple notarisiert), nach dem Kopieren nach `/Programme` einmal ausführen: `xattr -cr /Applications/SpectraSync.app`
 
 ### Hinweise für Windows

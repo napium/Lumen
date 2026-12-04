@@ -40,7 +40,7 @@ SpectraSync ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
   - **Geräte (`↻ Erkennen`):** Zeigt Status-Punkt (online/getrennt), aktiven An/Aus-Schalter, Helligkeitsregler und Zuweisung (*Global*, *Gruppe* oder *Eigener Effekt*; ein eigener Effekt lässt sich wieder entfernen). Mit `Shift`/`Strg` werden mehrere Geräte markiert und per Drag & Drop gemeinsam in eine Gruppe verschoben – das gilt auch für Smart-Home- und Nanoleaf-Geräte.
   - **Szenen:** 1-Klick-Szenen-Galerie für schnelle Looks.
 - **Mitte (2D-Live-Canvas):**
-  - **Verschieben:** Karten per Drag & Drop wie im eigenen PC-Gehäuse anordnen. Effekte (Wellen, Regenbogen, Audio, Ambilight) richten sich direkt nach diesen Positionen. Das PC-Gehäuse selbst lässt sich verschieben und in der Größe anpassen.
+  - **Verschieben:** Karten per Drag & Drop wie im eigenen PC-Gehäuse anordnen. Effekte (Wellen, Regenbogen, Audio, Ambilight) richten sich direkt nach diesen Positionen. Das PC-Gehäuse (Seitenansicht) verhält sich wie der Monitor: Es lässt sich frei verschieben und in Breite und Höhe ändern, die Geräte darin behalten ihre Größe und sind unabhängig vom Rahmen frei platzierbar.
   - **Raum:** Sobald Smart-Home-Lampen, Nanoleaf, Peripherie (Tastatur, Maus, Controller) oder ein Monitor vorhanden sind, erscheint um das Gehäuse ein Raum mit Platz für diese Geräte.
   - **Monitor-Zone (Screen-Sync):** Über den Monitor-Schalter erscheint ein verschieb- und skalierbarer Bildschirm mit Live-Vorschau. Beim Effekt *Screen-Sync (Ambilight)* färbt sich jede LED und Lampe nach dem Bildschirmbereich, der ihrer Position im Canvas entspricht – platziere Leuchten also dort, wo sie real zum Monitor stehen.
   - **Mehrfachauswahl & Kontextmenü:** Auswahlrechteck für mehrere Geräte, Rechtsklick öffnet ein Kontextmenü.
@@ -80,10 +80,10 @@ Jede LED ermittelt ihren Zustand in dieser Reihenfolge (höchste Priorität zuer
 | **Verlauf (Multi-Stop)** | Laufende Farbwelle mit **2 bis 6** frei konfigurierbaren Farb-Stopps (`+ Stopp`). |
 | **Regenbogen / Feuer / Aurora** | Klassische Vollfarb-, Flammen- und Nordlicht-Animationen. |
 | **Tetris (RAM / Lüfter)** | Eigenständige Tetris-KI-Bots auf den 4 RAM-Riegeln (`4×10`) oder den 3 Frontlüftern (`3×9`). |
-| **Screen-Sync (Ambilight)** | Spiegelt die Bildschirmfarben räumlich auf alle Komponenten. |
+| **Screen-Sync (Ambilight)** | Spiegelt die Bildschirmfarben räumlich auf alle Komponenten (Windows: DXGI, macOS: ScreenCaptureKit mit Berechtigung *Bildschirmaufnahme*). |
 | **Eingabe-Puls (`reactive`)** | Lässt die Beleuchtung bei Tastatur- und Maus-Eingaben aufleuchten. |
 | **CPU / GPU / RAM / Wassertemp** | Einzelne Telemetrie-Effekte (RAM zeigt Balken von unten nach oben). |
-| **Audio Welle / Bass / VU** | Reagiert per WASAPI-Loopback auf die System-Audioausgabe (16-Band-FFT). |
+| **Audio Welle / Bass / VU** | Reagiert auf die System-Audioausgabe (16-Band-FFT): unter Windows per WASAPI-Loopback, unter macOS per ScreenCaptureKit. |
 | **Aus** | Schaltet das Gerät bzw. Profil dunkel. |
 
 Für jeden Effekt lassen sich **Geschwindigkeit**, **Richtung** (*Links → Rechts*, *Rechts → Links*, *Vertikal*), **Helligkeit** sowie bis zu 8 gemerkte **Farb-Swatches** (`+ Merken`) einstellen.
@@ -110,7 +110,7 @@ Wenn Weiß auf einem Gerät leicht bläulich oder grünlich wirkt, findest du im
 3. **Testen (RGBW):** Lässt ein Gerät (oder alle gleichzeitig) nacheinander **Rot → Grün → Blau → Weiß** aufleuchten und verifiziert den Hardware-Schreibzugriff. Unter *Allgemein* lässt sich **Neue Hardware automatisch testen** ein-/ausschalten.
 4. **Lüfter-LEDs (Node CORE / PRO):** Über das Dropdown direkt beim Lüfter-Controller wählst du das passende Preset (`24` ML Pro, `48` SP Pro, `72` HD, `96` LL, `204` QL).
 5. **Weitere USB-RGB-Geräte ohne Treiber:** Listet alle übrigen angeschlossenen RGB-HID-Geräte bekannter Hersteller (`VID:PID`, Interface) zur Übersicht auf.
-6. **Pro Maschine nur eigene Hardware:** In der Geräteliste erscheint nur, was auf diesem Rechner schon einmal verbunden war. *Gerät entfernen* (Rechtsklick) löscht ein Gerät endgültig aus der Liste; ist es angeschlossen, taucht es nach **↻ Erkennen** wieder auf.
+6. **Pro Maschine nur eigene Hardware:** In der Geräteliste erscheint nur, was auf diesem Rechner schon einmal verbunden war. *Gerät entfernen* (Rechtsklick) löscht ein Gerät endgültig aus der Liste; ist es angeschlossen, taucht es nach **↻ Erkennen** wieder auf. Auch das Fenster *Hardware-Erkennung & Test* zeigt nur bereits verbundene Controller; **Erneut scannen** entfernt nicht verbundene Geräte.
 
 ### Offline-Beleuchtung (ohne laufendes Programm)
 Klicke links oben auf **Offline**, um festzulegen, was beim Booten oder nach dem Beenden von SpectraSync angezeigt wird:
@@ -132,7 +132,7 @@ Im Einstellungs-Fenster (`⚙` oben rechts) stehen je nach aktivierten Modulen v
 - **Hardware-Beleuchtung beim Beenden:** Steuert das Exit-Verhalten (Offline-Beleuchtung vs. alles aus).
 - **Neue Hardware automatisch testen:** Führt beim Scan für neu erkannte Geräte automatisch den RGBW-Test aus.
 - **Auto-Audio (pro Profil):**
-  - *Auto-Audio aktivieren:* Wechselt automatisch auf den Audio-Visualizer, sobald Ton erkannt wird. Der Audio-Pegel wird per Loopback-Capture ermittelt (Windows). Wo das nicht verfügbar ist (z. B. macOS), bleibt Auto-Audio wirkungslos und dein gewählter Effekt läuft weiter.
+  - *Auto-Audio aktivieren:* Wechselt automatisch auf den Audio-Visualizer, sobald Ton erkannt wird. Der Audio-Pegel wird per Loopback-Capture ermittelt (Windows) bzw. per ScreenCaptureKit (macOS, benötigt die Berechtigung *Bildschirmaufnahme*). Wo keine Erfassung läuft (z. B. Linux oder fehlende Berechtigung), bleibt Auto-Audio wirkungslos und dein gewählter Effekt läuft weiter.
   - *Audio-Erkennung (Prozesse):* Einzelner Prozess (`Spotify.exe`), mehrere kommagetrennt (`Spotify.exe, vlc.exe, firefox.exe`) oder `*` für **alle** laufenden Audio-Sessions.
   - *Audio-Nachlauf (1–30 s):* Wartezeit bei Stille, bevor zum Ruhe-Effekt zurückgekehrt wird.
   - *Audio-Visualizer Modus:* `Spektrum-Welle`, `Bass-Pulse` oder `VU-Pegel`.
