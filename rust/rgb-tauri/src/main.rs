@@ -839,6 +839,7 @@ fn reset_canvas_layout(state: State<'_, AppHandleState>) -> Result<ProfileStore,
         st.chassis_scale = None;
         st.chassis_pos = None;
         st.screen_box = None;
+        st.chassis_box = None;
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
@@ -858,6 +859,18 @@ fn set_screen_box(state: State<'_, AppHandleState>, screen_box: Option<[f32; 4]>
                     h.clamp(0.10, 0.78),
                 ]
             });
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_chassis_box(state: State<'_, AppHandleState>, chassis_box: Option<[f32; 4]>) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.chassis_box = chassis_box
+            .filter(|b| b.iter().all(|v| v.is_finite()))
+            .map(|[x, y, w, h]| [x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), w.clamp(0.1, 1.0), h.clamp(0.1, 1.0)]);
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
@@ -1594,6 +1607,7 @@ fn main() {
             open_log_folder,
             set_swatches,
             reset_canvas_layout,
+            set_chassis_box,
             set_chassis_scale,
             set_chassis_pos,
             set_screen_box,

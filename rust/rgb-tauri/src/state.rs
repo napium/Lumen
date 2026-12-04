@@ -614,6 +614,8 @@ pub struct ProfileStore {
     pub chassis_scale: Option<f32>,
     pub chassis_pos: Option<[f32; 2]>,
     pub screen_box: Option<[f32; 4]>,
+    /// PC-Gehäuse-Rahmen [Mitte x, Mitte y, Breite, Höhe] (normiert); Geräte bleiben unabhängig davon frei platziert
+    pub chassis_box: Option<[f32; 4]>,
 }
 
 pub fn map_pos_to_screen(pos: [f32; 2], screen_box: Option<[f32; 4]>) -> (f32, f32) {
@@ -722,6 +724,7 @@ impl Default for ProfileStore {
             chassis_scale: None,
             chassis_pos: None,
             screen_box: None,
+            chassis_box: None,
         }
     }
 }

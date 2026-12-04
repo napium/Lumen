@@ -1351,54 +1351,6 @@ function renderInspector() {
 
   // 1-Klick Szenen-Galerie (für Global & Gruppen)
   if (scope.kind === "global" || scope.kind === "group") {
-    if (scope.kind === "global") {
-      const chBox = document.createElement("div");
-      chBox.className = "field";
-      const curScale = store?.chassis_scale ?? (hasSurroundingRoom(getRoomNodes()) ? 0.68 : 1.0);
-      const isAuto = store?.chassis_scale === null || store?.chassis_scale === undefined;
-      const sliderEl = buildSlider(
-        `PC-Chassis Größe${isAuto ? " (Auto)" : ""}`,
-        Math.round(curScale * 100),
-        40,
-        100,
-        2,
-        (v) => `${Math.round(v)}%`,
-        async (v) => {
-          store = await invoke("set_chassis_scale", { scale: Number((v / 100).toFixed(2)) });
-          renderInspector();
-        },
-        68
-      );
-      const lbl = sliderEl.querySelector("label");
-      if (lbl) {
-        const btns = document.createElement("span");
-        btns.style.display = "inline-flex";
-        btns.style.gap = "4px";
-        if (store?.chassis_pos) {
-          const ctr = document.createElement("button");
-          ctr.className = "btn btn-xs";
-          ctr.textContent = "Zentrieren";
-          ctr.onclick = async () => {
-            store = await invoke("set_chassis_pos", { pos: null });
-            renderInspector();
-          };
-          btns.appendChild(ctr);
-        }
-        if (!isAuto) {
-          const rst = document.createElement("button");
-          rst.className = "btn btn-xs";
-          rst.textContent = "Auto";
-          rst.onclick = async () => {
-            store = await invoke("set_chassis_scale", { scale: null });
-            renderInspector();
-          };
-          btns.appendChild(rst);
-        }
-        if (btns.childElementCount > 0) lbl.insertBefore(btns, lbl.lastElementChild);
-      }
-      body.appendChild(sliderEl);
-    }
-
     const scField = document.createElement("div");
     scField.className = "field";
     scField.innerHTML = `<label><span>${escHtml(tr("scenes"))}</span></label>`;
@@ -2874,29 +2826,93 @@ function getScreenBounds(W, H) {
   return { x, y, w, h, cx: (x + w / 2) / W, cy: (y + h / 2) / H, wn: w / W, hn: h / H };
 }
 
-function getPcBounds(W, H, hasRoom) {
-  const userScale = store?.chassis_scale;
-  const userPos = Array.isArray(store?.chassis_pos) && store.chassis_pos.length >= 2 ? store.chassis_pos : null;
-  const eff = typeof userScale === "number" && Number.isFinite(userScale)
-    ? Math.max(0.40, Math.min(1.00, userScale))
-    : (hasRoom ? 0.68 : 1.0);
-  if (!hasRoom && !userPos && (userScale === null || userScale === undefined)) {
-    return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84, hasRoom: false, scale: 1, eff: 1 };
+const CHASSIS_MIN_W = 200;
+const CHASSIS_MIN_H = 140;
+
+// Gehäuse-Rahmen: frei verschiebbar/skalierbar wie der Monitor, die Geräte darin bleiben unverändert
+function getPcBounds(W, H) {
+  const raw = Array.isArray(store?.chassis_box) && store.chassis_box.length >= 4
+    ? store.chassis_box
+    : [0.5, 0.48, 0.84, 0.84];
+  const w = Math.max(CHASSIS_MIN_W, Math.min(W - 24, raw[2] * W));
+  const h = Math.max(CHASSIS_MIN_H, Math.min(H - 24, raw[3] * H));
+  const x = Math.max(12, Math.min(W - w - 12, raw[0] * W - w / 2));
+  const y = Math.max(12, Math.min(H - h - 12, raw[1] * H - h / 2));
+  return { x, y, w, h };
+}
+
+// Feste Referenzfläche für die Geräte-Koordinaten (unabhängig vom Gehäuse-Rahmen)
+function getDeviceFrame(W, H) {
+  return { x: W * 0.08, y: H * 0.06, w: W * 0.84, h: H * 0.84 };
+}
+
+function drawPcCase(pc, hasRoom, active) {
+  const edge = active ? "#6c768a" : (hasRoom ? "#394052" : "#2f3644");
+  ctx.save();
+  // Standfüße
+  ctx.fillStyle = "#1a1d25";
+  ctx.fillRect(pc.x + 22, pc.y + pc.h, 26, 5);
+  ctx.fillRect(pc.x + pc.w - 48, pc.y + pc.h, 26, 5);
+  // Gehäusekörper
+  ctx.fillStyle = "rgba(14, 16, 21, 0.78)";
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = 2;
+  roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 12);
+  ctx.fill();
+  ctx.stroke();
+  // Frontblende links mit Mesh-Streifen und Powerknopf
+  const fw = Math.min(46, pc.w * 0.1);
+  ctx.fillStyle = "#181b23";
+  ctx.fillRect(pc.x + 2, pc.y + 2, fw, pc.h - 4);
+  ctx.strokeStyle = "#232834";
+  ctx.lineWidth = 1;
+  for (let vy = pc.y + 44; vy < pc.y + pc.h - 22; vy += 7) {
+    ctx.beginPath();
+    ctx.moveTo(pc.x + 8, vy);
+    ctx.lineTo(pc.x + fw - 4, vy);
+    ctx.stroke();
   }
-  const w = W * 0.84 * eff;
-  const h = H * 0.84 * eff;
-  let x = (W - w) / 2;
-  let y = (H - h) / 2;
-  if (userPos) {
-    const minX = 12;
-    const maxX = Math.max(12, W - w - 12);
-    const minY = hasRoom ? 28 : 12;
-    const maxY = Math.max(minY, H - h - 12);
-    x = Math.max(minX, Math.min(maxX, userPos[0] * W - w / 2));
-    y = Math.max(minY, Math.min(maxY, userPos[1] * H - h / 2));
+  ctx.strokeStyle = "#3a4252";
+  ctx.beginPath();
+  ctx.arc(pc.x + 2 + fw / 2, pc.y + 24, 5, 0, Math.PI * 2);
+  ctx.stroke();
+  // Netzteil-Abdeckung unten
+  const psuH = Math.min(46, pc.h * 0.16);
+  ctx.fillStyle = "#161920";
+  ctx.fillRect(pc.x + fw + 4, pc.y + pc.h - psuH - 3, pc.w - fw - 8, psuH);
+  ctx.strokeStyle = "#232834";
+  ctx.strokeRect(pc.x + fw + 4.5, pc.y + pc.h - psuH - 2.5, pc.w - fw - 9, psuH - 1);
+  // Glasseite mit Glanzstreifen
+  const gx = pc.x + fw + 8;
+  const gy = pc.y + 26;
+  const gw = pc.w - fw - 16;
+  const gh = pc.h - 26 - psuH - 10;
+  if (gw > 20 && gh > 20) {
+    ctx.strokeStyle = "#262c39";
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, gx, gy, gw, gh, 6);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.025)";
+    ctx.beginPath();
+    ctx.moveTo(gx + gw * 0.12, gy + 1);
+    ctx.lineTo(gx + gw * 0.30, gy + 1);
+    ctx.lineTo(gx + gw * 0.12, gy + gh - 1);
+    ctx.lineTo(gx - 1 + 2, gy + gh - 1);
+    ctx.closePath();
+    ctx.fill();
   }
-  const cardScale = Math.min(1.0, eff / 0.96);
-  return { x, y, w, h, hasRoom, scale: cardScale, eff };
+  // Lüftungsschlitze oben
+  ctx.strokeStyle = "#232834";
+  for (let vx = pc.x + pc.w - 90; vx < pc.x + pc.w - 20; vx += 8) {
+    ctx.beginPath();
+    ctx.moveTo(vx, pc.y + 8);
+    ctx.lineTo(vx, pc.y + 16);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#4a5366";
+  ctx.font = "600 10px 'Segoe UI', sans-serif";
+  ctx.fillText(uiLang === "en" ? "⋮⋮ PC CASE" : "⋮⋮ PC-GEHÄUSE", pc.x + fw + 10, pc.y + 17);
+  ctx.restore();
 }
 
 function isOnChassisMoveZone(mx, my) {
@@ -2966,7 +2982,8 @@ function drawCanvas(ts) {
   const scrBtn = document.getElementById("btn-toggle-screen");
   if (scrBtn) scrBtn.classList.toggle("active", screenVis);
   const hasRoom = hasSurroundingRoom(roomNodes);
-  const pc = getPcBounds(W, H, hasRoom);
+  const pc = getPcBounds(W, H);
+  const frame = getDeviceFrame(W, H);
 
   // Kleiner Raum um das PC-Chassis (bei SmartHome, Nanoleaf oder externer Peripherie)
   if (hasRoom) {
@@ -2985,26 +3002,12 @@ function drawCanvas(ts) {
     ctx.restore();
   }
 
-  // Optionale PC-Gehäuse-Kontur im Hintergrund
+  // Optionales PC-Gehäuse im Hintergrund
   chassisHandleRect = null;
   chassisBoundsCache = showChassis ? pc : null;
   if (showChassis) {
     ctx.save();
-    if (hasRoom) {
-      ctx.fillStyle = "rgba(14, 16, 20, 0.55)";
-      roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 14);
-      ctx.fill();
-    }
-    ctx.strokeStyle = dragState?.type === "chassisMove" ? "#6c768a" : (hasRoom ? "#2a303c" : "#20242d");
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([5, 5]);
-    roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 14);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = "#3a4252";
-    ctx.font = "600 10px 'Segoe UI', sans-serif";
-    ctx.fillText(uiLang === "en" ? "⋮⋮ PC CHASSIS (SIDE VIEW)" : "⋮⋮ PC CHASSIS (SEITENANSICHT)", pc.x + 10, pc.y + 16);
-
+    drawPcCase(pc, hasRoom, dragState?.type === "chassisMove" || dragState?.type === "chassisResize");
     // Resize-Anfasser unten rechts am PC-Chassis
     const hx = pc.x + pc.w - 4;
     const hy = pc.y + pc.h - 4;
@@ -3094,7 +3097,7 @@ function drawCanvas(ts) {
 
   // Snap-Hilfslinien beim Ziehen
   if (snapGuides.x !== null) {
-    const sx = snapGuides.inPc ? pc.x + snapGuides.x * pc.w : snapGuides.x * W;
+    const sx = snapGuides.inPc ? frame.x + snapGuides.x * frame.w : snapGuides.x * W;
     ctx.save();
     ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
     ctx.setLineDash([4, 4]);
@@ -3105,7 +3108,7 @@ function drawCanvas(ts) {
     ctx.restore();
   }
   if (snapGuides.y !== null) {
-    const sy = snapGuides.inPc ? pc.y + snapGuides.y * pc.h : snapGuides.y * H;
+    const sy = snapGuides.inPc ? frame.y + snapGuides.y * frame.h : snapGuides.y * H;
     ctx.save();
     ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
     ctx.setLineDash([4, 4]);
@@ -3138,16 +3141,16 @@ function drawCanvas(ts) {
   for (const dev of devices) {
     const [rawW, rawH] = getBoxSize(dev);
     const pos = getCanvasPos(dev);
-    const inPc = !isExternalPeripheral(dev) && (hasRoom || pc.eff < 0.99 || Boolean(store?.chassis_pos));
-    const sc = inPc ? pc.scale : 1;
-    const bw = Math.round(rawW * sc);
-    const bh = Math.round(rawH * sc);
-    const cxTarget = inPc ? pc.x + pos[0] * pc.w : pos[0] * W;
-    const cyTarget = inPc ? pc.y + pos[1] * pc.h : pos[1] * H;
-    const minX = inPc ? pc.x + 6 : 14;
-    const maxX = inPc ? pc.x + pc.w - bw - 6 : W - bw - 14;
-    const minY = inPc ? pc.y + 18 : (hasRoom ? 28 : 12);
-    const maxY = inPc ? pc.y + pc.h - bh - 6 : H - bh - 14;
+    const inPc = !isExternalPeripheral(dev);
+    const sc = 1;
+    const bw = Math.round(rawW);
+    const bh = Math.round(rawH);
+    const cxTarget = inPc ? frame.x + pos[0] * frame.w : pos[0] * W;
+    const cyTarget = inPc ? frame.y + pos[1] * frame.h : pos[1] * H;
+    const minX = 14;
+    const maxX = W - bw - 14;
+    const minY = hasRoom ? 28 : 12;
+    const maxY = H - bh - 14;
     const bx = Math.round(Math.max(minX, Math.min(maxX, cxTarget - bw / 2)));
     const by = Math.round(Math.max(minY, Math.min(maxY, cyTarget - bh / 2)));
     const isSel =
@@ -3435,7 +3438,7 @@ canvas.addEventListener("mousedown", (e) => {
       my >= chassisHandleRect.y &&
       my <= chassisHandleRect.y + chassisHandleRect.h
     ) {
-      dragState = { type: "chassisResize" };
+      dragState = { type: "chassisResize", startBounds: { ...chassisBoundsCache } };
       canvas.style.cursor = "nwse-resize";
       return;
     }
@@ -3845,11 +3848,16 @@ window.addEventListener("mousemove", (e) => {
   if (dragState.type === "chassisResize") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
-    const cxCur = chassisBoundsCache ? chassisBoundsCache.x + chassisBoundsCache.w / 2 : W / 2;
-    const cyCur = chassisBoundsCache ? chassisBoundsCache.y + chassisBoundsCache.h / 2 : H / 2;
-    const raw = Math.max(Math.abs(mx - cxCur) / (W * 0.42), Math.abs(my - cyCur) / (H * 0.42));
+    const cb = dragState.startBounds;
+    const nw = Math.max(CHASSIS_MIN_W, Math.min(W - cb.x - 12, mx - cb.x));
+    const nh = Math.max(CHASSIS_MIN_H, Math.min(H - cb.y - 12, my - cb.y));
     if (store) {
-      store.chassis_scale = Math.max(0.40, Math.min(1.00, Number(raw.toFixed(2))));
+      store.chassis_box = [
+        Number(((cb.x + nw / 2) / W).toFixed(3)),
+        Number(((cb.y + nh / 2) / H).toFixed(3)),
+        Number((nw / W).toFixed(3)),
+        Number((nh / H).toFixed(3)),
+      ];
     }
     return;
   }
@@ -3857,17 +3865,14 @@ window.addEventListener("mousemove", (e) => {
   if (dragState.type === "chassisMove") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
-    const hasRoom = hasSurroundingRoom(getRoomNodes());
-    const minX = 12;
-    const maxX = Math.max(12, W - dragState.w - 12);
-    const minY = hasRoom ? 28 : 12;
-    const maxY = Math.max(minY, H - dragState.h - 12);
-    const nxPx = Math.max(minX, Math.min(maxX, mx - dragState.ox));
-    const nyPx = Math.max(minY, Math.min(maxY, my - dragState.oy));
+    const nxPx = Math.max(12, Math.min(W - dragState.w - 12, mx - dragState.ox));
+    const nyPx = Math.max(12, Math.min(H - dragState.h - 12, my - dragState.oy));
     if (store) {
-      store.chassis_pos = [
+      store.chassis_box = [
         Number(((nxPx + dragState.w / 2) / W).toFixed(3)),
         Number(((nyPx + dragState.h / 2) / H).toFixed(3)),
+        Number((dragState.w / W).toFixed(3)),
+        Number((dragState.h / H).toFixed(3)),
       ];
     }
     return;
@@ -3911,12 +3916,16 @@ window.addEventListener("mousemove", (e) => {
     const H = wrap.clientHeight;
     const draggedDev = devices.find((d) => d.id === dragState.id);
     const hasRoom = hasSurroundingRoom(getRoomNodes());
-    const pc = getPcBounds(W, H, hasRoom);
-    const inPc = !isExternalPeripheral(draggedDev) && (hasRoom || pc.eff < 0.99 || Boolean(store?.chassis_pos));
+    const frame = getDeviceFrame(W, H);
+    const inPc = !isExternalPeripheral(draggedDev);
     const cx = mx - dragState.ox + dragState.w / 2;
     const cy = my - dragState.oy + dragState.h / 2;
-    let nx = Math.max(0.04, Math.min(0.96, inPc ? (cx - pc.x) / pc.w : cx / W));
-    let ny = Math.max(0.04, Math.min(0.96, inPc ? (cy - pc.y) / pc.h : cy / H));
+    let nx = Math.max(-0.09, Math.min(1.09, inPc ? (cx - frame.x) / frame.w : cx / W));
+    let ny = Math.max(-0.09, Math.min(1.09, inPc ? (cy - frame.y) / frame.h : cy / H));
+    if (!inPc) {
+      nx = Math.max(0.04, Math.min(0.96, nx));
+      ny = Math.max(0.04, Math.min(0.96, ny));
+    }
     snapGuides = { x: null, y: null, inPc };
     if (snapEnabled) {
       for (const dev of devices) {
@@ -4093,16 +4102,14 @@ window.addEventListener("mouseup", async () => {
 
   if (st.type === "chassisResize") {
     if (store) {
-      store = await invoke("set_chassis_scale", { scale: store.chassis_scale ?? null });
-      if (scope.kind === "global") renderInspector();
+      store = await invoke("set_chassis_box", { chassisBox: store.chassis_box ?? null });
     }
     return;
   }
 
   if (st.type === "chassisMove") {
     if (store) {
-      store = await invoke("set_chassis_pos", { pos: store.chassis_pos ?? null });
-      if (scope.kind === "global") renderInspector();
+      store = await invoke("set_chassis_box", { chassisBox: store.chassis_box ?? null });
     }
     return;
   }
