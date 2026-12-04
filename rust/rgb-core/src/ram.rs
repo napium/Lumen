@@ -66,6 +66,11 @@ mod imp {
                     break;
                 }
             }
+            if !found.iter().any(|(n, _)| n == name) {
+                if let Some(b) = crate::pawnio_embedded(name) {
+                    found.push((name.to_string(), b.to_vec()));
+                }
+            }
         }
         if found.is_empty() {
             bail!("pawnio\\SmbusPIIX4.bin (oder SmbusI801.bin) nicht gefunden");

@@ -80,7 +80,7 @@ mod imp {
                 return Ok(b);
             }
         }
-        Err(anyhow!("pawnio\\{name} nicht gefunden"))
+        crate::pawnio_embedded(name).map(|b| b.to_vec()).ok_or_else(|| anyhow!("pawnio\\{name} nicht gefunden"))
     }
 
     struct Pio {

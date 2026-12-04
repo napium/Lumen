@@ -17,6 +17,17 @@ mod mac_capture;
 pub mod gpu;
 pub mod ram;
 pub mod superio;
+
+/// Eingebettete PawnIO-Module, damit die installierte Exe ohne `pawnio\`-Ordner funktioniert.
+#[cfg(windows)]
+pub(crate) fn pawnio_embedded(name: &str) -> Option<&'static [u8]> {
+    match name {
+        "SmbusPIIX4.bin" => Some(include_bytes!("../../../pawnio/SmbusPIIX4.bin")),
+        "SmbusI801.bin" => Some(include_bytes!("../../../pawnio/SmbusI801.bin")),
+        "LpcIO.bin" => Some(include_bytes!("../../../pawnio/LpcIO.bin")),
+        _ => None,
+    }
+}
 pub mod h150i;
 pub mod nodecore;
 pub mod tetris;
