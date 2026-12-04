@@ -204,7 +204,7 @@ mod imp {
         std::thread::Builder::new()
             .name("rgb-power-monitor".into())
             .spawn(move || unsafe {
-                let cls: Vec<u16> = "SpectraSyncPowerMsg\0".encode_utf16().collect();
+                let cls: Vec<u16> = "LumenPowerMsg\0".encode_utf16().collect();
                 let hinst = GetModuleHandleW(std::ptr::null());
                 let wc = WndClassW {
                     style: 0,

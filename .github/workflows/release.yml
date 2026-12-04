@@ -36,7 +36,7 @@ jobs:
         with:
           name: windows-artifacts
           path: |
-            rust/target/release/SpectraSync.exe
+            rust/target/release/Lumen.exe
             rust/target/release/bundle/nsis/*-setup.exe
             rust/target/release/bundle/nsis/*-setup.exe.sig
 
@@ -141,7 +141,7 @@ jobs:
             gh release upload "$TAG_NAME" release_files/* -R "$REPO" --clobber
           else
             gh release create "$TAG_NAME" release_files/* -R "$REPO" \
-              --title "SpectraSync $TAG_NAME" \
-              --notes "SpectraSync $TAG_NAME (Windows .exe / NSIS-Setup, Linux .AppImage & macOS Apple Silicon arm64 .dmg + SHA256-Checksummen)." \
+              --title "Lumen $TAG_NAME" \
+              --notes "Lumen $TAG_NAME (Windows .exe / NSIS-Setup, Linux .AppImage & macOS Apple Silicon arm64 .dmg + SHA256-Checksummen)." \
               --generate-notes
           fi

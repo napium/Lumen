@@ -1,11 +1,13 @@
-# SpectraSync
+# Lumen
+
+![Lumen](branding/banner.jpg)
 
 Schlanke, ressourcenschonende Desktop-RGB-Steuerung und Lichtzentrale in **Rust + Tauri v2** – ohne Hintergrund-Bloatware wie iCUE, RGB Fusion oder Armoury Crate.  
 Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** und bindet auf Wunsch auch **Smart-Home-Raumlicht** (Home Assistant, Yeelight, WLED, Nanoleaf), **H150i-Lüfterkurven**, **OpenRGB** und **WASM/HID-Plugins** ein.
 
 > **Ausführliches Benutzerhandbuch:** Alle Einstellungen, Smart-Home-Anleitungen, API-Endpunkte und Fehlerbehebung findest du in **[DOKUMENTATION.md](DOKUMENTATION.md)**.
 
-![SpectraSync – 2D-Canvas mit Raum, PC-Gehäuse und Monitor-Zone für Screen-Sync](screenshots/05-screenshot-ambilight.png)
+![Lumen – 2D-Canvas mit Raum, PC-Gehäuse und Monitor-Zone für Screen-Sync](screenshots/05-screenshot-ambilight.png)
 
 ---
 
@@ -24,7 +26,7 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 - **Automatisierung, Schutz & Lokale HTTP-API:** Automatisches Stealth bei Windows-Sperre / Monitor-Standby, Wassertemp-Warnung, Wenn-Dann-Profilregeln (*Prozess*, *Uhrzeit*, *Temperatur*) sowie eine lokale HTTP-API (`127.0.0.1:27182`) für Stream Deck & Skripte.
 - **OpenRGB Bridge, Plugins & Custom-Build-Generator:** Bindet OpenRGB-SDK-Geräte (`6742`) ein, lädt eigene `.wasm`-Effekte (Sandbox mit Fuel-Limit) und `.rgbplugin.json`-HID-Geräte aus `plugins/` und erzeugt mit dem **Custom-Build-Generator** maßgeschneiderte Builds für weitere PCs.
 - **Sicherheit:** Lokale API nur auf `127.0.0.1` mit Cross-Origin-/CSRF-Schutz, Host-Prüfungen für Smart-Home-Ziele und Größenlimits für Plugins.
-- **Profile, Tray & Diagnose:** JSON-Profile mit Duplizieren/Umbenennen/Export/Import, System-Tray mit Schnellschaltern, Einzelinstanz-Schutz und integriertes Diagnose-/Log-Fenster (`SpectraSync.log`).
+- **Profile, Tray & Diagnose:** JSON-Profile mit Duplizieren/Umbenennen/Export/Import, System-Tray mit Schnellschaltern, Einzelinstanz-Schutz und integriertes Diagnose-/Log-Fenster (`Lumen.log`).
 - **Modulare Architektur:** Jedes optionale Modul (Smart Home, Cooling, Nanoleaf, OpenRGB, Plugins, Forge, HTTP-API) lässt sich im Einstellungs-Menü (`⚙`) einzeln deaktivieren.
 
 ---
@@ -50,25 +52,26 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 ## Schnellstart (fertiges Release)
 
 Lade dir unter **[Releases](https://github.com/napium/SpectraSync/releases)** das passende Paket herunter:
-- **Windows:** `SpectraSync.exe` (portabel) oder `SpectraSync_..._x64-setup.exe`
-- **Linux:** `SpectraSync_..._amd64.AppImage` (`chmod +x SpectraSync_*.AppImage && ./SpectraSync_*.AppImage`)
-- **macOS (Apple Silicon):** `SpectraSync_..._aarch64.dmg` (USB-HID-Geräte, Smart Home, Effekte, Audio-Visualizer & Screen-Sync – dafür einmalig die Berechtigung *Bildschirmaufnahme* erteilen; SMBus-RAM und AMD-GPU-I2C sind Windows-only)
-  - Meldet macOS „SpectraSync.app ist beschädigt“ (die App ist nicht von Apple notarisiert), nach dem Kopieren nach `/Programme` einmal ausführen: `xattr -cr /Applications/SpectraSync.app`
+- **Windows:** `Lumen.exe` (portabel) oder `Lumen_..._x64-setup.exe`
+- **Linux:** `Lumen_..._amd64.AppImage` (`chmod +x Lumen_*.AppImage && ./Lumen_*.AppImage`)
+- **macOS (Apple Silicon):** `Lumen_..._aarch64.dmg` (USB-HID-Geräte, Smart Home, Effekte, Audio-Visualizer & Screen-Sync – dafür einmalig die Berechtigung *Bildschirmaufnahme* erteilen; SMBus-RAM und AMD-GPU-I2C sind Windows-only)
+  - Meldet macOS „Lumen.app ist beschädigt“ (die App ist nicht von Apple notarisiert), nach dem Kopieren nach `/Programme` einmal ausführen: `xattr -cr /Applications/Lumen.app`
 
 ### Hinweise für Windows
 - **RAM-Steuerung (SMBus):** Erfordert [PawnIO](https://pawnio.eu) (`winget install namazso.PawnIO`), das Modul `pawnio\SmbusPIIX4.bin` (AMD FCH) sowie **Administratorrechte**.
 - **GPU-Steuerung:** Benötigt den installierten AMD-Treiber (`atiadlxx.dll`).
 - **Autostart:** Kann im Einstellungs-Menü (`⚙ → Allgemein`) aktiviert werden (Windows: Aufgabenplanung-Aufgabe `RGB Daemon` mit `--minimized`; Linux: `.desktop`-Datei; macOS: LaunchAgent).
-- **Einstellungen:** `rgb_profiles.json`, `rgb_config.json` und `SpectraSync.log` liegen im Ordner der `.exe` bzw. in einem übergeordneten Ordner, in dem sie bereits existieren.
+- **Einstellungen:** `rgb_profiles.json`, `rgb_config.json` und `Lumen.log` liegen im Ordner der `.exe` bzw. in einem übergeordneten Ordner, in dem sie bereits existieren.
+- **Umstieg von SpectraSync:** Lumen hieß bis Version 0.5.x *SpectraSync*. Beim ersten Start werden Einstellungen und Profile aus einer vorhandenen SpectraSync-Installation automatisch übernommen. Die alte Installation bleibt bestehen und kann danach über die Windows-Einstellungen deinstalliert werden.
 - **Konkurrierende RGB-Software** (iCUE, RGB Fusion usw.) sollte deaktiviert sein, da sie sonst auf dieselben HID-Endpunkte schreibt.
 
-*(Hinweis: Das vorkompilierte Release ist auf das Referenz-Setup zugeschnitten. Wie du SpectraSync für **deinen eigenen PC oder Freunde** anpasst, steht im nächsten Abschnitt.)*
+*(Hinweis: Das vorkompilierte Release ist auf das Referenz-Setup zugeschnitten. Wie du Lumen für **deinen eigenen PC oder Freunde** anpasst, steht im nächsten Abschnitt.)*
 
 ---
 
 ## Anleitung: Eigene Version für deinen PC (oder Freunde) erstellen
 
-SpectraSync ist bewusst als **Baukasten** aufgebaut, damit du oder eine KI (z. B. GitHub Copilot CLI) die Software schnell auf beliebige Hardware zuschneiden können.
+Lumen ist bewusst als **Baukasten** aufgebaut, damit du oder eine KI (z. B. GitHub Copilot CLI) die Software schnell auf beliebige Hardware zuschneiden können.
 
 ### Voraussetzungen zum Selbst-Bauen
 
@@ -144,7 +147,7 @@ Das Repository enthält in **`TEMPLATE_GUIDE.md`** eine fertige Bauanleitung fü
 cd rust
 cargo build --release -p rgb-tauri
 ```
-Die fertige Datei liegt unter `rust\target\release\SpectraSync.exe` (unter Linux: `rust/target/release/SpectraSync`).
+Die fertige Datei liegt unter `rust\target\release\Lumen.exe` (unter Linux: `rust/target/release/Lumen`).
 
 **Vollständiges Paket mit Tauri CLI (NSIS-Installer unter Windows / `.AppImage` unter Linux / `.dmg` unter macOS):**
 ```powershell

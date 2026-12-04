@@ -1,4 +1,4 @@
-# SpectraSync – KI-Template für maßgeschneiderte PC-Builds
+# Lumen – KI-Template für maßgeschneiderte PC-Builds
 
 Dieses Dokument ist eine direkte Handlungsanweisung für eine KI (z. B. Copilot CLI), um auf Basis dieser Codebasis für einen neuen Windows-PC eine maßgeschneiderte, leichte RGB-Steuerung (ohne Hersteller-Bloatware) zu erstellen.
 
@@ -41,7 +41,7 @@ pub trait Device: Send {
     fn rate(&self) -> f32;                 // Ziel-FPS (HID 20-30 Hz, Board 8 Hz, GPU I2C 4 Hz)
     fn led_count(&self) -> usize;          // Gesamtzahl steuerbarer LEDs dieses Controllers
     fn led_positions(&self) -> Vec<(f32, f32)>; // Fallback-Koordinaten (x: 0..1, y: 0..1)
-    fn show_colors(&mut self, colors: &[Rgb]) -> Result<()>; // Hauptpfad für SpectraSync
+    fn show_colors(&mut self, colors: &[Rgb]) -> Result<()>; // Hauptpfad für Lumen
     fn show(&mut self, fx: Fx, t: f32) -> Result<()>;        // CLI-Pfad
     fn close(&mut self) -> Result<()>;     // LEDs beim Beenden ausschalten
 }

@@ -1,4 +1,4 @@
-name: SpectraSync Forge (Custom Build)
+name: Lumen Forge (Custom Build)
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       app_name:
         description: "Name der maßgeschneiderten App (z. B. LukasRGB)"
         required: true
-        default: "SpectraSync-Custom"
+        default: "Lumen-Custom"
       fan_leds:
         description: "Gesamt-LED-Zahl für Node CORE (z. B. 48 oder 96)"
         required: false
@@ -51,7 +51,7 @@ jobs:
         with:
           name: forge-windows-${{ github.event.inputs.app_name }}
           path: |
-            rust/target/release/SpectraSync.exe
+            rust/target/release/Lumen.exe
             rust/target/release/bundle/nsis/*-setup.exe
             hardware.json
 

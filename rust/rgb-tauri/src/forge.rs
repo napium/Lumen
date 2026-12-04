@@ -75,7 +75,7 @@ fn sanitize_app_slug(s: &str) -> String {
         .collect();
     let trimmed = cleaned.trim_matches('_');
     if trimmed.is_empty() {
-        "spectrasync_custom".into()
+        "lumen_custom".into()
     } else {
         trimmed.chars().take(48).collect()
     }

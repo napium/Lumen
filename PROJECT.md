@@ -176,7 +176,7 @@ Wir verfolgen einen zweistufigen Ansatz:
 * Workspace `rust\` mit:
   * `rgb-core`: Treiber (`board` 7 Zonen, `fans`, `aio`, `ram` via PawnIO, `gpu` 5 Zonen via ADL, `pad` USB, `macropad` via VialRGB Raw HID), Effekte (`static`, `gradient` Multi-Stop, `rainbow`, `breathe`, `comet`, `fire`, `aurora`, `tetris` RAM, `tetris_fans` Frontlüfter, `ambilight` Screen-Sync, `reactive`, `cpu`, `gpu`, `ram`, `temp`, `system`, `audio`, `audio_pulse`, `audio_vu`), Metriken (CPU/RAM, GPU-Last, Audio-FFT mit Gain, Screen-Sampler, Input-Puls), Config & Multi-Player-Erkennung (`Spotify.exe, vlc.exe` oder `*`).
   * `rgb-cli`: `rgb.exe` (CLI) und `rgb-daemon.exe` (fensterloser Hintergrunddienst ohne UI).
-  * `rgb-tauri` (`SpectraSync`): Einheitliche Tauri-v2-Desktop-App (`rust\target\release\SpectraSync.exe`) mit eigenem Multi-Layer-Render-Loop (Compositor + 380 ms Crossfades + Gamma/Weißabgleich), Auto-Reconnect für alle Treiber, Power-/Lock-Screen-Stealth, Regel-Engine (`process`/`time`/`temp`), Temp-Wächter, lokaler HTTP-API (`127.0.0.1:27182`), rotierendem File-Log (`SpectraSync.log`), Single-Instance-Schutz, deklarativer `hardware.json`-Unterstützung und dynamischem System-Tray.
+  * `rgb-tauri` (`Lumen`): Einheitliche Tauri-v2-Desktop-App (`rust\target\release\Lumen.exe`) mit eigenem Multi-Layer-Render-Loop (Compositor + 380 ms Crossfades + Gamma/Weißabgleich), Auto-Reconnect für alle Treiber, Power-/Lock-Screen-Stealth, Regel-Engine (`process`/`time`/`temp`), Temp-Wächter, lokaler HTTP-API (`127.0.0.1:27182`), rotierendem File-Log (`Lumen.log`), Single-Instance-Schutz, deklarativer `hardware.json`-Unterstützung und dynamischem System-Tray.
 * **Tauri-UI (`rust\rgb-tauri\ui\`):** Hardware-Studio Dark Mode im 3-Spalten-Layout:
   * Header: Profil-Switcher + Profil-Verwaltung (Duplizieren, Umbenennen, Löschen, JSON-Import/Export), Undo/Redo (`Strg+Z`/`Strg+Y`), Einstellungen-Modal (Autostart, Auto-Audio Pro, Regeln, API, `hardware.json`-Export).
   * Linke Sidebar: Geräte mit SVG-Icons, animierten Switches, Kalibrierung (Gamma/Weißabgleich) & Gruppenverwaltung.
@@ -184,8 +184,8 @@ Wir verfolgen einen zweistufigen Ansatz:
   * Rechte Sidebar: Effekt-Karten-Grid, Multi-Stop-Gradient-Editor, Compositor-Overlay-Ebene und Offline-Hardware-Beleuchtung.
   * Footer: klickbarer Diagnose- & Log-Button, 16-Band-Audio-Equalizer und Telemetrie-Balken (die FPS-Anzeige wurde entfernt).
   * Canvas: runde Lüfter, verschieb-/skalierbares PC-Chassis, dynamischer Raum für Smart-Home/Peripherie, Monitor-Zone für Screen-Sync (`screen_box`), Mehrfachauswahl und Gruppen-Drag&Drop.
-* Build: `cd rust; cargo build --release -p rgb-tauri` -> `rust\target\release\SpectraSync.exe` (enthält `requireAdministrator`-Manifest für PawnIO-RAM-Zugriff).
-* Die Aufgabe **"RGB Daemon"** in der Aufgabenplanung startet `rust\target\release\SpectraSync.exe --minimized`.
+* Build: `cd rust; cargo build --release -p rgb-tauri` -> `rust\target\release\Lumen.exe` (enthält `requireAdministrator`-Manifest für PawnIO-RAM-Zugriff).
+* Die Aufgabe **"RGB Daemon"** in der Aufgabenplanung startet `rust\target\release\Lumen.exe --minimized`.
 * **Vorlage für andere PCs:** `TEMPLATE_GUIDE.md` + `scripts\discover_hardware.py` (Read-Only Hardware-Scan) + `scripts\make_icons.py` (Multi-Size-Icon-Generator).
 * Die Python-Version bleibt als Referenz in `legacy-python/`.
 * **Plattformen:** Windows (voll), Linux (AppImage) und macOS Apple Silicon (`.dmg`; kein SMBus-RAM/AMD-GPU-I2C). CI: `.github/workflows/release.yml` und `forge.yml`.
@@ -196,7 +196,7 @@ Wir verfolgen einen zweistufigen Ansatz:
 ## 5. Produkt-Roadmap & Ausbauplan (Masterplan)
 
 Alle fünf Ausbauphasen (A–E) sind implementiert und verifiziert:
-- **Phase A (Fundament & Release):** GitHub-Release-Workflow (Windows `.exe`/Setup + Linux `.AppImage` + Checksummen), `macropad` in Offline-Liste, dynamisches Tray-Menü, Profil-/Gruppen-CRUD, Single-Instance-Schutz, File-Logger (`SpectraSync.log`) + Diagnose-Modal.
+- **Phase A (Fundament & Release):** GitHub-Release-Workflow (Windows `.exe`/Setup + Linux `.AppImage` + Checksummen), `macropad` in Offline-Liste, dynamisches Tray-Menü, Profil-/Gruppen-CRUD, Single-Instance-Schutz, File-Logger (`Lumen.log`) + Diagnose-Modal.
 - **Phase B (Studio-UI & Animationen):** Hardware-Studio-Design, SVG-Geräte-Icons, animierte Switches/Sliders, Undo/Redo & Shortcuts, Multi-Stop-Gradient-Editor, Effekt-Karten, echte Hardware-Silhouetten + Gehäuse-Raster/Snap/Zoom/Hover-Test, weiche 380-ms-Crossfades, 16-Band-Equalizer & Telemetrie-Balken.
 - **Phase C (Profi-Engine):** Compositor-Overlay-Ebene (`add`/`alpha`/`mask`/`normal`), Gamma- & Weißabgleich-Kalibrierung, Lüfter-Tetris (`tetris_fans`), Screen-Sync (`ambilight`), `audio_pulse`/`audio_vu` + Gain, Eingabe-Puls (`reactive`) und Benachrichtigungs-Flash.
 - **Phase D (System-Intelligenz):** Windows-Lock-Screen-/Standby-Stealth (`system.rs`), Auto-Reconnect für alle Treiber, Multi-Player-Audio (`*` / Liste), Wassertemp-Wächter und Regel-Engine (Prozess/Uhrzeit/Temperatur).
@@ -218,7 +218,7 @@ Alle Zusatzmodule lassen sich im Einstellungs-Reiter **Module** gezielt ein- und
   * Interaktiver Kurven-Editor + Live-RPM-Telemetrie im Cooling-Tab.
 - **Phase I – Direkte Nanoleaf-Steuerung (ohne Home Assistant):**
   * Lokale OpenAPI (`Port 16021`): 1-Klick-Pairing (`POST /api/v1/new`), Auslesen des echten Wand-Layouts (`panelLayout/layout`) und Echtzeit-UDP-Streaming (`extControl v2`, Port `60222`) inklusive Darstellung der realen Panel-Geometrie im 2D-Canvas.
-- **Phase J – Cross-Vendor-Plugin-System (OpenRGB + WASM) & Custom-Build-Generator (früher „SpectraSync Forge“):**
+- **Phase J – Cross-Vendor-Plugin-System (OpenRGB + WASM) & Custom-Build-Generator (früher „Lumen Forge“):**
   * **OpenRGB-SDK-Bridge:** Nativer TCP-Client (Port `6742`, `ORGB`-Protokoll) bindet beliebige Dritt-Hardware (ASUS, MSI, Razer, …) direkt in Canvas & Effekte ein.
   * **Plugin-Loader (`plugins/`):** Sandboxed WebAssembly-Plugins (`.wasm` via `wasmi`) für eigene Effekte/Protokolle sowie deklarative `.rgbplugin.json` HID-Treiber.
   * **Custom-Build-Generator:** In-App-Generator & Scanner (`discover_local_hardware` / `discover.json`-Upload), automatisches Hardware-Mapping, Export von `hardware.json` + Forge-Build-Konfig und GitHub-Actions-Workflow (`.github/workflows/forge.yml`) für maßgeschneiderte Freunde-Releases.

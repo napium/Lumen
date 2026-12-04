@@ -37,16 +37,86 @@ impl Default for Config {
 #[cfg(not(windows))]
 fn user_data_dir() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
-    let dir = if cfg!(target_os = "macos") {
-        home.join("Library").join("Application Support").join("SpectraSync")
+    let dir = user_data_root(&home).join("Lumen");
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+#[cfg(not(windows))]
+fn user_data_root(home: &std::path::Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        home.join("Library").join("Application Support")
     } else {
         std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".config"))
-            .join("SpectraSync")
-    };
-    std::fs::create_dir_all(&dir).ok()?;
-    Some(dir)
+    }
+}
+
+/// Mögliche Ordner einer älteren Installation (Programm hieß früher SpectraSync).
+fn legacy_dirs() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        let mut v = Vec::new();
+        if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            v.push(local.join("SpectraSync"));
+            v.push(local.join("Programs").join("SpectraSync"));
+        }
+        if let Some(pf) = std::env::var_os("ProgramFiles").map(PathBuf::from) {
+            v.push(pf.join("SpectraSync"));
+        }
+        v
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME")
+            .map(|h| vec![user_data_root(&PathBuf::from(h)).join("SpectraSync")])
+            .unwrap_or_default()
+    }
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    if std::fs::create_dir_all(to).is_err() {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(from) else { return };
+    for e in rd.flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        if src.is_dir() {
+            copy_dir(&src, &dst);
+        } else {
+            let _ = std::fs::copy(&src, &dst);
+        }
+    }
+}
+
+/// Übernimmt Einstellungen, Profile und Plugins einer älteren SpectraSync-Installation,
+/// solange am neuen Ort noch keine Konfiguration existiert. Gibt den Quellordner zurück.
+pub fn migrate_legacy_data() -> Option<PathBuf> {
+    let cfg = config_path();
+    if cfg.is_file() {
+        return None;
+    }
+    let target = cfg
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| p.to_path_buf())
+        .or_else(|| std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())))?;
+    let old = legacy_dirs()
+        .into_iter()
+        .find(|d| *d != target && d.join("rgb_config.json").is_file())?;
+    std::fs::create_dir_all(&target).ok()?;
+    for name in ["rgb_config.json", "rgb_profiles.json", "hardware.json"] {
+        let src = old.join(name);
+        if src.is_file() {
+            let _ = std::fs::copy(&src, target.join(name));
+        }
+    }
+    let plugins = old.join("plugins");
+    if plugins.is_dir() {
+        copy_dir(&plugins, &target.join("plugins"));
+    }
+    Some(old)
 }
 
 /// Sucht rgb_config.json neben der Binary und in den Elternordnern; sonst Nutzerverzeichnis (macOS/Linux) bzw. Arbeitsverzeichnis (Windows).

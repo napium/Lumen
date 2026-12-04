@@ -32,7 +32,7 @@ with open(out, "w", encoding="utf-8") as fh:
     json.dump(
         {
             "version": tag.lstrip("v"),
-            "notes": f"SpectraSync {tag}",
+            "notes": f"Lumen {tag}",
             "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "platforms": platforms,
         },

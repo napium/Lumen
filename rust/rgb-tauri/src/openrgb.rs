@@ -162,7 +162,7 @@ fn connect_client(host: &str, port: u16) -> Result<(TcpStream, u32, Vec<OpenRgbD
         Ok((_, PKT_PROTO_VER, b)) if b.len() >= 4 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]).min(3),
         _ => 2,
     };
-    let _ = write_pkt(&mut s, 0, PKT_CLIENT_NAME, b"SpectraSync\0");
+    let _ = write_pkt(&mut s, 0, PKT_CLIENT_NAME, b"Lumen\0");
 
     write_pkt(&mut s, 0, PKT_CTRL_COUNT, &[]).map_err(|e| e.to_string())?;
     let (_, _, cnt_buf) = read_pkt(&mut s).map_err(|e| e.to_string())?;

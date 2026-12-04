@@ -1,233 +1,133 @@
-"""Erzeugt das minimalistische SpectraSync-Logo (geometrisches S-Monogramm in einem dunklen Squircle).
+"""Erzeugt alle Lumen-Markenassets aus den Quellbildern in branding/.
+
+Quellen:
+- branding/logo-transparent.png  Logo mit echtem Alphakanal (2048x2048)
+- branding/design-reference.jpg  Logo + LUMEN-Schriftzug auf dunklem Metall
+- branding/intro-source.gif      Intro-Animation (Endlosschleife)
 
 Schreibt:
-- rust/rgb-tauri/icons/icon.png (256x256)
-- rust/rgb-tauri/icons/icon.ico (16..256 px)
-- rust/rgb-tauri/icons/icon.icns (128, 256, 512 px)
-- rust/rgb-tauri/ui/logo.png (512x512 für den Splashscreen)
+- rust/rgb-tauri/icons/icon.png|ico|icns   App-Icon (Logo auf dunklem Squircle)
+- rust/rgb-tauri/ui/logo.png               freigestelltes Logo (Header, Favicon)
+- rust/rgb-tauri/ui/wordmark.png           freigestellter LUMEN-Schriftzug
+- rust/rgb-tauri/ui/splash.gif             Intro-Animation, spielt nur einmal und bleibt stehen
+- branding/banner.jpg                      verkleinertes Banner für die README
+
+Benötigt: pip install pillow numpy
 """
-import math
 import os
-import struct
-import zlib
+
+import numpy as np
+from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT_DIR = os.path.join(ROOT, "rust", "rgb-tauri", "icons")
-UI_LOGO = os.path.join(ROOT, "rust", "rgb-tauri", "ui", "logo.png")
+BRAND = os.path.join(ROOT, "branding")
+ICON_DIR = os.path.join(ROOT, "rust", "rgb-tauri", "icons")
+UI_DIR = os.path.join(ROOT, "rust", "rgb-tauri", "ui")
 
 
-def clamp01(x):
-    return 0.0 if x < 0.0 else (1.0 if x > 1.0 else x)
+def cut_out(img, lo):
+    """Licht auf dunklem Grund -> RGBA. Alles unter `lo` (Hintergrund/Schachbrett) wird transparent."""
+    a = np.asarray(img.convert("RGB")).astype(np.float32)
+    m = a.max(axis=2)
+    alpha = np.clip((m - lo) / (255.0 - lo), 0.0, 1.0)
+    color = a / np.maximum(m, 1.0)[..., None] * 255.0
+    out = np.dstack([color, alpha * 255.0]).clip(0, 255).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
 
 
-def lerp(a, b, t):
-    return a + (b - a) * t
+def fade_edges(rgba, margin):
+    """Blendet die äußeren `margin` Pixel aus, damit angeschnittene Netz-Linien keine harte Kante bekommen."""
+    w, h = rgba.size
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    d = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
+    t = np.clip(d / margin, 0.0, 1.0)
+    f = t * t * (3 - 2 * t)
+    arr = np.asarray(rgba).copy()
+    arr[..., 3] = (arr[..., 3].astype(np.float32) * f).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
 
 
-def lerp_rgb(c1, c2, t):
-    t = clamp01(t)
-    return (lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t))
+def square_crop(img, cx, cy, side):
+    h = side // 2
+    return img.crop((cx - h, cy - h, cx - h + side, cy - h + side))
 
 
-def smoothstep(e0, e1, x):
-    t = clamp01((x - e0) / (e1 - e0))
-    return t * t * (3.0 - 2.0 * t)
+def squircle_mask(size, margin, n=4.6, ss=4):
+    big = size * ss
+    yy, xx = np.mgrid[0:big, 0:big].astype(np.float32)
+    r = big / 2 - margin * big
+    v = (np.abs(xx - big / 2) / r) ** n + (np.abs(yy - big / 2) / r) ** n
+    mask = Image.fromarray(((v <= 1.0) * 255).astype(np.uint8), "L")
+    return mask.resize((size, size), Image.LANCZOS)
 
 
-def sd_squircle(px, py, r, n=4.6):
-    # Glatte Superellipse (Apple/Studio-Squircle)
-    ax = abs(px) / r
-    ay = abs(py) / r
-    val = (ax ** n + ay ** n) ** (1.0 / n)
-    return (val - 1.0) * r
+def app_icon(mark, size=1024):
+    """Dunkler Squircle mit leichtem Verlauf, darauf das Logo."""
+    mask = squircle_mask(size, 0.045)
+    t = np.linspace(0, 1, size, dtype=np.float32)[:, None, None]
+    top, bot = np.array([20, 24, 34], np.float32), np.array([7, 8, 12], np.float32)
+    rgb = np.broadcast_to(top + (bot - top) * t, (size, size, 3))
+    tile = Image.fromarray(np.dstack([rgb, np.full((size, size, 1), 255, np.float32)]).astype(np.uint8), "RGBA")
+    logo = mark.resize((int(size * 0.94), int(size * 0.94)), Image.LANCZOS)
+    off = (size - logo.width) // 2
+    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    layer.paste(logo, (off, off))
+    out = Image.alpha_composite(tile, layer)
+    out.putalpha(mask)
+    return out
 
 
-def sd_capsule(px, py, ax, ay, bx, by, r):
-    pax, pay = px - ax, py - ay
-    bax, bay = bx - ax, by - ay
-    denom = bax * bax + bay * bay
-    h = clamp01((pax * bax + pay * bay) / denom) if denom > 0 else 0.0
-    return math.hypot(pax - bax * h, pay - bay * h) - r
+def trim(rgba, pad_frac):
+    bbox = rgba.getchannel("A").point(lambda v: 255 if v > 24 else 0).getbbox()
+    c = rgba.crop(bbox)
+    pad = int(max(c.size) * pad_frac)
+    out = Image.new("RGBA", (c.width + 2 * pad, c.height + 2 * pad), (0, 0, 0, 0))
+    out.paste(c, (pad, pad))
+    return out
 
 
-def sd_oriented_box(px, py, ax, ay, bx, by, th):
-    l = math.hypot(bx - ax, by - ay)
-    dx, dy = (bx - ax) / l, (by - ay) / l
-    qx = px - (ax + bx) * 0.5
-    qy = py - (ay + by) * 0.5
-    lx = abs(dx * qx + dy * qy) - l * 0.5
-    ly = abs(-dy * qx + dx * qy) - th * 0.5
-    return math.hypot(max(lx, 0.0), max(ly, 0.0)) + min(max(lx, ly), 0.0)
+def main():
+    os.makedirs(ICON_DIR, exist_ok=True)
 
+    logo = Image.open(os.path.join(BRAND, "logo-transparent.png")).convert("RGBA")
+    bbox = logo.getchannel("A").point(lambda v: 255 if v > 8 else 0).getbbox()
+    cx, cy = (bbox[0] + bbox[2]) // 2, (bbox[1] + bbox[3]) // 2
+    side = int(max(bbox[2] - bbox[0], bbox[3] - bbox[1]) * 1.04)
+    mark_tight = fade_edges(square_crop(logo, cx, cy, side).resize((1024, 1024), Image.LANCZOS), margin=24)
+    mark_tight.resize((256, 256), Image.LANCZOS).save(os.path.join(UI_DIR, "logo.png"), optimize=True)
 
-def spectral_color(t):
-    # Präziser 3-Punkt Studio-Verlauf: Cyan -> Indigo -> Coral/Magenta
-    c0 = (0.18, 0.85, 0.98)  # #2ED9FA
-    c1 = (0.42, 0.44, 0.98)  # #6B70FA
-    c2 = (0.95, 0.28, 0.58)  # #F24794
-    t = clamp01(t)
-    if t < 0.5:
-        return lerp_rgb(c0, c1, t * 2.0)
-    return lerp_rgb(c1, c2, (t - 0.5) * 2.0)
+    icon = app_icon(mark_tight, 1024)
+    icon.resize((512, 512), Image.LANCZOS).save(os.path.join(ICON_DIR, "icon.png"), optimize=True)
+    icon.save(
+        os.path.join(ICON_DIR, "icon.ico"),
+        format="ICO",
+        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+    )
+    icon.save(os.path.join(ICON_DIR, "icon.icns"), format="ICNS")
 
+    design = Image.open(os.path.join(BRAND, "design-reference.jpg"))
+    word = cut_out(design.crop((0, 990, design.width, 1230)), lo=52)
+    word = trim(word, 0.04)
+    word = word.resize((640, int(640 * word.height / word.width)), Image.LANCZOS)
+    word.save(os.path.join(UI_DIR, "wordmark.png"), optimize=True)
 
-def sd_poly(px, py, pts):
-    # Exaktes Signed-Distance-Field eines beliebigen konvexen/einfachen Polygons
-    d = 1e9
-    s = 1.0
-    n = len(pts)
-    for i in range(n):
-        ax, ay = pts[i]
-        bx, by = pts[(i + 1) % n]
-        ex, ey = bx - ax, by - ay
-        wx, wy = px - ax, py - ay
-        proj = clamp01((wx * ex + wy * ey) / (ex * ex + ey * ey))
-        dx, dy = wx - ex * proj, wy - ey * proj
-        d = min(d, dx * dx + dy * dy)
-        c1 = py >= ay
-        c2 = py < by
-        c3 = ex * wy > ey * wx
-        if (c1 and c2 and c3) or ((not c1) and (not c2) and (not c3)):
-            s = -s
-    return s * math.sqrt(d)
+    banner = design.convert("RGB")
+    banner.resize((1400, int(1400 * banner.height / banner.width)), Image.LANCZOS).save(
+        os.path.join(BRAND, "banner.jpg"), quality=88, optimize=True
+    )
 
+    # Schleifen-Block (NETSCAPE2.0) entfernen: das Intro spielt einmal und bleibt auf dem letzten Bild stehen
+    with open(os.path.join(BRAND, "intro-source.gif"), "rb") as f:
+        data = f.read()
+    marker = b"\x21\xff\x0bNETSCAPE2.0\x03\x01"
+    i = data.find(marker)
+    if i >= 0:
+        data = data[:i] + data[i + len(marker) + 3 :]
+    with open(os.path.join(UI_DIR, "splash.gif"), "wb") as f:
+        f.write(data)
 
-def sample_pixel(x, y, aa):
-    # Kachel: abgerundeter Squircle
-    d_box = sd_squircle(x, y, 0.90, 4.6)
-    alpha_box = 1.0 - smoothstep(-aa, aa, d_box)
-    if alpha_box <= 0.001:
-        return (0.0, 0.0, 0.0, 0.0)
-
-    # Tiefes eloxiertes Graphit mit feinem Lichtverlauf von oben
-    bg_t = clamp01(0.5 - 0.5 * y)
-    r = lerp(0.056, 0.098, bg_t)
-    g = lerp(0.062, 0.106, bg_t)
-    b = lerp(0.078, 0.132, bg_t)
-
-    # Subtile 1px-Kante am Squircle-Rand
-    rim = smoothstep(-0.028, -0.010, d_box) * (1.0 - smoothstep(-0.010, 0.006, d_box))
-    rim_bright = lerp(0.16, 0.36, bg_t)
-    r = lerp(r, rim_bright * 0.95, rim * 0.6)
-    g = lerp(g, rim_bright * 0.98, rim * 0.6)
-    b = lerp(b, rim_bright * 1.08, rim * 0.6)
-
-    # Zweigeteiltes, flaches CNC-Monogramm ("S"-Sync-Marke mit parallelem Negativ-Spalt):
-    r_corn = 0.022
-    top_poly = [
-        (-0.38, -0.38),
-        (-0.26, -0.50),
-        ( 0.40, -0.50),
-        ( 0.31, -0.32),
-        (-0.20, -0.32),
-        (-0.20, -0.22),
-        ( 0.36, -0.04),
-        ( 0.30,  0.10),
-        (-0.38, -0.12),
-    ]
-    bot_poly = [(-px, -py) for (px, py) in top_poly]
-
-    d_top = sd_poly(x, y + 0.055, top_poly) - r_corn
-    d_bot = sd_poly(x, y - 0.055, bot_poly) - r_corn
-
-    # Flache, präzise Kanten (kein schwammiger Röhren-Sheen)
-    m_top = 1.0 - smoothstep(-aa, aa, d_top)
-    if m_top > 0.001:
-        tw = clamp01(0.5 - y * 1.1)
-        cr, cg, cb = lerp_rgb((0.83, 0.86, 0.92), (0.98, 0.99, 1.00), tw)
-        r = lerp(r, cr, m_top)
-        g = lerp(g, cg, m_top)
-        b = lerp(b, cb, m_top)
-
-    m_bot = 1.0 - smoothstep(-aa, aa, d_bot)
-    if m_bot > 0.001:
-        t_spec = clamp01((x + 0.40) * 0.62 + (y + 0.15) * 0.68)
-        sr, sg, sb = spectral_color(t_spec)
-        r = lerp(r, sr, m_bot)
-        g = lerp(g, sg, m_bot)
-        b = lerp(b, sb, m_bot)
-
-    return (r, g, b, alpha_box)
-
-
-def render_rgba(size):
-    aa = 1.6 / size
-    buf = bytearray(size * size * 4)
-    # 2x2 Supersampling für glatte, druckreife Kurven auf jeder Icon-Größe
-    sub = (-0.25, 0.25)
-    for py_i in range(size):
-        for px_i in range(size):
-            ar = ag = ab = aa_acc = 0.0
-            for sy in sub:
-                y = ((py_i + 0.5 + sy) / size) * 2.0 - 1.0
-                for sx in sub:
-                    x = ((px_i + 0.5 + sx) / size) * 2.0 - 1.0
-                    cr, cg, cb, ca = sample_pixel(x, y, aa)
-                    ar += cr * ca
-                    ag += cg * ca
-                    ab += cb * ca
-                    aa_acc += ca
-            idx = (py_i * size + px_i) * 4
-            if aa_acc > 0.001:
-                buf[idx] = int(clamp01(ar / aa_acc) * 255)
-                buf[idx + 1] = int(clamp01(ag / aa_acc) * 255)
-                buf[idx + 2] = int(clamp01(ab / aa_acc) * 255)
-                buf[idx + 3] = int(clamp01(aa_acc * 0.25) * 255)
-    return bytes(buf)
-
-
-def encode_png(rgba, size):
-    raw = bytearray()
-    stride = size * 4
-    for y in range(size):
-        raw.append(0)
-        raw.extend(rgba[y * stride : (y + 1) * stride])
-
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-
-    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
-
-
-def write_icons():
-    os.makedirs(OUT_DIR, exist_ok=True)
-    sizes = [16, 24, 32, 48, 64, 128, 256, 512]
-    pngs = {s: encode_png(render_rgba(s), s) for s in sizes}
-
-    with open(os.path.join(OUT_DIR, "icon.png"), "wb") as f:
-        f.write(pngs[256])
-
-    with open(UI_LOGO, "wb") as f:
-        f.write(pngs[512])
-
-    ico_sizes = [16, 24, 32, 48, 64, 128, 256]
-    count = len(ico_sizes)
-    header = struct.pack("<HHH", 0, 1, count)
-    offset = 6 + 16 * count
-    entries = bytearray()
-    payload = bytearray()
-    for s in ico_sizes:
-        data = pngs[s]
-        w_byte = 0 if s == 256 else s
-        entries.extend(struct.pack("<BBBBHHII", w_byte, w_byte, 0, 0, 1, 32, len(data), offset))
-        payload.extend(data)
-        offset += len(data)
-
-    with open(os.path.join(OUT_DIR, "icon.ico"), "wb") as f:
-        f.write(header + entries + payload)
-
-    # Apple ICNS (PNG-Chunks: ic07=128px, ic08=256px, ic09=512px)
-    icns_specs = [(b"ic07", 128), (b"ic08", 256), (b"ic09", 512)]
-    icns_body = bytearray()
-    for tag, sz in icns_specs:
-        data = pngs[sz]
-        icns_body.extend(tag + struct.pack(">I", 8 + len(data)) + data)
-    with open(os.path.join(OUT_DIR, "icon.icns"), "wb") as f:
-        f.write(b"icns" + struct.pack(">I", 8 + len(icns_body)) + icns_body)
-
-    print(f"Icons geschrieben nach {OUT_DIR} + {UI_LOGO}")
+    print("Fertig:", ICON_DIR, UI_DIR)
 
 
 if __name__ == "__main__":
-    write_icons()
+    main()

@@ -1,6 +1,6 @@
-# SpectraSync – Benutzerhandbuch & Konfigurations-Dokumentation
+# Lumen – Benutzerhandbuch & Konfigurations-Dokumentation
 
-Diese Dokumentation beschreibt alle Funktionen und Einstellungsmöglichkeiten von **SpectraSync** (`SpectraSync.exe`) – von Effekten, Hardware-Erkennung und Lüfterkurven bis hin zu **Smart Home (Home Assistant, Yeelight, WLED, Nanoleaf)**, **Automatisierungsregeln**, **HTTP-API** und **Plugins**.
+Diese Dokumentation beschreibt alle Funktionen und Einstellungsmöglichkeiten von **Lumen** (`Lumen.exe`) – von Effekten, Hardware-Erkennung und Lüfterkurven bis hin zu **Smart Home (Home Assistant, Yeelight, WLED, Nanoleaf)**, **Automatisierungsregeln**, **HTTP-API** und **Plugins**.
 
 ---
 
@@ -25,7 +25,7 @@ Diese Dokumentation beschreibt alle Funktionen und Einstellungsmöglichkeiten vo
 
 ## 1. Oberfläche & Grundbedienung
 
-SpectraSync ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
+Lumen ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
 
 ![Gesamtansicht: Geräteliste links, 2D-Canvas in der Mitte, Inspector rechts](screenshots/01-screenshot-main.png)
 
@@ -47,9 +47,9 @@ SpectraSync ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
   - **LEDs auswählen:** Klick auf eine LED oder Ziehen eines Auswahlrechtecks (mit `Shift` oder `Strg` additiv; `Strg+A` wählt alle LEDs des aktiven Geräts, `Entf` setzt Einzelfarben zurück).
   - **Werkzeuge:** *Gehäuse* (PC-Kontur), *Snap* (Ausrichtung an anderen Karten), *Hover-Test* (lässt jede berührte LED kurz weiß aufblitzen, ideal zum Zuordnen unbekannter Strips/Header), *Zoom* (Mausrad, Mittelklick zum Verschieben, Button `100%` zum Zurücksetzen).
 - **Fußzeile (Statusbar):**
-  - Zeigt verbundene Controller (Klick öffnet **Hardware-Diagnose & Protokoll** inkl. Schreib-Latenzen und `SpectraSync.log`), aktiven Status (Regel / Audio / Stealth), Mini-Equalizer sowie Live-Sensoren (CPU, GPU, RAM, Wassertemperatur).
+  - Zeigt verbundene Controller (Klick öffnet **Hardware-Diagnose & Protokoll** inkl. Schreib-Latenzen und `Lumen.log`), aktiven Status (Regel / Audio / Stealth), Mini-Equalizer sowie Live-Sensoren (CPU, GPU, RAM, Wassertemperatur).
 - **System-Tray:**
-  - Schließen (`✕`) minimiert SpectraSync in den Tray (Fenstergröße & Position werden gemerkt).
+  - Schließen (`✕`) minimiert Lumen in den Tray (Fenstergröße & Position werden gemerkt).
   - Rechtsklick auf das Tray-Icon bietet *Öffnen*, *Auto-Audio* (Checkmark), *Alle LEDs aus (Stealth)*, Profil-Schnellwechsel und *Beenden*.
 
   Beispiel mit Raum, Gruppen (*Gehäuse*, *Monitor*) und Monitor-Zone für Screen-Sync:
@@ -113,11 +113,11 @@ Wenn Weiß auf einem Gerät leicht bläulich oder grünlich wirkt, findest du im
 6. **Pro Maschine nur eigene Hardware:** In der Geräteliste erscheint nur, was auf diesem Rechner schon einmal verbunden war. *Gerät entfernen* (Rechtsklick) löscht ein Gerät endgültig aus der Liste; ist es angeschlossen, taucht es nach **↻ Erkennen** wieder auf. Auch das Fenster *Hardware-Erkennung & Test* zeigt nur bereits verbundene Controller; **Erneut scannen** entfernt nicht verbundene Geräte.
 
 ### Offline-Beleuchtung (ohne laufendes Programm)
-Klicke links oben auf **Offline**, um festzulegen, was beim Booten oder nach dem Beenden von SpectraSync angezeigt wird:
+Klicke links oben auf **Offline**, um festzulegen, was beim Booten oder nach dem Beenden von Lumen angezeigt wird:
 - **Modi:** *Statisch*, *Pulsieren (Atmen)*, *Farbzyklus / Regenbogen* oder *Aus* (für AIO/DualSense nur *Statisch* / *Aus*).
 - **Geräte-Ausnahmen:** Optional pro physischem Controller (`board`, `gpu`, `fans`, `ram`, `aio`, `pad`, `macropad`) aktivierbar.
 - **Jetzt auf Hardware speichern:** Schreibt die Einstellungen sofort in die Hardware (Mainboard & GPU in den Flash-Speicher, Node CORE, RAM & VialRGB-EEPROM in den Controller).
-- **Beim Beenden aktivieren:** Ist diese Option aktiv, schaltet SpectraSync beim *Beenden* über den Tray in diesen Offline-Modus statt alle LEDs hart auszuschalten.
+- **Beim Beenden aktivieren:** Ist diese Option aktiv, schaltet Lumen beim *Beenden* über den Tray in diesen Offline-Modus statt alle LEDs hart auszuschalten.
 
 ---
 
@@ -163,7 +163,7 @@ Hier lassen sich optionale Subsysteme komplett abschalten (deaktivierte Module s
   - **Temperatur-Kurve:** 7 Stützpunkte mit `[Temperatur °C, Leistung %]` (bezogen auf die Kühlmitteltemperatur).
   - **Feste Drehzahl (%):** Konstante PWM-Auslastung (`0–100 %`).
 - **Auf H150i anwenden:** Sendet die eingestellte Kurve und Pumpenstufe an den AIO-Controller.
-- **Beim Start automatisch anwenden:** Wendet die Cooling-Konfiguration beim Start von SpectraSync automatisch an.
+- **Beim Start automatisch anwenden:** Wendet die Cooling-Konfiguration beim Start von Lumen automatisch an.
 
 ---
 
@@ -189,15 +189,15 @@ Die vier unterstützten Wege unterscheiden sich stark bei **Latenz / Framerate**
 2. Kopiere den angezeigten Token sofort (er wird nur einmal angezeigt).
 3. Stelle sicher, dass deine RGB-Lampen/Strips in Home Assistant als `light.*`-Entität vorhanden sind und `rgb_color` unterstützen.
 
-**Einrichtung in SpectraSync (`⚙ → Smart Home`):**
+**Einrichtung in Lumen (`⚙ → Smart Home`):**
 1. **URL eintragen:** z. B. `http://homeassistant.local:8123` oder direkt per IP `http://192.168.178.10:8123` (zuverlässiger, falls mDNS im LAN zickt).
 2. **Token einfügen:** Den kopierten Long-Lived Access Token in das Passwortfeld einfügen.
-3. Klicke auf **Lichter aus HA laden**. SpectraSync fragt `/api/states` ab und listet alle `light.*`-Entitäten mit aktuellem Status auf.
+3. Klicke auf **Lichter aus HA laden**. Lumen fragt `/api/states` ab und listet alle `light.*`-Entitäten mit aktuellem Status auf.
 4. Klicke bei den gewünschten Lampen auf **`+ Einbinden`** (über die Checkbox lassen sie sich später jederzeit pausieren, über `✕` entfernen).
 5. **Sync-Intervall (`150 – 2000 ms`, Standard `300 ms`):**
    - Home Assistant arbeitet über HTTP REST. Zu kleine Intervalle überlasten Zigbee-Bridges oder WLAN-Lampen.
-   - **Tipp:** Für ruhige Farben, `System` oder `Atmen` sind `300–600 ms` ideal. SpectraSync sendet ohnehin nur dann einen HTTP-Request, wenn sich die Zielfarbe merklich ändert (Differenzschwelle ≥ 12) oder ein Ein/Aus-Wechsel stattfindet.
-   - Bei Farbe `(0,0,0)` (z. B. Profil *Stealth / Aus* oder Windows-Sperre) sendet SpectraSync automatisch `light/turn_off`.
+   - **Tipp:** Für ruhige Farben, `System` oder `Atmen` sind `300–600 ms` ideal. Lumen sendet ohnehin nur dann einen HTTP-Request, wenn sich die Zielfarbe merklich ändert (Differenzschwelle ≥ 12) oder ein Ein/Aus-Wechsel stattfindet.
+   - Bei Farbe `(0,0,0)` (z. B. Profil *Stealth / Aus* oder Windows-Sperre) sendet Lumen automatisch `light/turn_off`.
 
 **Bonus: PC-RGB aus Home Assistant heraus steuern (Rückrichtung):**
 Falls die **Lokale HTTP-API** (`Port 27182`) aktiv ist, kann ein REST-Command in HA (`configuration.yaml`) z. B. beim „Kinoabend“-Skript das Profil auf deinem PC umschalten (siehe Abschnitt 7).
@@ -213,25 +213,25 @@ Yeelight-Strips und -Lampen lassen sich **ohne Umweg über Home Assistant** dire
 2. Wähle die gewünschte Lampe / den Lightstrip → Einstellungen → aktiviere **LAN-Steuerung** (*LAN Control*). Ohne diesen Schalter blockiert die Lampe Port `55443`!
 3. Vergib im Router am besten eine feste IP für die Lampe (z. B. `192.168.178.50`).
 
-**Einrichtung in SpectraSync (`⚙ → Smart Home`):**
+**Einrichtung in Lumen (`⚙ → Smart Home`):**
 1. Klicke im Bereich **Direkt im LAN** auf **`+ Yeelight IP`**.
 2. Gib die IP-Adresse ein (Standardport ist `55443`; bei Bedarf `IP:Port` angeben).
-3. SpectraSync hält eine direkte TCP-Verbindung offen und sendet bei Farbänderungen `set_power`, `set_rgb` und `set_bright` mit kurzem `smooth`-Übergang (`150 ms`).
+3. Lumen hält eine direkte TCP-Verbindung offen und sendet bei Farbänderungen `set_power`, `set_rgb` und `set_bright` mit kurzem `smooth`-Übergang (`150 ms`).
    - **Hinweis:** Die ältere Yeelight-Firmware hat ein Rate-Limit (~60 Befehle/Minute im Normalmodus). Stelle das **Sync-Intervall** daher nicht zu niedrig ein (`300–500 ms` sind ein guter Sweet Spot).
 
 ---
 
 ### 6.3 WLED über DDP (UDP Echtzeit)
 
-**WLED** (ESP8266/ESP32-LED-Strips) ist die beste Option für echte Echtzeit-Raumeffekte (Wellen, Audio-Visualizer, Ambilight), da SpectraSync jedes einzelne Pixel per **DDP (Distributed Display Protocol)** über **UDP Port `4048`** mit ca. **25 FPS** streamt.
+**WLED** (ESP8266/ESP32-LED-Strips) ist die beste Option für echte Echtzeit-Raumeffekte (Wellen, Audio-Visualizer, Ambilight), da Lumen jedes einzelne Pixel per **DDP (Distributed Display Protocol)** über **UDP Port `4048`** mit ca. **25 FPS** streamt.
 
 **Voraussetzung auf dem WLED-Controller:**
 1. WLED im Browser öffnen → **Config → Sync Interfaces**:
    - Stelle sicher, dass **UDP / DDP** nicht deaktiviert ist (Standard: Port `4048` aktiv).
    - Empfehlung in WLED unter **LED Preferences**: *Automatic brightness limiter* passend zum Netzteil einstellen.
-2. Falls die Windows-Firewall fragt, ausgehenden/eingehenden UDP-Verkehr für `SpectraSync.exe` im privaten Netzwerk zulassen.
+2. Falls die Windows-Firewall fragt, ausgehenden/eingehenden UDP-Verkehr für `Lumen.exe` im privaten Netzwerk zulassen.
 
-**Einrichtung in SpectraSync (`⚙ → Smart Home`):**
+**Einrichtung in Lumen (`⚙ → Smart Home`):**
 1. Klicke im Bereich **Direkt im LAN** auf **`+ WLED (DDP)`**.
 2. Gib IP-Adresse oder Hostname ein (z. B. `192.168.178.60` oder `wled-desk.local`; Standard-UDP-Port `4048`, optional `host:port`).
 3. Standardmäßig werden **60 LEDs** angesteuert. Falls dein Strip mehr oder weniger LEDs hat (bis `300` unterstützt), kannst du `led_count` in `rgb_profiles.json` anpassen (siehe Abschnitt 6.5).
@@ -245,10 +245,10 @@ Nanoleaf Shapes, Lines, Canvas oder Light Panels werden direkt über das WLAN ge
 **Schritt-für-Schritt-Kopplung (`⚙ → Nanoleaf`):**
 1. Ermittle die IP-Adresse des Nanoleaf-Controllers im Router (z. B. `192.168.178.42`).
 2. Halte am physischen Nanoleaf-Controller den **Power-Button 5–7 Sekunden gedrückt**, bis die Status-LEDs zu blinken/laufen beginnen (dadurch öffnet Nanoleaf das Pairing-Fenster für ~30 Sekunden).
-3. Gib in SpectraSync die IP-Adresse ein und klicke innerhalb dieser 30 Sekunden auf **`Koppeln & Layout laden`**.
-4. SpectraSync holt automatisch einen `auth_token` über `POST http://<IP>:16021/api/v1/new`, lädt anschließend die echten `(x, y)`-Koordinaten aller Panels (Steuer-Squares ohne LED werden automatisch herausgefiltert) und speichert alles dauerhaft in `rgb_profiles.json`.
+3. Gib in Lumen die IP-Adresse ein und klicke innerhalb dieser 30 Sekunden auf **`Koppeln & Layout laden`**.
+4. Lumen holt automatisch einen `auth_token` über `POST http://<IP>:16021/api/v1/new`, lädt anschließend die echten `(x, y)`-Koordinaten aller Panels (Steuer-Squares ohne LED werden automatisch herausgefiltert) und speichert alles dauerhaft in `rgb_profiles.json`.
 5. Danach lässt sich das Gerät per Checkbox ein-/ausschalten und über den eigenen **Helligkeits-Slider** dimmen.
-   - **Hinweis:** SpectraSync aktiviert und erneuert `extControl v2` automatisch alle 60 Sekunden. Falls die Panels in der Nanoleaf-App manuell umgeschaltet wurden, übernimmt SpectraSync spätestens nach 60s wieder.
+   - **Hinweis:** Lumen aktiviert und erneuert `extControl v2` automatisch alle 60 Sekunden. Falls die Panels in der Nanoleaf-App manuell umgeschaltet wurden, übernimmt Lumen spätestens nach 60s wieder.
 
 ---
 
@@ -270,13 +270,13 @@ Alle Smart-Home-Ziele lesen ihre Farbe aus dem **virtuellen 2D-Raumkoordinatenfe
 - **Wassertemp-Warnung (`0 – 60 °C`, `0 = Aus`):** Erreicht die AIO-Kühlmitteltemperatur diesen Schwellenwert, überlagern Lüfter und AIO die aktuelle Farbe mit einem pulsierenden roten Warnsignal.
 
 ### Profil-Regeln (Wenn → Dann)
-Mit **`+ Regel`** legst du beliebig viele Regeln an (die erste passende aktive Regel gewinnt; endet die Bedingung, kehrt SpectraSync zum vorherigen manuellen Profil zurück):
+Mit **`+ Regel`** legst du beliebig viele Regeln an (die erste passende aktive Regel gewinnt; endet die Bedingung, kehrt Lumen zum vorherigen manuellen Profil zurück):
 - **Prozess (`.exe`):** z. B. `cs2.exe, Cyberpunk2077.exe` → wechselt automatisch auf *Gaming*.
 - **Uhrzeit (`HH:MM-HH:MM`):** z. B. `22:00-07:00` (Mitternachts-Übergänge funktionieren automatisch) → wechselt z. B. auf *Arbeit / Warmweiß* oder *Stealth / Aus*.
 - **Wassertemp ≥ °C:** z. B. `42` → aktiviert z. B. ein Warn- oder Kühlprofil.
 
 ### Lokale HTTP-API (`127.0.0.1:27182`)
-Wenn das Modul **Lokale HTTP-API** und der Schalter **HTTP-API aktiv** eingeschaltet sind, lauscht SpectraSync auf `http://127.0.0.1:27182` (nur lokal erreichbar; Port über `automation.api_port` in `rgb_profiles.json` änderbar).
+Wenn das Modul **Lokale HTTP-API** und der Schalter **HTTP-API aktiv** eingeschaltet sind, lauscht Lumen auf `http://127.0.0.1:27182` (nur lokal erreichbar; Port über `automation.api_port` in `rgb_profiles.json` änderbar).
 
 | Methode & Pfad | Parameter | Wirkung |
 | :--- | :--- | :--- |
@@ -303,8 +303,8 @@ Ideal für **Elgato Stream Deck** (Website-/HTTP-Request-Plugin), Batch-Skripte 
 
 ### OpenRGB SDK Bridge (Port `6742`)
 1. Starte OpenRGB und aktiviere dort den **SDK Server** (Standard: `127.0.0.1:6742`).
-2. Prüfe in SpectraSync unter **OpenRGB SDK Bridge** Host & Port und klicke auf **`SDK testen`**.
-3. Alle gefundenen OpenRGB-Controller werden direkt mit den SpectraSync-Effekten synchronisiert (nützlich für Tastaturen/Mäuse/Mainboards ohne eigenen nativen SpectraSync-Treiber).
+2. Prüfe in Lumen unter **OpenRGB SDK Bridge** Host & Port und klicke auf **`SDK testen`**.
+3. Alle gefundenen OpenRGB-Controller werden direkt mit den Lumen-Effekten synchronisiert (nützlich für Tastaturen/Mäuse/Mainboards ohne eigenen nativen Lumen-Treiber).
 
 ### WASM-Effekt- & HID-JSON-Plugins (`plugins/`)
 Klicke auf **`Beispiel-Plugins anlegen`** und **`Plugin-Ordner öffnen`**, um Vorlagen im Ordner `plugins/` neben `rgb_profiles.json` zu erzeugen:
@@ -313,7 +313,7 @@ Klicke auf **`Beispiel-Plugins anlegen`** und **`Plugin-Ordner öffnen`**, um Vo
 - Einzelne Plugins lassen sich im UI per Checkbox deaktivieren (`disabled_plugins`).
 
 ### Custom-Build-Generator (früher „Forge“)
-Hilfswerkzeug, um eine maßgeschneiderte SpectraSync-Version für einen anderen PC bauen zu lassen. Im Dialog steht ein Erklärungstext; die Felder (z. B. Anzahl LEDs pro Lüfter) sind beschriftet:
+Hilfswerkzeug, um eine maßgeschneiderte Lumen-Version für einen anderen PC bauen zu lassen. Im Dialog steht ein Erklärungstext; die Felder (z. B. Anzahl LEDs pro Lüfter) sind beschriftet:
 - Analysiert entweder **diesen PC** oder ein eingefügtes JSON von `python scripts/discover_hardware.py --json`.
 - Ermittelt passende Treiber, listet nicht direkt unterstützte USB-HID-Geräte auf (aktiviert ggf. automatisch die OpenRGB Bridge), erstellt ein passendes `hardware.json` + `forge_plan.json` und erzeugt den fertigen `gh workflow run forge.yml ...`-Befehl.
 
@@ -322,32 +322,32 @@ Hilfswerkzeug, um eine maßgeschneiderte SpectraSync-Version für einen anderen 
 ## 9. Konfigurationsdateien, Logs & Fehlerbehebung
 
 ### Wichtige Dateien (neben der `.exe`)
-SpectraSync sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die übergeordneten Ordner; die übrigen Dateien liegen im selben Ordner. Unter Windows wird nichts in `%AppData%` abgelegt – zum Umziehen reicht es, die Dateien mitzunehmen.
+Lumen sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die übergeordneten Ordner; die übrigen Dateien liegen im selben Ordner. Unter Windows wird nichts in `%AppData%` abgelegt – zum Umziehen reicht es, die Dateien mitzunehmen.
 
-**macOS / Linux:** Findet SpectraSync keine bestehende Konfiguration, legt es alle Dateien in einem beschreibbaren Nutzerordner an (macOS: `~/Library/Application Support/SpectraSync/`, Linux: `~/.config/SpectraSync/`), da App-Bundles, DMG und AppImage schreibgeschützt sind.
+**macOS / Linux:** Findet Lumen keine bestehende Konfiguration, legt es alle Dateien in einem beschreibbaren Nutzerordner an (macOS: `~/Library/Application Support/Lumen/`, Linux: `~/.config/Lumen/`), da App-Bundles, DMG und AppImage schreibgeschützt sind. Einstellungen einer früheren SpectraSync-Installation (Ordner `SpectraSync`) werden beim ersten Start übernommen.
 
 | Datei | Inhalt |
 | :--- | :--- |
 | `rgb_profiles.json` | Hauptspeicher: Profile, Gruppen, Geräte-Overrides, Kalibrierung, Offline-Beleuchtung, Automatisierung, Module, Smart Home, Cooling, Nanoleaf, Fensterposition. |
 | `rgb_config.json` | Kompatibilitätsdatei für CLI-Daemon / Python-Referenzskripte (`legacy-python/`) (wird beim Speichern automatisch synchronisiert). |
 | `hardware.json` | Optionaler Export der Canvas-Karten und LED-Offsets (wird beim Start bevorzugt geladen, falls vorhanden). |
-| `SpectraSync.log` | Rotierendes Diagnose-Protokoll (max. 512 KB + `.log.1`, auch im Diagnose-Modal einsehbar). |
+| `Lumen.log` | Rotierendes Diagnose-Protokoll (max. 512 KB + `.log.1`, auch im Diagnose-Modal einsehbar). |
 | `plugins/` | Ordner für `.rgbplugin.json`- und `.wasm`-Dateien. |
 
 ### Automatische Updates
-SpectraSync prüft kurz nach dem Start gegen die GitHub Releases, ob eine neuere Version existiert (manuell: `⚙` → *Nach Updates suchen*). Gibt es eine, erscheint oben das Badge **„Update vX.Y.Z“**:
+Lumen prüft kurz nach dem Start gegen die GitHub Releases, ob eine neuere Version existiert (manuell: `⚙` → *Über* → *Nach Updates suchen*). Gibt es eine, erscheint oben das Badge **„Update vX.Y.Z“**:
 
 1. Klick auf das Badge lädt das signierte Update herunter (Fortschritt in Prozent im Badge).
 2. Die Signatur wird gegen den fest eingebauten öffentlichen Schlüssel geprüft; ungültige Pakete werden abgelehnt.
-3. Das Update wird installiert (Windows: NSIS im stillen Modus), Einstellungen werden gespeichert und SpectraSync startet automatisch neu.
+3. Das Update wird installiert (Windows: NSIS im stillen Modus), Einstellungen werden gespeichert und Lumen startet automatisch neu.
 
 Schlägt das automatische Update fehl (z. B. kein Netz oder macOS-Gatekeeper), erscheint eine Meldung und die Release-Seite öffnet sich zum manuellen Download. Deine Konfigurationsdateien bleiben dabei erhalten.
 
-**Für Entwickler (Release-Prozess):** Einmalig `cargo tauri signer generate -w spectrasync.key` ausführen, den öffentlichen Schlüssel in `rust/rgb-tauri/tauri.conf.json` unter `plugins.updater.pubkey` eintragen und den privaten Schlüssel als GitHub-Secret `TAURI_SIGNING_PRIVATE_KEY` (optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) hinterlegen. Beim Tag-Push (`v*`) baut `release.yml` signierte Pakete und erzeugt mit `scripts/make_latest_json.py` die `latest.json`, die der Updater abruft.
+**Für Entwickler (Release-Prozess):** Einmalig `cargo tauri signer generate -w lumen.key` ausführen, den öffentlichen Schlüssel in `rust/rgb-tauri/tauri.conf.json` unter `plugins.updater.pubkey` eintragen und den privaten Schlüssel als GitHub-Secret `TAURI_SIGNING_PRIVATE_KEY` (optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) hinterlegen. Beim Tag-Push (`v*`) baut `release.yml` signierte Pakete und erzeugt mit `scripts/make_latest_json.py` die `latest.json`, die der Updater abruft.
 
 ### Häufige Probleme & Lösungen
 - **RAM wird nicht erkannt / Fehler bei `PawnIOLib.dll`:**
-  - [PawnIO](https://pawnio.eu) installieren (`winget install namazso.PawnIO`), prüfen ob `pawnio\SmbusPIIX4.bin` (AMD) bzw. `SmbusI801.bin` (Intel) vorhanden ist, und `SpectraSync.exe` **als Administrator** starten.
+  - [PawnIO](https://pawnio.eu) installieren (`winget install namazso.PawnIO`), prüfen ob `pawnio\SmbusPIIX4.bin` (AMD) bzw. `SmbusI801.bin` (Intel) vorhanden ist, und `Lumen.exe` **als Administrator** starten.
 - **Geräte flackern oder reagieren verzögert:**
   - Hersteller-Software (Corsair iCUE, Gigabyte RGB Fusion / GCC, ASUS Armoury Crate) beenden bzw. deren Hintergrunddienste stoppen, da sie gleichzeitig auf dieselben USB-HID-/SMBus-Endpunkte schreiben.
 - **Home Assistant verbindet nicht:**

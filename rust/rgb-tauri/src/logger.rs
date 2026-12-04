@@ -18,13 +18,13 @@ struct Logger {
 static LOGGER: OnceLock<Logger> = OnceLock::new();
 
 fn resolve_log_path() -> PathBuf {
-    let p = profiles_path().with_file_name("SpectraSync.log");
+    let p = profiles_path().with_file_name("Lumen.log");
     if let Some(parent) = p.parent() {
         if parent.as_os_str().is_empty() || fs::create_dir_all(parent).is_ok() {
             return p;
         }
     }
-    std::env::temp_dir().join("SpectraSync.log")
+    std::env::temp_dir().join("Lumen.log")
 }
 
 fn instance() -> &'static Logger {
@@ -48,7 +48,7 @@ fn timestamp_hms() -> String {
 
 pub fn init() {
     let _ = instance();
-    info("SpectraSync gestartet");
+    info("Lumen gestartet");
 }
 
 pub fn log(level: &str, msg: &str) {

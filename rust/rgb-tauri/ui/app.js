@@ -737,7 +737,7 @@ function renderHardwareInspector(title, body, prof) {
   const hint = document.createElement("div");
   hint.className = "hint-box";
   hint.textContent =
-    "Diese Beleuchtung wird angezeigt, wenn SpectraSync nicht läuft (beim Booten, ohne App-Start oder nach dem Beenden). Mainboard, GPU, Lüfter und RAM speichern direkt im Controller.";
+    "Diese Beleuchtung wird angezeigt, wenn Lumen nicht läuft (beim Booten, ohne App-Start oder nach dem Beenden). Mainboard, GPU, Lüfter und RAM speichern direkt im Controller.";
   body.appendChild(hint);
 
   const exitToggle = document.createElement("label");
@@ -1745,7 +1745,7 @@ function renderSettingsModal() {
       return row;
     };
 
-    const autoRow = mkToggle("Autostart", "SpectraSync beim Windows-Start minimiert im Tray ausführen", autostartEnabled, async (chk) => {
+    const autoRow = mkToggle("Autostart", "Lumen beim Windows-Start minimiert im Tray ausführen", autostartEnabled, async (chk) => {
       const want = chk.checked;
       chk.disabled = true;
       try {
@@ -1915,9 +1915,13 @@ function renderSettingsModal() {
       b.onclick = () => invoke("open_external_url", { url }).catch((e) => toast(String(e), "err"));
       return b;
     };
+    const hero = document.createElement("div");
+    hero.className = "about-hero";
+    hero.innerHTML = `<img src="logo.png" alt="" class="about-logo" /><img src="wordmark.png" alt="Lumen" class="about-wordmark" />`;
+    body.appendChild(hero);
     const infoGroup = document.createElement("div");
     infoGroup.className = "settings-group";
-    infoGroup.innerHTML = `<div class="settings-group-title">Über SpectraSync</div>`;
+    infoGroup.innerHTML = `<div class="settings-group-title">Über Lumen</div>`;
     infoGroup.appendChild(mkRow("Installierte Version", "Open-Source RGB- &amp; Hardware-Steuerung (Rust + Tauri)", Object.assign(document.createElement("span"), { className: "mono", textContent: `v${appVersion || "?"}` })));
     infoGroup.appendChild(mkRow("Lizenz", "Open Source (siehe Repository)"));
     infoGroup.appendChild(mkRow("Projektseite", "Quellcode, Releases &amp; Fehlermeldungen", mkLink("GitHub öffnen", "https://github.com/napium/SpectraSync")));
@@ -1970,7 +1974,7 @@ function renderSettingsModal() {
       ["nanoleaf", "Nanoleaf Direktsteuerung", "Steuerung von Nanoleaf Panels ohne Home Assistant per WLAN (OpenAPI + UDP v2)"],
       ["openrgb_bridge", "OpenRGB SDK Bridge", "Bindet Drittanbieter-Hardware über einen laufenden OpenRGB SDK-Server ein"],
       ["wasm_plugins", "WASM & HID-JSON Plugins", "Lädt eigene Effekte (.wasm) und Geräte (.rgbplugin.json) aus plugins/"],
-      ["forge", "Custom-Build-Generator", "Hardware-Scanner und Export für eigene, vorkonfigurierte SpectraSync-Builds"],
+      ["forge", "Custom-Build-Generator", "Hardware-Scanner und Export für eigene, vorkonfigurierte Lumen-Builds"],
       ["local_api", "Lokale HTTP-API (Port 27182)", "Steuerung per Stream Deck, Home Assistant oder Skript über 127.0.0.1"],
     ];
     for (const [key, title, desc] of items) {
@@ -2588,7 +2592,7 @@ function renderSettingsModal() {
       const fName = document.createElement("input");
       fName.className = "input";
       fName.placeholder = "z. B. MeinSetupRGB";
-      fName.value = forgePlan?.app_name || "SpectraSync-Custom";
+      fName.value = forgePlan?.app_name || "Lumen-Custom";
 
       const fCnt = document.createElement("input");
       fCnt.className = "input mono";
@@ -2682,8 +2686,8 @@ function resizeCanvas() {
 
 function drawSilhouette(dev, bx, by, bw, bh, isSel, sc = 1) {
   ctx.save();
-  ctx.fillStyle = "#17191f";
-  ctx.strokeStyle = isSel ? "#8e96a8" : "#262a33";
+  ctx.fillStyle = "#10131a";
+  ctx.strokeStyle = isSel ? "#8e7dff" : "#232838";
   ctx.lineWidth = isSel ? 1.5 : 1;
   roundRect(ctx, bx, by, bw, bh, Math.max(5, 9 * sc));
   ctx.fill();
@@ -2697,8 +2701,8 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel, sc = 1) {
   const ax = bx + padX;
   const ay = by + padTop;
 
-  ctx.strokeStyle = "#222630";
-  ctx.fillStyle = "#121419";
+  ctx.strokeStyle = "#1c2130";
+  ctx.fillStyle = "#0b0d12";
   ctx.lineWidth = 1;
 
   if (dev.id === "fans_rear" || dev.id === "fans_top" || dev.id === "fans_front") {
@@ -2730,10 +2734,10 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel, sc = 1) {
       }
       ctx.beginPath();
       ctx.arc(cx, cy, r * 0.24, 0, Math.PI * 2);
-      ctx.fillStyle = "#1b1e26";
+      ctx.fillStyle = "#141822";
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "#121419";
+      ctx.fillStyle = "#0b0d12";
     }
   } else if (dev.id === "ram") {
     const sticks = Math.max(1, Math.round(dev.led_count / 10));
@@ -2847,14 +2851,14 @@ function getDeviceFrame(W, H) {
 }
 
 function drawPcCase(pc, hasRoom, active) {
-  const edge = active ? "#6c768a" : (hasRoom ? "#394052" : "#2f3644");
+  const edge = active ? "#7a6cf0" : (hasRoom ? "#343b52" : "#2a3042");
   ctx.save();
   // Standfüße
-  ctx.fillStyle = "#1a1d25";
+  ctx.fillStyle = "#11141b";
   ctx.fillRect(pc.x + 22, pc.y + pc.h, 26, 5);
   ctx.fillRect(pc.x + pc.w - 48, pc.y + pc.h, 26, 5);
   // Gehäusekörper
-  ctx.fillStyle = "rgba(14, 16, 21, 0.78)";
+  ctx.fillStyle = "rgba(7, 8, 12, 0.8)";
   ctx.strokeStyle = edge;
   ctx.lineWidth = 2;
   roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 12);
@@ -2862,9 +2866,9 @@ function drawPcCase(pc, hasRoom, active) {
   ctx.stroke();
   // Frontblende links mit Mesh-Streifen und Powerknopf
   const fw = Math.min(46, pc.w * 0.1);
-  ctx.fillStyle = "#181b23";
+  ctx.fillStyle = "#0f1219";
   ctx.fillRect(pc.x + pc.w - fw - 2, pc.y + 2, fw, pc.h - 4);
-  ctx.strokeStyle = "#232834";
+  ctx.strokeStyle = "#1d2230";
   ctx.lineWidth = 1;
   for (let vy = pc.y + 44; vy < pc.y + pc.h - 22; vy += 7) {
     ctx.beginPath();
@@ -2878,9 +2882,9 @@ function drawPcCase(pc, hasRoom, active) {
   ctx.stroke();
   // Netzteil-Abdeckung unten
   const psuH = Math.min(46, pc.h * 0.16);
-  ctx.fillStyle = "#161920";
+  ctx.fillStyle = "#0e1117";
   ctx.fillRect(pc.x + 4, pc.y + pc.h - psuH - 3, pc.w - fw - 8, psuH);
-  ctx.strokeStyle = "#232834";
+  ctx.strokeStyle = "#1d2230";
   ctx.strokeRect(pc.x + 4.5, pc.y + pc.h - psuH - 2.5, pc.w - fw - 9, psuH - 1);
   // Glasseite mit Glanzstreifen
   const gx = pc.x + 8;
@@ -2888,7 +2892,7 @@ function drawPcCase(pc, hasRoom, active) {
   const gw = pc.w - fw - 16;
   const gh = pc.h - 26 - psuH - 10;
   if (gw > 20 && gh > 20) {
-    ctx.strokeStyle = "#262c39";
+    ctx.strokeStyle = "#212737";
     ctx.lineWidth = 1.2;
     roundRect(ctx, gx, gy, gw, gh, 6);
     ctx.stroke();
@@ -2902,7 +2906,7 @@ function drawPcCase(pc, hasRoom, active) {
     ctx.fill();
   }
   // Lüftungsschlitze oben
-  ctx.strokeStyle = "#232834";
+  ctx.strokeStyle = "#1d2230";
   for (let vx = pc.x + 20; vx < pc.x + 90; vx += 8) {
     ctx.beginPath();
     ctx.moveTo(vx, pc.y + 8);
@@ -2936,7 +2940,7 @@ function glowFill(x, y, r, red, green, blue, lum, enabled = true) {
     ctx.arc(x, y, r + 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = enabled && lum > 8 ? `rgb(${red},${green},${blue})` : "#262930";
+  ctx.fillStyle = enabled && lum > 8 ? `rgb(${red},${green},${blue})` : "#1c2029";
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
@@ -2948,7 +2952,7 @@ function getGridCanvas(W, H) {
   c.width = Math.max(1, Math.ceil(W));
   c.height = Math.max(1, Math.ceil(H));
   const g = c.getContext("2d");
-  g.fillStyle = "#1c1f27";
+  g.fillStyle = "#12151c";
   for (let gx = 24; gx < W; gx += 28) {
     for (let gy = 24; gy < H; gy += 28) g.fillRect(gx, gy, 1.5, 1.5);
   }
@@ -2989,7 +2993,7 @@ function drawCanvas(ts) {
   if (hasRoom) {
     ctx.save();
     ctx.fillStyle = "rgba(22, 26, 34, 0.42)";
-    ctx.strokeStyle = "#2b3140";
+    ctx.strokeStyle = "#272d3f";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([7, 5]);
     roundRect(ctx, 10, 10, W - 20, H - 20, 16);
@@ -3011,7 +3015,7 @@ function drawCanvas(ts) {
     // Resize-Anfasser unten rechts am PC-Chassis
     const hx = pc.x + pc.w - 4;
     const hy = pc.y + pc.h - 4;
-    ctx.strokeStyle = dragState?.type === "chassisResize" ? "#8e96a8" : "#3a4252";
+    ctx.strokeStyle = dragState?.type === "chassisResize" ? "#8e7dff" : "#3a4252";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(hx - 10, hy); ctx.lineTo(hx, hy - 10);
@@ -3030,7 +3034,7 @@ function drawCanvas(ts) {
     ctx.save();
     // Monitor-Standfuß unten
     const standW = Math.min(84, sb.w * 0.28);
-    ctx.fillStyle = "#1c2029";
+    ctx.fillStyle = "#12161e";
     ctx.strokeStyle = "#313848";
     ctx.lineWidth = 1;
     ctx.fillRect(sb.x + sb.w / 2 - 5, sb.y + sb.h, 10, 8);
@@ -3040,7 +3044,7 @@ function drawCanvas(ts) {
 
     // Monitor-Panel
     ctx.fillStyle = "rgba(12, 15, 22, 0.84)";
-    ctx.strokeStyle = dragState?.type === "screenMove" || dragState?.type === "screenResize" ? "#38bdf8" : "#384152";
+    ctx.strokeStyle = dragState?.type === "screenMove" || dragState?.type === "screenResize" ? "#38bdf8" : "#343c52";
     ctx.lineWidth = 1.6;
     roundRect(ctx, sb.x, sb.y, sb.w, sb.h, 8);
     ctx.fill();
@@ -3067,19 +3071,19 @@ function drawCanvas(ts) {
       }
       ctx.restore();
     } else {
-      ctx.strokeStyle = "#222735";
+      ctx.strokeStyle = "#1d2232";
       ctx.lineWidth = 1;
       ctx.strokeRect(sb.x + 6, sb.y + 22, sb.w - 12, sb.h - 28);
     }
 
-    ctx.fillStyle = ambOn ? "#7dd3fc" : "#6c768a";
+    ctx.fillStyle = ambOn ? "#7dd3fc" : "#7a6cf0";
     ctx.font = "600 10px 'Segoe UI', sans-serif";
     ctx.fillText(uiLang === "en" ? "⋮⋮ MONITOR · SCREEN-SYNC" : "⋮⋮ MONITOR · SCREEN-SYNC", sb.x + 9, sb.y + 15);
 
     // Resize-Anfasser unten rechts am Monitor
     const shx = sb.x + sb.w - 4;
     const shy = sb.y + sb.h - 4;
-    ctx.strokeStyle = dragState?.type === "screenResize" ? "#38bdf8" : "#495368";
+    ctx.strokeStyle = dragState?.type === "screenResize" ? "#38bdf8" : "#4a5272";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(shx - 10, shy); ctx.lineTo(shx, shy - 10);
@@ -3234,8 +3238,8 @@ function drawCanvas(ts) {
       const bx = Math.round(12 + Math.max(0, Math.min(1, pos[0])) * Math.max(0, W - bw - 24));
       const by = Math.round(12 + Math.max(0, Math.min(1, pos[1])) * Math.max(0, H - bh - 24));
       ctx.save();
-      ctx.fillStyle = node.enabled ? "rgba(23, 25, 31, 0.92)" : "rgba(23, 25, 31, 0.65)";
-      ctx.strokeStyle = isSel ? "#8e96a8" : "#2b303c";
+      ctx.fillStyle = node.enabled ? "rgba(13, 15, 21, 0.92)" : "rgba(13, 15, 21, 0.65)";
+      ctx.strokeStyle = isSel ? "#8e7dff" : "#272c3b";
       ctx.lineWidth = isSel ? 1.5 : 1;
       roundRect(ctx, bx, by, bw, bh, 8);
       ctx.fill();
@@ -3262,8 +3266,8 @@ function drawCanvas(ts) {
       const bx = Math.round(12 + Math.max(0, Math.min(1, pos[0])) * Math.max(0, W - bw - 24));
       const by = Math.round(12 + Math.max(0, Math.min(1, pos[1])) * Math.max(0, H - bh - 24));
       ctx.save();
-      ctx.fillStyle = node.enabled ? "rgba(23, 25, 31, 0.92)" : "rgba(23, 25, 31, 0.65)";
-      ctx.strokeStyle = isSel ? "#8e96a8" : "#2b303c";
+      ctx.fillStyle = node.enabled ? "rgba(13, 15, 21, 0.92)" : "rgba(13, 15, 21, 0.65)";
+      ctx.strokeStyle = isSel ? "#8e7dff" : "#272c3b";
       ctx.lineWidth = isSel ? 1.5 : 1;
       roundRect(ctx, bx, by, bw, bh, 8);
       ctx.fill();
@@ -3304,8 +3308,8 @@ function drawCanvas(ts) {
       const lum = r + g + b;
 
       ctx.save();
-      ctx.fillStyle = node.enabled ? "rgba(23, 25, 31, 0.92)" : "rgba(23, 25, 31, 0.65)";
-      ctx.strokeStyle = isSel ? "#8e96a8" : "#2b303c";
+      ctx.fillStyle = node.enabled ? "rgba(13, 15, 21, 0.92)" : "rgba(13, 15, 21, 0.65)";
+      ctx.strokeStyle = isSel ? "#8e7dff" : "#272c3b";
       ctx.lineWidth = isSel ? 1.5 : 1;
       roundRect(ctx, bx, by, bw, bh, 8);
       ctx.fill();
@@ -3316,7 +3320,7 @@ function drawCanvas(ts) {
       const ly = by + bh / 2;
       ctx.save();
       glowFill(lx, ly, 8.5, r, g, b, lum, node.enabled);
-      ctx.strokeStyle = node.enabled ? "rgba(255,255,255,0.28)" : "#3a404d";
+      ctx.strokeStyle = node.enabled ? "rgba(255,255,255,0.28)" : "#363c50";
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.restore();
@@ -4741,16 +4745,18 @@ document.getElementById("mode-select").onclick = () => {
 
 // --- Splashscreen ---
 
-const SPLASH_DURATION_MS = 2000;
+// Das Intro-GIF läuft 3 s (einmalig) und hält danach auf Logo + Wortmarke
+const SPLASH_DURATION_MS = 3600;
 
 function dismissSplash() {
   const splash = document.getElementById("splash-screen");
-  if (!splash) return;
+  if (!splash || splash.classList.contains("fade-out")) return;
   splash.classList.add("fade-out");
   splash.setAttribute("aria-hidden", "true");
   setTimeout(() => splash.remove(), 400);
 }
 
+document.getElementById("splash-screen")?.addEventListener("click", dismissSplash);
 setTimeout(dismissSplash, SPLASH_DURATION_MS);
 
 // --- Initialisierung & 30-FPS-Preview-Stream ---
@@ -4910,7 +4916,7 @@ function askUpdate(info) {
   return new Promise((resolve) => {
     const modal = document.getElementById("update-modal");
     document.getElementById("update-modal-text").textContent =
-      `Version ${info.latest} ist verfügbar (aktuell: v${info.current}). Möchtest du jetzt aktualisieren? Das Update wird heruntergeladen und installiert, danach startet SpectraSync neu.`;
+      `Version ${info.latest} ist verfügbar (aktuell: v${info.current}). Möchtest du jetzt aktualisieren? Das Update wird heruntergeladen und installiert, danach startet Lumen neu.`;
     modal.classList.remove("hidden");
     const close = (v) => { modal.classList.add("hidden"); resolve(v); };
     document.getElementById("update-later").onclick = () => close(false);
@@ -4972,7 +4978,7 @@ async function installUpdate(info, badge) {
 const ONBOARD_STEPS = [
   {
     title: "1/3 · Hardware direkt ohne Bloatware",
-    text: "SpectraSync erkennt Mainboard, GPU, Lüfter, AIO, RAM, Controller und Makropads automatisch. Oben links unter „↻ Erkennen“ kannst du neue Geräte jederzeit scannen und per RGBW-Test prüfen.",
+    text: "Lumen erkennt Mainboard, GPU, Lüfter, AIO, RAM, Controller und Makropads automatisch. Oben links unter „↻ Erkennen“ kannst du neue Geräte jederzeit scannen und per RGBW-Test prüfen.",
   },
   {
     title: "2/3 · 2D-Studio-Canvas & 1-Klick-Szenen",

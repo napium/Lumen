@@ -1,4 +1,4 @@
-"""Read-Only Hardware-Discovery für SpectraSync (für maßgeschneiderte Builds auf neuen PCs).
+"""Read-Only Hardware-Discovery für Lumen (für maßgeschneiderte Builds auf neuen PCs).
 
 Sammelt ohne Schreibzugriffe:
   - USB-HID-Geräte bekannter RGB-Hersteller (VID/PID, Name, UsagePage/Usage, Interface)
@@ -106,7 +106,7 @@ def main():
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return
 
-    print("=== SpectraSync Hardware-Discovery ===\n")
+    print("=== Lumen Hardware-Discovery ===\n")
     print("Mainboard:")
     for b in report["system"]["board"]:
         print(f"  - {b.get('Manufacturer')} {b.get('Product')}")
