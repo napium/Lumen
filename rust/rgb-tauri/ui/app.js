@@ -2863,27 +2863,27 @@ function drawPcCase(pc, hasRoom, active) {
   // Frontblende links mit Mesh-Streifen und Powerknopf
   const fw = Math.min(46, pc.w * 0.1);
   ctx.fillStyle = "#181b23";
-  ctx.fillRect(pc.x + 2, pc.y + 2, fw, pc.h - 4);
+  ctx.fillRect(pc.x + pc.w - fw - 2, pc.y + 2, fw, pc.h - 4);
   ctx.strokeStyle = "#232834";
   ctx.lineWidth = 1;
   for (let vy = pc.y + 44; vy < pc.y + pc.h - 22; vy += 7) {
     ctx.beginPath();
-    ctx.moveTo(pc.x + 8, vy);
-    ctx.lineTo(pc.x + fw - 4, vy);
+    ctx.moveTo(pc.x + pc.w - fw + 4, vy);
+    ctx.lineTo(pc.x + pc.w - 8, vy);
     ctx.stroke();
   }
   ctx.strokeStyle = "#3a4252";
   ctx.beginPath();
-  ctx.arc(pc.x + 2 + fw / 2, pc.y + 24, 5, 0, Math.PI * 2);
+  ctx.arc(pc.x + pc.w - 2 - fw / 2, pc.y + 24, 5, 0, Math.PI * 2);
   ctx.stroke();
   // Netzteil-Abdeckung unten
   const psuH = Math.min(46, pc.h * 0.16);
   ctx.fillStyle = "#161920";
-  ctx.fillRect(pc.x + fw + 4, pc.y + pc.h - psuH - 3, pc.w - fw - 8, psuH);
+  ctx.fillRect(pc.x + 4, pc.y + pc.h - psuH - 3, pc.w - fw - 8, psuH);
   ctx.strokeStyle = "#232834";
-  ctx.strokeRect(pc.x + fw + 4.5, pc.y + pc.h - psuH - 2.5, pc.w - fw - 9, psuH - 1);
+  ctx.strokeRect(pc.x + 4.5, pc.y + pc.h - psuH - 2.5, pc.w - fw - 9, psuH - 1);
   // Glasseite mit Glanzstreifen
-  const gx = pc.x + fw + 8;
+  const gx = pc.x + 8;
   const gy = pc.y + 26;
   const gw = pc.w - fw - 16;
   const gh = pc.h - 26 - psuH - 10;
@@ -2903,7 +2903,7 @@ function drawPcCase(pc, hasRoom, active) {
   }
   // Lüftungsschlitze oben
   ctx.strokeStyle = "#232834";
-  for (let vx = pc.x + pc.w - 90; vx < pc.x + pc.w - 20; vx += 8) {
+  for (let vx = pc.x + 20; vx < pc.x + 90; vx += 8) {
     ctx.beginPath();
     ctx.moveTo(vx, pc.y + 8);
     ctx.lineTo(vx, pc.y + 16);
@@ -2911,7 +2911,7 @@ function drawPcCase(pc, hasRoom, active) {
   }
   ctx.fillStyle = "#4a5366";
   ctx.font = "600 10px 'Segoe UI', sans-serif";
-  ctx.fillText(uiLang === "en" ? "⋮⋮ PC CASE" : "⋮⋮ PC-GEHÄUSE", pc.x + fw + 10, pc.y + 17);
+  ctx.fillText(uiLang === "en" ? "⋮⋮ PC CASE" : "⋮⋮ PC-GEHÄUSE", pc.x + 12, pc.y + 17);
   ctx.restore();
 }
 
