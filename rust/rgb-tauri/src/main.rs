@@ -47,6 +47,15 @@ struct AppHandleState {
 #[tauri::command]
 fn get_devices(state: State<'_, AppHandleState>) -> Vec<DeviceMeta> {
     let mut list = state.engine.devices_snapshot();
+    // Preview-Offsets vor dem Filtern aus den echten Slot-Längen bestimmen
+    if let Ok(slots) = state.engine.preview_slots.lock() {
+        for d in list.iter_mut() {
+            if let Some(si) = d.slot_index {
+                let before: usize = slots.iter().take(si).map(|s| s.len()).sum();
+                d.rgb_base = before + d.led_offset * 3;
+            }
+        }
+    }
     let mut newly_seen = false;
     {
         let mut st = state.engine.store.write().unwrap();

@@ -3119,21 +3119,6 @@ function drawCanvas(ts) {
     ctx.restore();
   }
 
-  // Offset-Mapping in das flache RGB-Array (nach eindeutigem slot_index)
-  const slotOffsets = [];
-  const slotSizes = [];
-  for (const dev of devices) {
-    if (dev.slot_index !== null && dev.slot_index !== undefined) {
-      const need = (dev.led_offset + dev.led_count) * 3;
-      slotSizes[dev.slot_index] = Math.max(slotSizes[dev.slot_index] || 0, need);
-    }
-  }
-  let off = 0;
-  for (let s = 0; s < slotSizes.length; s++) {
-    slotOffsets[s] = off;
-    off += slotSizes[s] || 0;
-  }
-
   const rgbBuf = latestPreview ? latestPreview.rgb : null;
   const prof = activeProfile();
   deviceRects = [];
@@ -3184,9 +3169,7 @@ function drawCanvas(ts) {
     const areaW = bw - padX * 2;
     const areaH = bh - padTop - padBot;
     const leds = [];
-    const baseOff = dev.slot_index !== null && dev.slot_index !== undefined
-      ? slotOffsets[dev.slot_index] + dev.led_offset * 3
-      : -1;
+    const baseOff = dev.slot_index !== null && dev.slot_index !== undefined ? dev.rgb_base : -1;
     const ledOv = prof.devices[dev.id]?.led_overrides || {};
 
     for (let i = 0; i < dev.local_leds.length; i++) {
@@ -4843,23 +4826,6 @@ async function init() {
 
     // Live-RGB-Farb-Dots in der linken Geräteliste aktualisieren
     if (Array.isArray(pkt.rgb) && devices.length) {
-      const slotOffsets = [];
-      let off = 0;
-      const seenSlots = new Set();
-      const sortedSlots = devices
-        .filter((d) => d.slot_index !== null && d.slot_index !== undefined && d.connected)
-        .map((d) => ({ slot: d.slot_index, leds: d.led_count + d.led_offset }))
-        .sort((a, b) => a.slot - b.slot);
-      for (const s of sortedSlots) {
-        if (!seenSlots.has(s.slot)) {
-          seenSlots.add(s.slot);
-          slotOffsets[s.slot] = off;
-          off += s.leds * 3;
-        } else {
-          const prevEnd = slotOffsets[s.slot] + s.leds * 3;
-          if (prevEnd > off) off = prevEnd;
-        }
-      }
       for (const dev of devices) {
         const dot = document.querySelector(`[data-hw-dot="${CSS.escape(dev.id)}"]`);
         if (!dot) continue;
@@ -4868,7 +4834,7 @@ async function init() {
           dot.style.boxShadow = "";
           continue;
         }
-        const base = (slotOffsets[dev.slot_index] || 0) + dev.led_offset * 3;
+        const base = dev.rgb_base || 0;
         if (base + 2 < pkt.rgb.length) {
           let sr = 0, sg = 0, sb = 0, cnt = Math.min(dev.led_count, 8);
           const step = Math.max(1, Math.floor(dev.led_count / cnt));

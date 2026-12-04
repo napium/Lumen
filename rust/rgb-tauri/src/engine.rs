@@ -34,6 +34,8 @@ pub struct DeviceMeta {
     pub default_canvas_pos: [f32; 2],
     pub slot_index: Option<usize>,
     pub led_offset: usize,
+    /// Byte-Offset der ersten LED im Preview-RGB-Array (unabhängig von ausgeblendeten Geräten)
+    pub rgb_base: usize,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -440,6 +442,7 @@ impl Engine {
                 default_canvas_pos: spec.default_pos,
                 slot_index: slot_info.map(|s| s.0),
                 led_offset: spec.led_offset,
+                rgb_base: 0,
             });
         }
         logger::info(&format!(
