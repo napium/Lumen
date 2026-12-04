@@ -131,7 +131,7 @@ Im Einstellungs-Fenster (`⚙` oben rechts) stehen je nach aktivierten Modulen v
 - **Hardware-Beleuchtung beim Beenden:** Steuert das Exit-Verhalten (Offline-Beleuchtung vs. alles aus).
 - **Neue Hardware automatisch testen:** Führt beim Scan für neu erkannte Geräte automatisch den RGBW-Test aus.
 - **Auto-Audio (pro Profil):**
-  - *Auto-Audio aktivieren:* Wechselt automatisch auf den Audio-Visualizer, sobald Ton erkannt wird.
+  - *Auto-Audio aktivieren:* Wechselt automatisch auf den Audio-Visualizer, sobald Ton erkannt wird. Der Audio-Pegel wird per Loopback-Capture ermittelt (Windows). Wo das nicht verfügbar ist (z. B. macOS), bleibt Auto-Audio wirkungslos und dein gewählter Effekt läuft weiter.
   - *Audio-Erkennung (Prozesse):* Einzelner Prozess (`Spotify.exe`), mehrere kommagetrennt (`Spotify.exe, vlc.exe, firefox.exe`) oder `*` für **alle** laufenden Audio-Sessions.
   - *Audio-Nachlauf (1–30 s):* Wartezeit bei Stille, bevor zum Ruhe-Effekt zurückgekehrt wird.
   - *Audio-Visualizer Modus:* `Spektrum-Welle`, `Bass-Pulse` oder `VU-Pegel`.

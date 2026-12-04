@@ -147,6 +147,10 @@ impl Metrics {
     pub fn input_pulse(&self) -> f32 {
         get(&self.input_pulse)
     }
+    /// Audio-Capture läuft (unter macOS gibt es kein Loopback; dann endet der Loop sofort mit Fehler).
+    pub fn audio_available(&self) -> bool {
+        self.audio_running.load(Ordering::Relaxed)
+    }
     pub fn audio_gain(&self) -> f32 {
         get(&self.audio_gain)
     }

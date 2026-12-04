@@ -575,8 +575,10 @@ impl Engine {
                     } else {
                         last_sound = None;
                     }
+                    // Ohne Audio-Capture (z. B. macOS) würde der Audio-Effekt alle Geräte nur abdunkeln
                     let music = !stealth
                         && auto_audio
+                        && METRICS.audio_available()
                         && last_sound.is_some_and(|t| t.elapsed() < Duration::from_secs_f32(stop_delay.max(0.5)));
                     eng.audio_active.store(music, Ordering::Relaxed);
 
@@ -1337,7 +1339,8 @@ impl Engine {
                     if let Some(ref mut d) = macro_dev.as_mut().filter(|_| mp_due) {
                         mp_at = Instant::now();
                         mp_last.clone_from(&colors);
-                        if d.show_colors(&colors).is_err() {
+                        if let Err(e) = d.show_colors(&colors) {
+                            logger::warn(&format!("macropad: {e}"));
                             macro_dev = None;
                             eng.set_hw_connected("macropad", false);
                             last_probe = Instant::now();
