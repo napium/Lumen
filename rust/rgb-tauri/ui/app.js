@@ -1715,7 +1715,9 @@ function renderSettingsModal() {
     ["modules", "Module"],
     ["automation", "Automatisierung"],
   ];
-  if (mods.h150i_cooling) availTabs.push(["cooling", "Cooling (H150i)"]);
+  // Hardware-Reiter nur zeigen, wenn die Hardware verbunden ist oder schon einmal verbunden war
+  const hasHw = (id) => devices.some((d) => d.hw_id === id);
+  if (mods.h150i_cooling && hasHw("aio")) availTabs.push(["cooling", "Kühlung (H150i)"]);
   if (mods.smarthome) availTabs.push(["smarthome", "Smart Home"]);
   if (mods.nanoleaf) availTabs.push(["nanoleaf", "Nanoleaf"]);
   if (mods.openrgb_bridge || mods.wasm_plugins || mods.forge) availTabs.push(["plugins", "Plugins & Build-Generator"]);
@@ -1988,7 +1990,7 @@ function renderSettingsModal() {
     grp.innerHTML = `<div class="settings-group-title">Optionale Module ein- &amp; ausschalten</div><div class="settings-row-desc">Deaktivierte Module verbrauchen keine Ressourcen und werden in den Einstellungen ausgeblendet.</div>`;
     const items = [
       ["smarthome", "Smart Home & Raumlicht", "Home Assistant (Yeelight Stripes & Leuchten), Yeelight LAN TCP und WLED DDP"],
-      ["h150i_cooling", "H150i Cooling & Lüfterkurven", "Pumpenmodus (Leise/Ausbalanciert/Extrem) sowie Lüfter-Temperaturkurven"],
+      ["h150i_cooling", "H150i Kühlung & Lüfterkurven", "Pumpenmodus und Lüfter-Temperaturkurven. Der Reiter erscheint nur, wenn eine H150i verbunden ist oder war"],
       ["nanoleaf", "Nanoleaf Direktsteuerung", "Steuerung von Nanoleaf Panels ohne Home Assistant per WLAN (OpenAPI + UDP v2)"],
       ["openrgb_bridge", "OpenRGB SDK Bridge", "Bindet Drittanbieter-Hardware über einen laufenden OpenRGB SDK-Server ein"],
       ["wasm_plugins", "WASM & HID-JSON Plugins", "Lädt eigene Effekte (.wasm) und Geräte (.rgbplugin.json) aus plugins/"],
