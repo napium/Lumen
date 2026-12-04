@@ -205,7 +205,7 @@ pub fn generate_plan(
                 label: "RAM (Vengeance)".into(),
                 default_leds: 40,
                 led_offset: 0,
-                default_rate: 20.0,
+                default_rate: 30.0,
                 default_pos: [0.63, 0.44],
                 canvas_span: [0.14, 0.24],
             });

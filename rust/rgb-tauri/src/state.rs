@@ -317,7 +317,7 @@ pub fn default_card_specs() -> Vec<HardwareCardSpec> {
         HardwareCardSpec { id: "fans_front".into(), hw_id: "fans".into(), label: "Frontlüfter (3x)".into(), default_leds: 24, led_offset: 0, default_rate: 30.0, default_pos: [0.83, 0.48], canvas_span: [0.10, 0.44] },
         HardwareCardSpec { id: "board".into(), hw_id: "board".into(), label: "Mainboard (IT5702)".into(), default_leds: 7, led_offset: 0, default_rate: 8.0, default_pos: [0.32, 0.44], canvas_span: [0.14, 0.18] },
         HardwareCardSpec { id: "aio".into(), hw_id: "aio".into(), label: "Pumpenkopf (H150i)".into(), default_leds: 16, led_offset: 0, default_rate: 20.0, default_pos: [0.47, 0.44], canvas_span: [0.12, 0.16] },
-        HardwareCardSpec { id: "ram".into(), hw_id: "ram".into(), label: "RAM (4x Vengeance)".into(), default_leds: 40, led_offset: 0, default_rate: 20.0, default_pos: [0.63, 0.44], canvas_span: [0.14, 0.24] },
+        HardwareCardSpec { id: "ram".into(), hw_id: "ram".into(), label: "RAM (4x Vengeance)".into(), default_leds: 40, led_offset: 0, default_rate: 30.0, default_pos: [0.63, 0.44], canvas_span: [0.14, 0.24] },
         HardwareCardSpec { id: "gpu".into(), hw_id: "gpu".into(), label: "GPU (RX 7800 XT)".into(), default_leds: 5, led_offset: 0, default_rate: 4.0, default_pos: [0.47, 0.76], canvas_span: [0.24, 0.08] },
         HardwareCardSpec { id: "pad".into(), hw_id: "pad".into(), label: "Controller (DualSense)".into(), default_leds: 1, led_offset: 0, default_rate: 30.0, default_pos: [0.16, 0.78], canvas_span: [0.10, 0.10] },
         HardwareCardSpec { id: "macropad".into(), hw_id: "macropad".into(), label: "0xCB 1337 (Makropad)".into(), default_leds: 12, led_offset: 0, default_rate: 25.0, default_pos: [0.80, 0.78], canvas_span: [0.14, 0.12] },
