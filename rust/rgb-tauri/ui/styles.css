@@ -111,12 +111,10 @@ html, body {
   pointer-events: none;
 }
 
-/* Das GIF hat denselben Grundton wie der Splash-Hintergrund; die Maske blendet die Ränder weich aus */
+/* Der Rand des GIFs ist fest auf den Splash-Hintergrund eingeblendet; keine CSS-Maske, damit die Wortmarke nicht abgedunkelt wird */
 .splash-anim {
   width: min(720px, 86vw);
   height: auto;
-  -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent 100%);
-  mask-image: radial-gradient(closest-side, #000 55%, transparent 100%);
   pointer-events: none;
 }
 
