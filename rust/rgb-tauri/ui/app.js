@@ -1924,8 +1924,8 @@ function renderSettingsModal() {
     infoGroup.innerHTML = `<div class="settings-group-title">Über Lumen</div>`;
     infoGroup.appendChild(mkRow("Installierte Version", "Open-Source RGB- &amp; Hardware-Steuerung (Rust + Tauri)", Object.assign(document.createElement("span"), { className: "mono", textContent: `v${appVersion || "?"}` })));
     infoGroup.appendChild(mkRow("Lizenz", "Open Source (siehe Repository)"));
-    infoGroup.appendChild(mkRow("Projektseite", "Quellcode, Releases &amp; Fehlermeldungen", mkLink("GitHub öffnen", "https://github.com/napium/SpectraSync")));
-    infoGroup.appendChild(mkRow("Neueste Version", "Alle Releases mit Changelog", mkLink("Releases öffnen", "https://github.com/napium/SpectraSync/releases")));
+    infoGroup.appendChild(mkRow("Projektseite", "Quellcode, Releases &amp; Fehlermeldungen", mkLink("GitHub öffnen", "https://github.com/napium/Lumen")));
+    infoGroup.appendChild(mkRow("Neueste Version", "Alle Releases mit Changelog", mkLink("Releases öffnen", "https://github.com/napium/Lumen/releases")));
     body.appendChild(infoGroup);
 
     const upd = { auto_check: true, interval_days: 7, last_check_unix: 0, ...(store.updates || {}) };

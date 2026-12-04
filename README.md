@@ -51,7 +51,7 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 
 ## Schnellstart (fertiges Release)
 
-Lade dir unter **[Releases](https://github.com/napium/SpectraSync/releases)** das passende Paket herunter:
+Lade dir unter **[Releases](https://github.com/napium/Lumen/releases)** das passende Paket herunter:
 - **Windows:** `Lumen.exe` (portabel) oder `Lumen_..._x64-setup.exe`
 - **Linux:** `Lumen_..._amd64.AppImage` (`chmod +x Lumen_*.AppImage && ./Lumen_*.AppImage`)
 - **macOS (Apple Silicon):** `Lumen_..._aarch64.dmg` (USB-HID-Geräte, Smart Home, Effekte, Audio-Visualizer & Screen-Sync – dafür einmalig die Berechtigung *Bildschirmaufnahme* erteilen; SMBus-RAM und AMD-GPU-I2C sind Windows-only)
@@ -100,7 +100,7 @@ sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
 Klone das Repository und starte den Hardware-Scanner (schreibt nichts auf die Hardware):
 
 ```powershell
-git clone https://github.com/napium/SpectraSync.git
+git clone https://github.com/napium/Lumen.git
 cd SpectraSync
 .\venv\Scripts\python.exe scripts\discover_hardware.py
 ```

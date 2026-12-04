@@ -246,7 +246,7 @@ pub fn generate_plan(
 
     let hw_json_str = serde_json::to_string(&specs).unwrap_or_else(|_| "[]".into());
     let gh_command = format!(
-        "gh workflow run forge.yml -R napium/SpectraSync -f app_name=\"{}\" -f fan_leds={}",
+        "gh workflow run forge.yml -R napium/Lumen -f app_name=\"{}\" -f fan_leds={}",
         app_name,
         fan_leds_per_fan * fan_count
     );

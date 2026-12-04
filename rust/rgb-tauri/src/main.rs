@@ -714,7 +714,7 @@ fn parse_semver(tag: &str) -> Option<(u32, u32, u32)> {
 async fn check_for_update() -> Result<UpdateCheckInfo, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        let resp = ureq::get("https://api.github.com/repos/napium/SpectraSync/releases/latest")
+        let resp = ureq::get("https://api.github.com/repos/napium/Lumen/releases/latest")
             .timeout(Duration::from_secs(4))
             .set("User-Agent", "Lumen")
             .set("Accept", "application/vnd.github+json")
@@ -725,7 +725,7 @@ async fn check_for_update() -> Result<UpdateCheckInfo, String> {
         let url = val
             .get("html_url")
             .and_then(|v| v.as_str())
-            .unwrap_or("https://github.com/napium/SpectraSync/releases/latest")
+            .unwrap_or("https://github.com/napium/Lumen/releases/latest")
             .to_string();
         let cur_v = parse_semver(&current).unwrap_or((0, 0, 0));
         let lat_v = parse_semver(&tag).unwrap_or((0, 0, 0));
