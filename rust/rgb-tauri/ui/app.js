@@ -925,9 +925,24 @@ function renderRoomNodeInspector(title, body) {
     )
   );
 
+  const nodeAnchorCur = getNodeAnchor(node);
   const posGroup = document.createElement("div");
   posGroup.className = "settings-group";
   posGroup.innerHTML = `<div class="settings-group-title">Position in der 2D-Ansicht (Sample-Punkt)</div>`;
+  const anchorField = document.createElement("div");
+  anchorField.className = "field";
+  anchorField.innerHTML = `<label><span>Verankert an (wandert mit)</span></label>`;
+  const anchorSel = document.createElement("select");
+  for (const a of ["room", "pc", "screen"]) {
+    const o = document.createElement("option");
+    o.value = a;
+    o.textContent = anchorLabel(a);
+    if (a === nodeAnchorCur) o.selected = true;
+    anchorSel.appendChild(o);
+  }
+  anchorSel.onchange = () => setNodeAnchor(node, anchorSel.value);
+  anchorField.appendChild(anchorSel);
+  posGroup.appendChild(anchorField);
   posGroup.appendChild(
     buildSlider(
       "X-Position (Links ↔ Rechts)",
@@ -2890,6 +2905,74 @@ function dockTarget(cx, cy, currentAnchor, W, H) {
   return "room";
 }
 
+function getNodeAnchor(node) {
+  const a = node.raw.anchor;
+  return a === "pc" || a === "screen" ? a : "room";
+}
+
+// Kartenposition eines Smart-Home-Knotens: Raum-Knoten nutzen die freie Canvas-Fläche (wie bisher),
+// verankerte Knoten liegen mit ihrem Mittelpunkt relativ zu PC-Gehäuse bzw. Monitor
+function roomNodeBox(node, bw, bh, W, H) {
+  const pos = node.sample_pos;
+  const anchor = getNodeAnchor(node);
+  if (anchor === "room") {
+    return {
+      x: Math.round(12 + Math.max(0, Math.min(1, pos[0])) * Math.max(0, W - bw - 24)),
+      y: Math.round(12 + Math.max(0, Math.min(1, pos[1])) * Math.max(0, H - bh - 24)),
+    };
+  }
+  const ar = anchorRect(anchor, W, H);
+  return {
+    x: Math.round(Math.max(12, Math.min(W - bw - 12, ar.x + pos[0] * ar.w - bw / 2))),
+    y: Math.round(Math.max(12, Math.min(H - bh - 12, ar.y + pos[1] * ar.h - bh / 2))),
+  };
+}
+
+// Gegenstück zu roomNodeBox: sample_pos aus der sichtbaren Kartenposition
+function roomNodePos(anchor, x, y, bw, bh, W, H) {
+  const raw = anchor === "room"
+    ? [
+        Math.max(0, Math.min(1, (x - 12) / Math.max(1, W - bw - 24))),
+        Math.max(0, Math.min(1, (y - 12) / Math.max(1, H - bh - 24))),
+      ]
+    : (() => {
+        const ar = anchorRect(anchor, W, H);
+        return [(x + bw / 2 - ar.x) / ar.w, (y + bh / 2 - ar.y) / ar.h];
+      })();
+  return [Number(raw[0].toFixed(3)), Number(raw[1].toFixed(3))];
+}
+
+// Kleine Anker-Marke (PC / MON) oben rechts auf einer Knotenkarte; liefert die belegte Breite
+function drawNodeAnchorTag(node, bx, by, bw) {
+  const info = ANCHOR_LABELS[getNodeAnchor(node)];
+  if (!info.tag) return 0;
+  ctx.save();
+  ctx.font = "700 8.5px 'Segoe UI', sans-serif";
+  const tagW = Math.round(ctx.measureText(info.tag).width) + 8;
+  const tx = bx + bw - tagW - 8;
+  ctx.globalAlpha = node.enabled ? 0.75 : 0.45;
+  ctx.fillStyle = "rgba(255,255,255,0.04)";
+  ctx.strokeStyle = info.color;
+  ctx.lineWidth = 1;
+  roundRect(ctx, tx, by + 6, tagW, 13, 6.5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = info.color;
+  ctx.fillText(info.tag, tx + 4, by + 15.5);
+  ctx.restore();
+  return tagW + 4;
+}
+
+async function setNodeAnchor(node, anchor) {
+  const r = roomNodeRects.find((n) => n.nodeType === node.nodeType && n.index === node.index);
+  if (!r) return;
+  node.raw.sample_pos = roomNodePos(anchor, r.x, r.y, r.w, r.h, wrap.clientWidth, wrap.clientHeight);
+  node.raw.anchor = anchor;
+  await saveRoomTarget(node.nodeType);
+  renderAll();
+  toast(`Verankert: ${anchorLabel(anchor)}`);
+}
+
 function drawPcCase(pc, hasRoom, active) {
   const edge = active ? "#7a6cf0" : (hasRoom ? "#343b52" : "#2a3042");
   ctx.save();
@@ -3027,7 +3110,7 @@ function drawCanvas(ts) {
   if (scrBtn) scrBtn.classList.toggle("active", screenVis);
   const hasRoom = hasSurroundingRoom(roomNodes);
   const pc = getPcBounds(W, H);
-  const dockTargetNow = dragState?.type === "card" ? dragState.dock : null;
+  const dockTargetNow = dragState?.type === "card" || dragState?.type === "roomNode" ? dragState.dock : null;
 
   // Kleiner Raum um das PC-Chassis (bei SmartHome, Nanoleaf oder externer Peripherie)
   if (hasRoom) {
@@ -3273,29 +3356,6 @@ function drawCanvas(ts) {
     deviceRects.push({ id: dev.id, x: bx, y: by, w: bw, h: bh, leds });
   }
 
-  // Beim Ziehen: Hinweis, woran die Karte andockt
-  if (dockTargetNow) {
-    const dr = deviceRects.find((r) => r.id === dragState.id);
-    if (dr) {
-      const text = uiLang === "en" ? `Docks to: ${anchorLabel(dockTargetNow)}` : `Dockt an: ${anchorLabel(dockTargetNow)}`;
-      ctx.save();
-      ctx.font = "600 10.5px 'Segoe UI', sans-serif";
-      const tw = Math.ceil(ctx.measureText(text).width) + 16;
-      const tx = Math.max(6, Math.min(W - tw - 6, dr.x + dr.w / 2 - tw / 2));
-      const ty = dr.y > 34 ? dr.y - 28 : dr.y + dr.h + 8;
-      const col = ANCHOR_LABELS[dockTargetNow].color;
-      ctx.fillStyle = "rgba(11, 14, 20, 0.94)";
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1.2;
-      roundRect(ctx, tx, ty, tw, 20, 10);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = col;
-      ctx.fillText(text, tx + 8, ty + 14);
-      ctx.restore();
-    }
-  }
-
   // Nanoleaf-Wandlayout & Smart-Home Raum-Nodes auf dem Canvas darstellen (wenn Module aktiv)
   const roomColors = latestPreview?.room_colors || {};
   roomNodeRects = [];
@@ -3318,8 +3378,7 @@ function drawCanvas(ts) {
 
     if (node.nodeType === "nanoleaf") {
       const bw = 134, bh = 104;
-      const bx = Math.round(12 + Math.max(0, Math.min(1, pos[0])) * Math.max(0, W - bw - 24));
-      const by = Math.round(12 + Math.max(0, Math.min(1, pos[1])) * Math.max(0, H - bh - 24));
+      const { x: bx, y: by } = roomNodeBox(node, bw, bh, W, H);
       ctx.save();
       ctx.fillStyle = node.enabled ? "rgba(13, 15, 21, 0.92)" : "rgba(13, 15, 21, 0.65)";
       ctx.strokeStyle = isSel ? "#8e7dff" : "#272c3b";
@@ -3327,9 +3386,10 @@ function drawCanvas(ts) {
       roundRect(ctx, bx, by, bw, bh, 8);
       ctx.fill();
       ctx.stroke();
+      const tagW = drawNodeAnchorTag(node, bx, by, bw);
       ctx.fillStyle = node.enabled ? "#d8dde7" : "#676e7b";
       ctx.font = "600 10.5px 'Segoe UI', sans-serif";
-      ctx.fillText(fitText(`Nanoleaf: ${node.label}`, bw - 16), bx + 8, by + 16);
+      ctx.fillText(fitText(`Nanoleaf: ${node.label}`, bw - 16 - tagW), bx + 8, by + 16);
       const panels = node.raw.panels || [];
       for (let pi = 0; pi < panels.length; pi++) {
         const p = panels[pi];
@@ -3346,8 +3406,7 @@ function drawCanvas(ts) {
       roomNodeRects.push({ ...node, x: bx, y: by, w: bw, h: bh });
     } else if (node.nodeType === "wled") {
       const bw = 156, bh = 58;
-      const bx = Math.round(12 + Math.max(0, Math.min(1, pos[0])) * Math.max(0, W - bw - 24));
-      const by = Math.round(12 + Math.max(0, Math.min(1, pos[1])) * Math.max(0, H - bh - 24));
+      const { x: bx, y: by } = roomNodeBox(node, bw, bh, W, H);
       ctx.save();
       ctx.fillStyle = node.enabled ? "rgba(13, 15, 21, 0.92)" : "rgba(13, 15, 21, 0.65)";
       ctx.strokeStyle = isSel ? "#8e7dff" : "#272c3b";
@@ -3355,10 +3414,11 @@ function drawCanvas(ts) {
       roundRect(ctx, bx, by, bw, bh, 8);
       ctx.fill();
       ctx.stroke();
+      const tagW = drawNodeAnchorTag(node, bx, by, bw);
 
       ctx.fillStyle = node.enabled ? "#d8dde7" : "#676e7b";
       ctx.font = "600 11px 'Segoe UI', sans-serif";
-      ctx.fillText(fitText(node.label, bw - 20), bx + 10, by + 17);
+      ctx.fillText(fitText(node.label, bw - 20 - tagW), bx + 10, by + 17);
       ctx.fillStyle = "#7f8796";
       ctx.font = "10px 'Segoe UI', sans-serif";
       const subTxt = node.enabled
@@ -3382,8 +3442,7 @@ function drawCanvas(ts) {
       roomNodeRects.push({ ...node, x: bx, y: by, w: bw, h: bh });
     } else {
       const bw = 148, bh = 54;
-      const bx = Math.round(12 + Math.max(0, Math.min(1, pos[0])) * Math.max(0, W - bw - 24));
-      const by = Math.round(12 + Math.max(0, Math.min(1, pos[1])) * Math.max(0, H - bh - 24));
+      const { x: bx, y: by } = roomNodeBox(node, bw, bh, W, H);
       const rgb = node.enabled && cols[0] ? cols[0] : null;
       const r = rgb ? rgb[0] : 38;
       const g = rgb ? rgb[1] : 42;
@@ -3397,6 +3456,7 @@ function drawCanvas(ts) {
       roundRect(ctx, bx, by, bw, bh, 8);
       ctx.fill();
       ctx.stroke();
+      const tagW = drawNodeAnchorTag(node, bx, by, bw);
 
       // Glühender Leuchten-Punkt
       const lx = bx + 20;
@@ -3410,7 +3470,7 @@ function drawCanvas(ts) {
 
       ctx.fillStyle = node.enabled ? "#d8dde7" : "#676e7b";
       ctx.font = "600 11px 'Segoe UI', sans-serif";
-      ctx.fillText(fitText(node.label, bw - 44), bx + 36, by + 23);
+      ctx.fillText(fitText(node.label, bw - 44 - tagW), bx + 36, by + 23);
 
       ctx.fillStyle = "#7f8796";
       ctx.font = "10px 'Segoe UI', sans-serif";
@@ -3421,6 +3481,31 @@ function drawCanvas(ts) {
       ctx.fillText(fitText(subTxt, bw - 44), bx + 36, by + 38);
       ctx.restore();
       roomNodeRects.push({ ...node, x: bx, y: by, w: bw, h: bh });
+    }
+  }
+
+  // Beim Ziehen: Hinweis, woran die Karte andockt
+  if (dockTargetNow) {
+    const dr = dragState.type === "card"
+      ? deviceRects.find((r) => r.id === dragState.id)
+      : roomNodeRects.find((n) => n.nodeType === dragState.nodeType && n.index === dragState.index);
+    if (dr) {
+      const text = uiLang === "en" ? `Docks to: ${anchorLabel(dockTargetNow)}` : `Dockt an: ${anchorLabel(dockTargetNow)}`;
+      ctx.save();
+      ctx.font = "600 10.5px 'Segoe UI', sans-serif";
+      const tw = Math.ceil(ctx.measureText(text).width) + 16;
+      const tx = Math.max(6, Math.min(W - tw - 6, dr.x + dr.w / 2 - tw / 2));
+      const ty = dr.y > 34 ? dr.y - 28 : dr.y + dr.h + 8;
+      const col = ANCHOR_LABELS[dockTargetNow].color;
+      ctx.fillStyle = "rgba(11, 14, 20, 0.94)";
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.2;
+      roundRect(ctx, tx, ty, tw, 20, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.fillText(text, tx + 8, ty + 14);
+      ctx.restore();
     }
   }
 
@@ -3532,7 +3617,7 @@ canvas.addEventListener("mousedown", (e) => {
     if (mx >= nr.x && mx <= nr.x + nr.w && my >= nr.y && my <= nr.y + nr.h) {
       scope = { kind: "smarthome", nodeType: nr.nodeType, index: nr.index };
       if (interactionMode === "move" && !e.shiftKey) {
-        dragState = { type: "roomNode", nodeType: nr.nodeType, index: nr.index, ox: mx - nr.x, oy: my - nr.y, w: nr.w, h: nr.h };
+        dragState = { type: "roomNode", nodeType: nr.nodeType, index: nr.index, ox: mx - nr.x, oy: my - nr.y, w: nr.w, h: nr.h, anchor: getNodeAnchor(nr), dock: getNodeAnchor(nr) };
       }
       renderAll();
       return;
@@ -3665,6 +3750,17 @@ canvas.addEventListener("contextmenu", (e) => {
       await saveRoomTarget(hitRoom.nodeType);
       renderAll();
     });
+    const nodeAnchor = getNodeAnchor(hitRoom);
+    const nodeAnchorHead = document.createElement("div");
+    nodeAnchorHead.className = "ctx-head";
+    nodeAnchorHead.style.marginTop = "4px";
+    nodeAnchorHead.textContent = "Verankern an";
+    ctxMenu.appendChild(nodeAnchorHead);
+    for (const a of ["pc", "screen", "room"]) {
+      if (a === "pc" && !showChassis && nodeAnchor !== "pc") continue;
+      if (a === "screen" && !isScreenVisible() && nodeAnchor !== "screen") continue;
+      addRoomItem(`${a === nodeAnchor ? "✓ " : ""}${anchorLabel(a)}`, () => setNodeAnchor(hitRoom, a));
+    }
     addRoomItem("Smart-Home-Einstellungen", async () => {
       settingsTab = hitRoom.nodeType === "nanoleaf" ? "nanoleaf" : "smarthome";
       openSettingsModal();
@@ -3679,7 +3775,7 @@ canvas.addEventListener("contextmenu", (e) => {
       renderAll();
     });
     ctxMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 200)}px`;
-    ctxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 160)}px`;
+    ctxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 300)}px`;
     ctxMenu.classList.remove("hidden");
     return;
   }
@@ -4025,7 +4121,7 @@ window.addEventListener("mousemove", (e) => {
       const SNAP_PX = 12;
       let bestX = SNAP_PX;
       let bestY = SNAP_PX;
-      for (const r of deviceRects) {
+      for (const r of [...deviceRects, ...roomNodeRects]) {
         if (starts[r.id]) continue;
         const ox = r.x + r.w / 2;
         const oy = r.y + r.h / 2;
@@ -4058,37 +4154,42 @@ window.addEventListener("mousemove", (e) => {
   } else if (dragState.type === "roomNode") {
     const W = wrap.clientWidth;
     const H = wrap.clientHeight;
-    let nx = Math.max(0, Math.min(1, (mx - dragState.ox - 12) / Math.max(1, W - dragState.w - 24)));
-    let ny = Math.max(0, Math.min(1, (my - dragState.oy - 12) / Math.max(1, H - dragState.h - 24)));
-    snapGuides = { x: null, y: null };
+    const bw = dragState.w;
+    const bh = dragState.h;
+    let nx = Math.max(12, Math.min(W - bw - 12, mx - dragState.ox));
+    let ny = Math.max(12, Math.min(H - bh - 12, my - dragState.oy));
+    snapGuides = { x: null, y: null, px: true };
     if (snapEnabled) {
-      for (const dev of devices) {
-        const other = getCanvasPos(dev);
-        if (Math.abs(nx - other[0]) < 0.015) {
-          nx = other[0];
-          snapGuides.x = nx;
+      const SNAP_PX = 12;
+      let bestX = SNAP_PX;
+      let bestY = SNAP_PX;
+      const cx0 = nx + bw / 2;
+      const cy0 = ny + bh / 2;
+      const others = [
+        ...deviceRects,
+        ...roomNodeRects.filter((n) => !(n.nodeType === dragState.nodeType && n.index === dragState.index)),
+      ];
+      for (const r of others) {
+        const ox = r.x + r.w / 2;
+        const oy = r.y + r.h / 2;
+        if (Math.abs(cx0 - ox) < bestX) {
+          bestX = Math.abs(cx0 - ox);
+          snapGuides.x = ox;
         }
-        if (Math.abs(ny - other[1]) < 0.018) {
-          ny = other[1];
-          snapGuides.y = ny;
-        }
-      }
-      for (const nr of roomNodeRects) {
-        if (nr.nodeType === dragState.nodeType && nr.index === dragState.index) continue;
-        const other = nr.sample_pos;
-        if (Math.abs(nx - other[0]) < 0.015) {
-          nx = other[0];
-          snapGuides.x = nx;
-        }
-        if (Math.abs(ny - other[1]) < 0.018) {
-          ny = other[1];
-          snapGuides.y = ny;
+        if (Math.abs(cy0 - oy) < bestY) {
+          bestY = Math.abs(cy0 - oy);
+          snapGuides.y = oy;
         }
       }
+      if (snapGuides.x !== null) nx = Math.max(12, Math.min(W - bw - 12, snapGuides.x - bw / 2));
+      if (snapGuides.y !== null) ny = Math.max(12, Math.min(H - bh - 12, snapGuides.y - bh / 2));
     }
     const target = getRoomNodes().find((n) => n.nodeType === dragState.nodeType && n.index === dragState.index);
     if (target) {
-      target.raw.sample_pos = [Number(nx.toFixed(3)), Number(ny.toFixed(3))];
+      const anchor = dockTarget(nx + bw / 2, ny + bh / 2, dragState.anchor, W, H);
+      dragState.dock = anchor;
+      target.raw.anchor = anchor;
+      target.raw.sample_pos = roomNodePos(anchor, nx, ny, bw, bh, W, H);
     }
   } else if (dragState.type === "marquee") {
     dragState.x1 = mx;

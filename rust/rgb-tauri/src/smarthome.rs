@@ -1,6 +1,6 @@
 use crate::engine::Engine;
 use crate::logger;
-use crate::state::{map_pos_to_screen, EffectConfig};
+use crate::state::{map_pos_to_screen, node_effect_pos, EffectConfig};
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::{parse_color, scale, Rgb};
@@ -253,7 +253,11 @@ pub fn start_worker(eng: Arc<Engine>) {
                     if eid.is_empty() {
                         continue;
                     }
-                    let c = if ent.enabled { sample(ent.sample_pos, &ent.group, ent.brightness) } else { (0, 0, 0) };
+                    let c = if ent.enabled {
+                        sample(node_effect_pos(&ent.anchor, ent.sample_pos, screen_box), &ent.group, ent.brightness)
+                    } else {
+                        (0, 0, 0)
+                    };
                     preview_updates.insert(format!("ha:{eid}"), vec![[c.0, c.1, c.2]]);
                 }
 
@@ -262,7 +266,11 @@ pub fn start_worker(eng: Arc<Engine>) {
                     if ip.is_empty() {
                         continue;
                     }
-                    let c = if y.enabled { sample(y.sample_pos, &y.group, y.brightness) } else { (0, 0, 0) };
+                    let c = if y.enabled {
+                        sample(node_effect_pos(&y.anchor, y.sample_pos, screen_box), &y.group, y.brightness)
+                    } else {
+                        (0, 0, 0)
+                    };
                     preview_updates.insert(format!("yeelight:{ip}"), vec![[c.0, c.1, c.2]]);
                 }
 
@@ -275,9 +283,10 @@ pub fn start_worker(eng: Arc<Engine>) {
                     let n = w.led_count.clamp(1, 300);
                     let mut cols = Vec::with_capacity(n);
                     if w.enabled {
+                        let base = node_effect_pos(&w.anchor, w.sample_pos, screen_box);
                         for i in 0..n {
-                            let x = (w.sample_pos[0] + ((i as f32 / n.max(1) as f32) - 0.5) * 0.4).clamp(0.0, 1.0);
-                            cols.push(sample([x, w.sample_pos[1]], &w.group, w.brightness));
+                            let x = (base[0] + ((i as f32 / n.max(1) as f32) - 0.5) * 0.4).clamp(0.0, 1.0);
+                            cols.push(sample([x, base[1]], &w.group, w.brightness));
                         }
                         if let Some(ref sock) = udp {
                             send_wled_ddp(sock, host, &cols);
@@ -318,7 +327,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                             if fail_cooldown.get(&ck).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
                                 continue;
                             }
-                            let c = sample(ent.sample_pos, &ent.group, ent.brightness);
+                            let c = sample(node_effect_pos(&ent.anchor, ent.sample_pos, screen_box), &ent.group, ent.brightness);
                             let prev = last_ha_sent.get(&ent.entity_id).copied();
                             if prev.is_none_or(|p| rgb_diff(p, c) >= 12 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
                                 match send_ha_rgb(&cfg.ha_url, &cfg.ha_token, &ent.entity_id, c) {
@@ -343,7 +352,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         if fail_cooldown.get(&ck).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
                             continue;
                         }
-                        let c = sample(y.sample_pos, &y.group, y.brightness);
+                        let c = sample(node_effect_pos(&y.anchor, y.sample_pos, screen_box), &y.group, y.brightness);
                         let prev = last_yee_sent.get(&y.ip).copied();
                         if prev.is_none_or(|p| rgb_diff(p, c) >= 10 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
                             match send_yeelight_tcp(&mut yee_pool, &y.ip, c) {

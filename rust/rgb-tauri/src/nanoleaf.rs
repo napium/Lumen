@@ -1,6 +1,6 @@
 use crate::engine::Engine;
 use crate::logger;
-use crate::state::{map_pos_to_screen, NanoleafDeviceConfig, NanoleafPanel};
+use crate::state::{map_pos_to_screen, node_effect_pos, NanoleafDeviceConfig, NanoleafPanel};
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::{parse_color, scale, Rgb};
@@ -144,6 +144,7 @@ pub fn pair_and_load(ip: &str, token: Option<&str>) -> Result<NanoleafDeviceConf
         brightness: 200,
         group: String::new(),
         sample_pos: [0.5, 0.25],
+        anchor: None,
         panels,
     })
 }
@@ -212,12 +213,13 @@ pub fn start_worker(eng: Arc<Engine>) {
                     let br = ((eff_cfg.brightness as u16 * nd.brightness as u16) / 255) as u8;
                     let mut pcols = Vec::with_capacity(nd.panels.len());
                     let mut frame = Vec::with_capacity(nd.panels.len());
+                    let base = node_effect_pos(&nd.anchor, nd.sample_pos, screen_box);
                     for p in &nd.panels {
                         let rgb = if stealth {
                             (0, 0, 0)
                         } else if let Some(fx) = fx_opt {
-                            let raw_x = (nd.sample_pos[0] + (p.x - 0.5) * 0.35).clamp(0.0, 1.0);
-                            let raw_y_canvas = (nd.sample_pos[1] + (p.y - 0.5) * 0.30).clamp(0.0, 1.0);
+                            let raw_x = (base[0] + (p.x - 0.5) * 0.35).clamp(0.0, 1.0);
+                            let raw_y_canvas = (base[1] + (p.y - 0.5) * 0.30).clamp(0.0, 1.0);
                             let (x0, y0) = if eff_cfg.effect == "ambilight" {
                                 map_pos_to_screen([raw_x, raw_y_canvas], screen_box)
                             } else {

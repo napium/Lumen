@@ -20,7 +20,7 @@ use smarthome::HaLightInfo;
 use state::{
     export_card_specs, AutomationSettings, CoolingSettings, EffectConfig, HardwareSettings,
     ModuleConfig, NanoleafDeviceConfig, NanoleafSettings, PluginsSettings, Profile, ProfileStore,
-    SmartHomeSettings, UpdateSettings, WindowBounds,
+    sanitize_anchor, SmartHomeSettings, UpdateSettings, WindowBounds,
 };
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -575,7 +575,10 @@ fn set_modules(state: State<'_, AppHandleState>, modules: ModuleConfig) -> Resul
 }
 
 #[tauri::command]
-fn set_smarthome_settings(state: State<'_, AppHandleState>, smarthome: SmartHomeSettings) -> Result<ProfileStore, String> {
+fn set_smarthome_settings(state: State<'_, AppHandleState>, mut smarthome: SmartHomeSettings) -> Result<ProfileStore, String> {
+    smarthome.ha_entities.iter_mut().for_each(|t| sanitize_anchor(&mut t.anchor));
+    smarthome.yeelights.iter_mut().for_each(|t| sanitize_anchor(&mut t.anchor));
+    smarthome.wleds.iter_mut().for_each(|t| sanitize_anchor(&mut t.anchor));
     {
         let mut st = state.engine.store.write().unwrap();
         st.smarthome = smarthome;
@@ -615,7 +618,8 @@ fn get_aio_telemetry(state: State<'_, AppHandleState>) -> Option<AioTelemetry> {
 }
 
 #[tauri::command]
-fn set_nanoleaf_settings(state: State<'_, AppHandleState>, nanoleaf: NanoleafSettings) -> Result<ProfileStore, String> {
+fn set_nanoleaf_settings(state: State<'_, AppHandleState>, mut nanoleaf: NanoleafSettings) -> Result<ProfileStore, String> {
+    nanoleaf.devices.iter_mut().for_each(|d| sanitize_anchor(&mut d.anchor));
     {
         let mut st = state.engine.store.write().unwrap();
         st.nanoleaf = nanoleaf;

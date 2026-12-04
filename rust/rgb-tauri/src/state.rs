@@ -201,6 +201,18 @@ pub fn device_effect_pos(anchor: &str, pos: [f32; 2], screen_box: Option<[f32; 4
     [raw[0] - raw[2] * 0.5 + pos[0] * raw[2], raw[1] - raw[3] * 0.5 + pos[1] * raw[3]]
 }
 
+/// Effekt-Position eines Smart-Home-Knotens (HA, Yeelight, WLED, Nanoleaf); ohne Anker gilt der Raum
+pub fn node_effect_pos(anchor: &Option<String>, pos: [f32; 2], screen_box: Option<[f32; 4]>) -> [f32; 2] {
+    device_effect_pos(anchor.as_deref().unwrap_or("room"), pos, screen_box)
+}
+
+/// Unbekannte Anker-Werte (z. B. aus der UI) verwerfen
+pub fn sanitize_anchor(anchor: &mut Option<String>) {
+    if !matches!(anchor.as_deref(), Some("pc" | "screen" | "room")) {
+        *anchor = None;
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct Profile {
@@ -409,8 +421,10 @@ pub struct HaEntityTarget {
     pub enabled: bool,
     pub brightness: u8,
     pub group: String,
-    /// Canvas X/Y-Sampling-Position (0..1)
+    /// Canvas X/Y-Sampling-Position (0..1), relativ zum Anker-Bereich
     pub sample_pos: [f32; 2],
+    /// "pc" | "screen" | "room" (None = Raum)
+    pub anchor: Option<String>,
 }
 
 impl Default for HaEntityTarget {
@@ -422,6 +436,7 @@ impl Default for HaEntityTarget {
             brightness: 255,
             group: String::new(),
             sample_pos: [0.5, 0.5],
+            anchor: None,
         }
     }
 }
@@ -435,6 +450,7 @@ pub struct YeelightTarget {
     pub brightness: u8,
     pub group: String,
     pub sample_pos: [f32; 2],
+    pub anchor: Option<String>,
 }
 
 impl Default for YeelightTarget {
@@ -446,6 +462,7 @@ impl Default for YeelightTarget {
             brightness: 255,
             group: String::new(),
             sample_pos: [0.5, 0.5],
+            anchor: None,
         }
     }
 }
@@ -460,6 +477,7 @@ pub struct WledTarget {
     pub brightness: u8,
     pub group: String,
     pub sample_pos: [f32; 2],
+    pub anchor: Option<String>,
 }
 
 impl Default for WledTarget {
@@ -472,6 +490,7 @@ impl Default for WledTarget {
             brightness: 255,
             group: String::new(),
             sample_pos: [0.5, 0.2],
+            anchor: None,
         }
     }
 }
@@ -559,6 +578,7 @@ pub struct NanoleafDeviceConfig {
     pub brightness: u8,
     pub group: String,
     pub sample_pos: [f32; 2],
+    pub anchor: Option<String>,
     pub panels: Vec<NanoleafPanel>,
 }
 
@@ -573,6 +593,7 @@ impl Default for NanoleafDeviceConfig {
             brightness: 200,
             group: String::new(),
             sample_pos: [0.5, 0.25],
+            anchor: None,
             panels: Vec::new(),
         }
     }
@@ -918,6 +939,24 @@ mod tests {
         assert!((p[0] - 0.5).abs() < 1e-6 && (p[1] - 0.2).abs() < 1e-6);
         let corner = device_effect_pos("screen", [0.0, 0.0], sb);
         assert!((corner[0] - 0.3).abs() < 1e-6 && (corner[1] - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn smarthome_nodes_default_to_room_and_follow_monitor() {
+        let legacy: HaEntityTarget = serde_json::from_str(r#"{"entity_id":"light.x","sample_pos":[0.2,0.3]}"#).unwrap();
+        assert_eq!(legacy.anchor, None);
+        let sb = Some([0.5, 0.2, 0.4, 0.2]);
+        assert_eq!(node_effect_pos(&legacy.anchor, legacy.sample_pos, sb), [0.2, 0.3]);
+        let on_screen = Some("screen".to_string());
+        let p = node_effect_pos(&on_screen, [0.5, 0.5], sb);
+        assert!((p[0] - 0.5).abs() < 1e-6 && (p[1] - 0.2).abs() < 1e-6);
+
+        let mut bogus = Some("desk".to_string());
+        sanitize_anchor(&mut bogus);
+        assert_eq!(bogus, None);
+        let mut pc = Some("pc".to_string());
+        sanitize_anchor(&mut pc);
+        assert_eq!(pc.as_deref(), Some("pc"));
     }
 
     #[test]

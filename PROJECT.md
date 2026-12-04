@@ -180,7 +180,7 @@ Wir verfolgen einen zweistufigen Ansatz:
 * **Tauri-UI (`rust\rgb-tauri\ui\`):** Hardware-Studio Dark Mode im 3-Spalten-Layout:
   * Header: Profil-Switcher + Profil-Verwaltung (Duplizieren, Umbenennen, Löschen, JSON-Import/Export), Undo/Redo (`Strg+Z`/`Strg+Y`), Einstellungen-Modal (Autostart, Auto-Audio Pro, Regeln, API, `hardware.json`-Export).
   * Linke Sidebar: Geräte mit SVG-Icons, animierten Switches, Kalibrierung (Gamma/Weißabgleich) & Gruppenverwaltung.
-  * Mitte: Interaktiver 2D-HTML5-Canvas mit echten Hardware-Silhouetten, PC-Gehäuse-Kontur, Geräte-Anker (Karten docken an PC-Gehäuse, Monitor oder Raum an und wandern mit), Snap-Ausrichtung, Zoom/Pan und Hover-Test-Blitz.
+  * Mitte: Interaktiver 2D-HTML5-Canvas mit echten Hardware-Silhouetten, PC-Gehäuse-Kontur, Anker (Hardware-Karten und Smart-Home-Lampen docken an PC-Gehäuse, Monitor oder Raum an und wandern mit), Snap-Ausrichtung, Zoom/Pan und Hover-Test-Blitz.
   * Rechte Sidebar: Effekt-Karten-Grid, Multi-Stop-Gradient-Editor, Compositor-Overlay-Ebene und Offline-Hardware-Beleuchtung.
   * Footer: klickbarer Diagnose- & Log-Button, 16-Band-Audio-Equalizer und Telemetrie-Balken (die FPS-Anzeige wurde entfernt).
   * Canvas: runde Lüfter, verschieb-/skalierbares PC-Chassis, dynamischer Raum für Smart-Home/Peripherie, Monitor-Zone für Screen-Sync (`screen_box`), Mehrfachauswahl und Gruppen-Drag&Drop.
