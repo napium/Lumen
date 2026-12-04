@@ -155,7 +155,7 @@ Hier lassen sich optionale Subsysteme komplett abschalten (deaktivierte Module s
 
 ## 5. H150i Cooling & Lüfterkurven
 
-*(Sichtbar, wenn das Modul **H150i Cooling & Lüfterkurven** aktiv ist; erfordert eine verbundene CoolIT/Platinum-AIO wie die Corsair H150i RGB PRO XT.)*
+*(Sichtbar im Lüfter-Fenster (Icon links neben dem Zahnrad), wenn das Modul **H150i Cooling & Lüfterkurven** aktiv ist; erfordert eine verbundene CoolIT/Platinum-AIO wie die Corsair H150i RGB PRO XT.)*
 
 - **Live-Telemetrie:** Zeigt aktuelle Wassertemperatur (`°C`), Pumpendrehzahl (`RPM`) und die 3 Lüfterkanäle (`RPM`).
 - **Pumpenmodus:** `Leise`, `Ausbalanciert` oder `Extrem`.
