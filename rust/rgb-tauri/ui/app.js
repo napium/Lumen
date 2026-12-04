@@ -513,6 +513,7 @@ function renderSidebarLeft() {
     const sw = document.createElement("label");
     sw.className = "switch";
     sw.title = "Gerät an/aus";
+    sw.dataset.swKey = dev.id;
     sw.onclick = (e) => e.stopPropagation();
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
@@ -620,6 +621,7 @@ function renderSidebarLeft() {
       const sw = document.createElement("label");
       sw.className = "switch";
       sw.title = "Leuchte an/aus";
+      sw.dataset.swKey = node.previewKey;
       sw.onclick = (e) => e.stopPropagation();
       const toggle = document.createElement("input");
       toggle.type = "checkbox";
@@ -4972,6 +4974,38 @@ function dismissSplash() {
 document.getElementById("splash-screen")?.addEventListener("click", dismissSplash);
 setTimeout(dismissSplash, SPLASH_DURATION_MS);
 
+// Die Seitenleiste wird nach dem Umschalten neu aufgebaut; die Schalter-Animation wird deshalb
+// auf dem neuen Element nachgespielt (mit negativem Delay, damit sie nahtlos weiterläuft).
+function initSwitchAnimator() {
+  const SPAN_MS = 600;
+  let last = null;
+  document.addEventListener("change", (e) => {
+    const sw = e.target && e.target.closest ? e.target.closest(".switch[data-sw-key]") : null;
+    if (sw) last = { key: sw.dataset.swKey, on: e.target.checked, t: performance.now() };
+  }, true);
+  const list = document.getElementById("device-list");
+  if (!list) return;
+  new MutationObserver(() => {
+    if (!last) return;
+    const elapsed = performance.now() - last.t;
+    if (elapsed > SPAN_MS) { last = null; return; }
+    for (const sw of list.querySelectorAll(".switch[data-sw-key]")) {
+      if (sw.dataset.swKey !== last.key || sw.classList.contains("sw-play-on") || sw.classList.contains("sw-play-off")) continue;
+      const input = sw.querySelector("input");
+      if (!input || input.checked !== last.on) continue;
+      sw.style.setProperty("--sw-d", `${-Math.round(elapsed)}ms`);
+      sw.classList.add(last.on ? "sw-play-on" : "sw-play-off");
+      const clear = (ev) => {
+        if (!ev.animationName.startsWith("sw-thumb")) return;
+        sw.removeEventListener("animationend", clear);
+        sw.classList.remove("sw-play-on", "sw-play-off");
+        sw.style.removeProperty("--sw-d");
+      };
+      sw.addEventListener("animationend", clear);
+    }
+  }).observe(list, { childList: true, subtree: true });
+}
+
 // --- Initialisierung & 30-FPS-Preview-Stream ---
 
 async function init() {
@@ -5114,6 +5148,7 @@ async function init() {
     renderAll();
   });
 
+  initSwitchAnimator();
   applyLanguage();
   setTimeout(maybeAutoCheckUpdates, 2500);
   setInterval(maybeAutoCheckUpdates, 3600 * 1000);

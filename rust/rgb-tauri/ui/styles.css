@@ -396,13 +396,25 @@ input[type="number"] {
   color: #ffa9b6;
 }
 
-/* Animierter Switch */
+/* Lumen-Switches
+   Gilt für .switch (Seitenleiste) und für native Checkboxen in Einstellungen/Chips/Listen.
+   Umschalten: gefederter Daumen, Verlauf füllt sich, Ring-Impuls. Keine Dauer-Animationen (spart CPU). */
+:root {
+  --sw-w: 34px;
+  --sw-h: 18px;
+  --sw-thumb: 12px;
+  --sw-travel: 16px;
+  --sw-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --sw-glow: 0 0 10px rgba(122, 92, 255, 0.45), 0 0 18px rgba(33, 200, 255, 0.14);
+}
+
 .switch {
   position: relative;
   display: inline-flex;
   align-items: center;
   cursor: pointer;
   flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .switch input {
@@ -412,37 +424,191 @@ input[type="number"] {
   height: 0;
 }
 
-.switch-track {
-  width: 30px;
-  height: 16px;
-  border-radius: 999px;
-  background: #232838;
-  border: 1px solid var(--border-strong);
+/* Track */
+.switch-track,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
   position: relative;
-  transition: background 0.16s ease, border-color 0.16s ease;
+  display: inline-block;
+  flex-shrink: 0;
+  width: var(--sw-w);
+  height: var(--sw-h);
+  margin: 0;
+  border-radius: 999px;
+  background: #171a25;
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.3s ease, background 0.2s ease;
 }
 
-.switch-track::after {
+/* Verlaufsschicht (füllt sich beim Einschalten) */
+.switch-track::before,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  background: var(--grad-diag);
+  opacity: 0;
+  transform: scale(0.85);
+  transition: opacity 0.25s ease, transform 0.32s ease;
+}
+
+/* Daumen */
+.switch-track::after,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]::after {
   content: "";
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--muted);
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease;
+  width: var(--sw-thumb);
+  height: var(--sw-thumb);
+  border-radius: 999px;
+  background: #8a92a8;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  transition: transform 0.38s var(--sw-spring), width 0.18s ease, background 0.2s ease, box-shadow 0.25s ease;
 }
 
-.switch input:checked + .switch-track {
-  background: var(--grad-diag);
+/* Hover */
+.switch:hover .switch-track,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:hover {
+  border-color: var(--accent-line);
+}
+
+.switch:hover .switch-track::after,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:hover::after {
+  background: #b9bfd2;
+}
+
+/* Gedrückt: Daumen dehnt sich */
+.switch:active .switch-track::after,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:active::after {
+  width: calc(var(--sw-thumb) + 4px);
+}
+
+/* An */
+.switch input:checked + .switch-track,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:checked {
   border-color: rgba(170, 155, 255, 0.7);
-  box-shadow: 0 0 8px rgba(122, 92, 255, 0.4);
+  box-shadow: var(--sw-glow);
 }
 
-.switch input:checked + .switch-track::after {
-  transform: translateX(14px);
+.switch input:checked + .switch-track::before,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:checked::before {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.switch input:checked + .switch-track::after,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:checked::after {
+  transform: translateX(var(--sw-travel));
   background: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.6), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.switch:hover input:checked + .switch-track,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:checked:hover {
+  box-shadow: 0 0 14px rgba(122, 92, 255, 0.6), 0 0 22px rgba(33, 200, 255, 0.2);
+}
+
+.switch:active input:checked + .switch-track::after,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:checked:active::after {
+  transform: translateX(calc(var(--sw-travel) - 4px));
+}
+
+/* Fokus / deaktiviert */
+.switch input:focus-visible + .switch-track,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch input:disabled + .switch-track,
+:is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.toggle-chip {
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.toggle-chip:has(> input:checked) {
+  color: var(--text);
+  border-color: var(--accent-line);
+}
+
+/* Einmal-Animation nach Neuaufbau der Seitenleiste (per JS gesetzt, siehe initSwitchAnimator) */
+.switch.sw-play-on .switch-track {
+  animation: sw-ring-on 0.55s ease-out var(--sw-d, 0ms) 1;
+}
+
+.switch.sw-play-on .switch-track::before {
+  animation: sw-fill-in 0.4s ease-out var(--sw-d, 0ms) 1;
+}
+
+.switch.sw-play-on .switch-track::after {
+  animation: sw-thumb-on 0.45s ease-out var(--sw-d, 0ms) 1;
+}
+
+.switch.sw-play-off .switch-track {
+  animation: sw-ring-off 0.45s ease-out var(--sw-d, 0ms) 1;
+}
+
+.switch.sw-play-off .switch-track::before {
+  animation: sw-fill-out 0.3s ease-in var(--sw-d, 0ms) 1;
+}
+
+.switch.sw-play-off .switch-track::after {
+  animation: sw-thumb-off 0.45s ease-out var(--sw-d, 0ms) 1;
+}
+
+@keyframes sw-ring-on {
+  from { box-shadow: 0 0 0 0 rgba(142, 125, 255, 0.6), var(--sw-glow); }
+  to { box-shadow: 0 0 0 9px rgba(142, 125, 255, 0), var(--sw-glow); }
+}
+
+@keyframes sw-ring-off {
+  from { box-shadow: 0 0 0 0 rgba(130, 138, 160, 0.4), inset 0 1px 3px rgba(0, 0, 0, 0.55); }
+  to { box-shadow: 0 0 0 7px rgba(130, 138, 160, 0), inset 0 1px 3px rgba(0, 0, 0, 0.55); }
+}
+
+@keyframes sw-fill-in {
+  from { opacity: 0; transform: scale(0.4); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes sw-fill-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.85); }
+}
+
+@keyframes sw-thumb-on {
+  0% { transform: translateX(0) scaleX(1); }
+  40% { transform: translateX(18px) scaleX(1.3); }
+  70% { transform: translateX(15px) scaleX(0.95); }
+  100% { transform: translateX(var(--sw-travel)) scaleX(1); }
+}
+
+@keyframes sw-thumb-off {
+  0% { transform: translateX(var(--sw-travel)) scaleX(1); }
+  40% { transform: translateX(-2px) scaleX(1.3); }
+  70% { transform: translateX(1px) scaleX(0.95); }
+  100% { transform: translateX(0) scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-track,
+  .switch-track::before,
+  .switch-track::after,
+  :is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"],
+  :is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]::before,
+  :is(.settings-row, .toggle-chip, .hw-override-head) > input[type="checkbox"]::after {
+    transition-duration: 0.01ms !important;
+    animation: none !important;
+  }
 }
 
 .toggle-chip {
@@ -1204,14 +1370,6 @@ input[type="range"]::-webkit-slider-thumb:hover {
   font-size: 11px;
   color: var(--dim);
   line-height: 1.35;
-}
-
-.settings-row input[type="checkbox"] {
-  accent-color: var(--c-violet);
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-  cursor: pointer;
 }
 
 .settings-actions-row {
