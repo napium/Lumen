@@ -321,7 +321,9 @@ Hilfswerkzeug, um eine maßgeschneiderte SpectraSync-Version für einen anderen 
 ## 9. Konfigurationsdateien, Logs & Fehlerbehebung
 
 ### Wichtige Dateien (neben der `.exe`)
-SpectraSync sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die übergeordneten Ordner; die übrigen Dateien liegen im selben Ordner. Es wird nichts in `%AppData%` abgelegt – zum Umziehen reicht es, die Dateien mitzunehmen.
+SpectraSync sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die übergeordneten Ordner; die übrigen Dateien liegen im selben Ordner. Unter Windows wird nichts in `%AppData%` abgelegt – zum Umziehen reicht es, die Dateien mitzunehmen.
+
+**macOS / Linux:** Findet SpectraSync keine bestehende Konfiguration, legt es alle Dateien in einem beschreibbaren Nutzerordner an (macOS: `~/Library/Application Support/SpectraSync/`, Linux: `~/.config/SpectraSync/`), da App-Bundles, DMG und AppImage schreibgeschützt sind.
 
 | Datei | Inhalt |
 | :--- | :--- |

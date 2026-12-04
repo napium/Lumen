@@ -33,7 +33,23 @@ impl Default for Config {
     }
 }
 
-/// Sucht rgb_config.json neben der Binary und in den Elternordnern, sonst im Arbeitsverzeichnis.
+/// Beschreibbares Nutzerverzeichnis für macOS/Linux (App-Bundles, DMG und AppImage sind schreibgeschützt).
+#[cfg(not(windows))]
+fn user_data_dir() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let dir = if cfg!(target_os = "macos") {
+        home.join("Library").join("Application Support").join("SpectraSync")
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".config"))
+            .join("SpectraSync")
+    };
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir)
+}
+
+/// Sucht rgb_config.json neben der Binary und in den Elternordnern; sonst Nutzerverzeichnis (macOS/Linux) bzw. Arbeitsverzeichnis (Windows).
 pub fn config_path() -> PathBuf {
     if let Ok(p) = std::env::var("RGB_CONFIG") {
         return p.into();
@@ -46,6 +62,10 @@ pub fn config_path() -> PathBuf {
             return c;
         }
         dir = d.parent().map(|p| p.to_path_buf());
+    }
+    #[cfg(not(windows))]
+    if let Some(d) = user_data_dir() {
+        return d.join("rgb_config.json");
     }
     PathBuf::from("rgb_config.json")
 }
