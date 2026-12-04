@@ -336,6 +336,7 @@ pub struct Engine {
     test_results: Mutex<HashMap<String, (u64, Result<(), String>)>>,
     test_cond: Condvar,
     pub aio_telemetry: RwLock<Option<AioTelemetry>>,
+    pub board_fans: RwLock<Option<rgb_core::superio::SuperIoSnapshot>>,
     cooling_seq: AtomicU64,
     cooling_result: Mutex<(u64, Result<(), String>)>,
     cooling_cond: Condvar,
@@ -483,6 +484,7 @@ impl Engine {
             test_results: Mutex::new(HashMap::new()),
             test_cond: Condvar::new(),
             aio_telemetry: RwLock::new(None),
+            board_fans: RwLock::new(None),
             cooling_seq: AtomicU64::new(0),
             cooling_result: Mutex::new((0, Ok(()))),
             cooling_cond: Condvar::new(),
@@ -505,6 +507,14 @@ impl Engine {
 
         let mut handles = Vec::new();
         let t0 = Instant::now();
+
+        // Mainboard-Lüfter (Super-I/O): Messwerte lesen und optional Kurven anwenden
+        {
+            let eng = engine.clone();
+            if let Ok(h) = std::thread::Builder::new().name("rgb-boardfans".into()).spawn(move || board_fan_worker(eng)) {
+                handles.push(h);
+            }
+        }
 
         // Überwachungs-Thread: Auto-Audio, Power/Lock-Stealth, Regel-Engine & METRICS-Bedarf
         {
@@ -1992,6 +2002,79 @@ impl Engine {
             let _ = h.join();
         }
     }
+}
+
+fn curve_duty(points: &[[u8; 2]], x: f32) -> u8 {
+    let mut p: Vec<[u8; 2]> = points.to_vec();
+    p.sort_by_key(|a| a[0]);
+    let (Some(first), Some(last)) = (p.first(), p.last()) else { return 100 };
+    if x <= first[0] as f32 {
+        return first[1];
+    }
+    if x >= last[0] as f32 {
+        return last[1];
+    }
+    for w in p.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if x <= b[0] as f32 {
+            let span = (b[0] as f32 - a[0] as f32).max(1.0);
+            let t = (x - a[0] as f32) / span;
+            return (a[1] as f32 + (b[1] as f32 - a[1] as f32) * t).round().clamp(0.0, 100.0) as u8;
+        }
+    }
+    last[1]
+}
+
+fn board_fan_worker(eng: Arc<Engine>) {
+    use rgb_core::superio::{SuperIo, MIN_DUTY_PCT};
+    std::thread::sleep(Duration::from_secs(3));
+    let Ok(mut io) = SuperIo::open() else { return };
+    let mut applied: Vec<Option<u8>> = vec![None; io.fan_count()];
+    while !eng.stop.load(Ordering::Relaxed) {
+        let cfg = eng.store.read().unwrap().board_fans.clone();
+        if cfg.enabled || eng.ui_visible.load(Ordering::Relaxed) {
+            if let Ok(snap) = io.snapshot() {
+                if cfg.enabled {
+                    for i in 0..applied.len() {
+                        let fan = cfg.fans.get(i).cloned().unwrap_or_default();
+                        let target = match fan.mode.as_str() {
+                            "fixed" => Some(fan.fixed_duty),
+                            "curve" => {
+                                let val = match fan.source.as_str() {
+                                    "liquid" => Some(METRICS.liquid()).filter(|v| *v > 0.0),
+                                    "cpu" => Some(METRICS.cpu()),
+                                    "gpu" => Some(METRICS.gpu()),
+                                    s => s.strip_prefix("temp").and_then(|n| n.parse::<usize>().ok()).and_then(|n| snap.temps.get(n).copied().flatten()),
+                                };
+                                // Fehlt der Sensor, lieber volle Drehzahl
+                                Some(val.map_or(100, |v| curve_duty(&fan.points, v)))
+                            }
+                            _ => None,
+                        };
+                        match target {
+                            Some(t) => {
+                                let t = t.clamp(MIN_DUTY_PCT, 100);
+                                if applied[i] != Some(t) && io.set_manual(i, t).is_ok() {
+                                    applied[i] = Some(t);
+                                }
+                            }
+                            None if applied[i].is_some() => {
+                                io.restore(i);
+                                applied[i] = None;
+                            }
+                            None => {}
+                        }
+                    }
+                } else if applied.iter().any(Option::is_some) {
+                    io.restore_all();
+                    applied.iter_mut().for_each(|a| *a = None);
+                }
+                *eng.board_fans.write().unwrap() = io.snapshot().ok().or(Some(snap));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1000));
+    }
+    io.restore_all();
 }
 
 fn run_device_test(dev: &mut dyn Device, eng: &Engine, slot: usize) -> anyhow::Result<()> {

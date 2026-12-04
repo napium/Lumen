@@ -16,6 +16,7 @@ mod dxgi_capture;
 mod mac_capture;
 pub mod gpu;
 pub mod ram;
+pub mod superio;
 pub mod h150i;
 pub mod nodecore;
 pub mod tetris;

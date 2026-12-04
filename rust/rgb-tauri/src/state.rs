@@ -558,6 +558,39 @@ impl Default for CoolingSettings {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct BoardFanConfig {
+    pub name: String,
+    /// "auto" | "fixed" | "curve"
+    pub mode: String,
+    pub fixed_duty: u8,
+    /// "temp0".."temp5" (Chip-Sensor), "liquid", "cpu" (Last), "gpu" (Last)
+    pub source: String,
+    /// Punkte [Wert der Quelle, Duty %]
+    pub points: Vec<[u8; 2]>,
+}
+
+impl Default for BoardFanConfig {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            mode: "auto".into(),
+            fixed_duty: 50,
+            source: "temp1".into(),
+            points: vec![[30, 30], [40, 45], [50, 65], [60, 85], [70, 100]],
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct BoardFanSettings {
+    /// Ohne diesen Schalter schreibt Lumen nie auf den Chip.
+    pub enabled: bool,
+    pub fans: Vec<BoardFanConfig>,
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct NanoleafPanel {
@@ -661,7 +694,7 @@ pub struct ProfileStore {
     pub modules: ModuleConfig,
     pub smarthome: SmartHomeSettings,
     pub cooling: CoolingSettings,
-    pub nanoleaf: NanoleafSettings,
+    pub board_fans: BoardFanSettings,    pub nanoleaf: NanoleafSettings,
     pub plugins: PluginsSettings,
     pub window: WindowBounds,
     pub chassis_scale: Option<f32>,
@@ -774,6 +807,7 @@ impl Default for ProfileStore {
             modules: ModuleConfig::default(),
             smarthome: SmartHomeSettings::default(),
             cooling: CoolingSettings::default(),
+            board_fans: BoardFanSettings::default(),
             nanoleaf: NanoleafSettings::default(),
             plugins: PluginsSettings::default(),
             window: WindowBounds::default(),

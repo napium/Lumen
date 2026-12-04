@@ -18,7 +18,7 @@ use plugins::PluginInfo;
 use rgb_core::AioTelemetry;
 use smarthome::HaLightInfo;
 use state::{
-    export_card_specs, AutomationSettings, CoolingSettings, EffectConfig, HardwareSettings,
+    export_card_specs, AutomationSettings, BoardFanSettings, CoolingSettings, EffectConfig, HardwareSettings,
     ModuleConfig, NanoleafDeviceConfig, NanoleafSettings, PluginsSettings, Profile, ProfileStore,
     sanitize_anchor, SmartHomeSettings, UpdateSettings, WindowBounds,
 };
@@ -610,6 +610,26 @@ async fn apply_cooling_now(state: State<'_, AppHandleState>) -> Result<(), Strin
     tauri::async_runtime::spawn_blocking(move || eng.apply_cooling_now())
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_board_fans(state: State<'_, AppHandleState>) -> Option<rgb_core::superio::SuperIoSnapshot> {
+    state.engine.board_fans.read().unwrap().clone()
+}
+
+#[tauri::command]
+fn set_board_fans(state: State<'_, AppHandleState>, mut board_fans: BoardFanSettings) -> Result<ProfileStore, String> {
+    board_fans.fans.truncate(8);
+    for f in &mut board_fans.fans {
+        f.fixed_duty = f.fixed_duty.clamp(rgb_core::superio::MIN_DUTY_PCT, 100);
+        f.points.truncate(8);
+    }
+    {
+        let mut st = state.engine.store.write().unwrap();
+        st.board_fans = board_fans;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
 }
 
 #[tauri::command]
@@ -1713,6 +1733,8 @@ fn main() {
             set_cooling_settings,
             apply_cooling_now,
             get_aio_telemetry,
+            get_board_fans,
+            set_board_fans,
             set_nanoleaf_settings,
             pair_nanoleaf_device,
             set_plugins_settings,

@@ -157,6 +157,7 @@ let lastFlashAt = 0;
 let settingsTab = "general";
 let haDiscovered = [];
 let aioTelemetry = null;
+let boardFans = null;
 let openRgbList = [];
 let pluginsList = [];
 let forgePlan = null;
@@ -1702,6 +1703,33 @@ function getModules() {
 }
 
 let appVersion = "";
+
+function startBoardFanPolling() {
+  const tick = async () => {
+    const prev = !!boardFans;
+    boardFans = await invoke("get_board_fans").catch(() => null);
+    const body = document.getElementById("settings-body");
+    const visible = body && body.offsetParent !== null;
+    if (!visible) return;
+    if (prev !== !!boardFans) {
+      renderSettingsModal();
+    } else if (boardFans && settingsTab === "boardfans") {
+      boardFans.fans.forEach((f, i) => {
+        const r = body.querySelector(`[data-bf-rpm="${i}"]`);
+        if (r) r.textContent = f.rpm == null ? "–" : `${f.rpm} U/min`;
+        const d = body.querySelector(`[data-bf-duty="${i}"]`);
+        if (d) d.textContent = f.duty_pct == null ? "–" : `${f.duty_pct} %`;
+      });
+      boardFans.temps.forEach((t, i) => {
+        const e = body.querySelector(`[data-bf-temp="${i}"]`);
+        if (e) e.textContent = t == null ? "–" : `${t.toFixed(0)} °C`;
+      });
+    }
+  };
+  tick();
+  setInterval(tick, 2000);
+  setTimeout(tick, 5000);
+}
 function renderSettingsModal() {
   if (!store) return;
   const tabsEl = document.getElementById("settings-tabs");
@@ -1718,6 +1746,7 @@ function renderSettingsModal() {
   // Hardware-Reiter nur zeigen, wenn die Hardware verbunden ist oder schon einmal verbunden war
   const hasHw = (id) => devices.some((d) => d.hw_id === id);
   if (mods.h150i_cooling && hasHw("aio")) availTabs.push(["cooling", "Kühlung (H150i)"]);
+  if (boardFans) availTabs.push(["boardfans", "Mainboard-Lüfter"]);
   if (mods.smarthome) availTabs.push(["smarthome", "Smart Home"]);
   if (mods.nanoleaf) availTabs.push(["nanoleaf", "Nanoleaf"]);
   if (mods.openrgb_bridge || mods.wasm_plugins || mods.forge) availTabs.push(["plugins", "Plugins & Build-Generator"]);
@@ -2341,6 +2370,111 @@ function renderSettingsModal() {
       }
       body.appendChild(fg);
     }
+  } else if (settingsTab === "boardfans") {
+    const bf = structuredClone(store.board_fans || { enabled: false, fans: [] });
+    bf.fans = bf.fans || [];
+    const n = boardFans.fans.length;
+    while (bf.fans.length < n) bf.fans.push({ name: "", mode: "auto", fixed_duty: 50, source: "temp1", points: [[30,30],[40,45],[50,65],[60,85],[70,100]] });
+    const saveBf = async () => { store = await invoke("set_board_fans", { boardFans: bf }); };
+
+    const warn = document.createElement("div");
+    warn.className = "hint-box";
+    warn.textContent = "Lumen steuert die Lüfter direkt über den Super-I/O-Chip (" + boardFans.chip + "). Mindestens 20 % Drehzahl werden immer gehalten. Beim Beenden von Lumen übernimmt wieder die BIOS-Automatik; bei einem Absturz bleibt die letzte Einstellung bis zum Neustart aktiv. Kanal 1 ist bei vielen Boards CPU_FAN bzw. der Pumpenanschluss – dort bitte vorsichtig sein. Nicht gleichzeitig mit FanControl o. Ä. nutzen.";
+    body.appendChild(warn);
+
+    const g0 = document.createElement("div");
+    g0.className = "settings-group";
+    g0.innerHTML = `<div class="settings-group-title">Sensoren (Chip)</div>`;
+    const temps = document.createElement("div");
+    temps.className = "cooling-stats";
+    temps.innerHTML = boardFans.temps.map((_, i) => `<div class="cooling-stat-box"><span class="cooling-stat-lbl">Sensor ${i}</span><span class="cooling-stat-val mono" data-bf-temp="${i}">–</span></div>`).join("");
+    g0.appendChild(temps);
+    const enRow = document.createElement("label");
+    enRow.className = "settings-row";
+    enRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Lüftersteuerung aktivieren</span><span class="settings-row-desc">Ohne diesen Schalter liest Lumen nur und schreibt nie auf den Chip.</span></div>`;
+    const enChk = document.createElement("input");
+    enChk.type = "checkbox";
+    enChk.checked = !!bf.enabled;
+    enChk.onchange = async () => { bf.enabled = enChk.checked; await saveBf(); };
+    enRow.appendChild(enChk);
+    g0.appendChild(enRow);
+    body.appendChild(g0);
+
+    for (let i = 0; i < n; i++) {
+      const fc = bf.fans[i];
+      const fg = document.createElement("div");
+      fg.className = "settings-group";
+      const head = document.createElement("div");
+      head.className = "hw-override-head";
+      const nameInp = document.createElement("input");
+      nameInp.type = "text";
+      nameInp.placeholder = `Lüfter ${i + 1}`;
+      nameInp.value = fc.name || "";
+      nameInp.onchange = () => { fc.name = nameInp.value.trim(); saveBf(); };
+      const live = document.createElement("span");
+      live.className = "mono";
+      live.innerHTML = `<span data-bf-rpm="${i}">–</span> · <span data-bf-duty="${i}">–</span>`;
+      const mSel = document.createElement("select");
+      for (const [mv, ml] of [["auto", "BIOS-Automatik"], ["fixed", "Feste Drehzahl (%)"], ["curve", "Kurve"]]) {
+        const o = document.createElement("option"); o.value = mv; o.textContent = ml;
+        if (fc.mode === mv) o.selected = true;
+        mSel.appendChild(o);
+      }
+      mSel.onchange = async () => { fc.mode = mSel.value; await saveBf(); renderSettingsModal(); };
+      head.append(nameInp, live, mSel);
+      fg.appendChild(head);
+
+      if (fc.mode === "fixed") {
+        fg.appendChild(buildSlider("Feste Leistung", Math.max(20, fc.fixed_duty ?? 50), 20, 100, 5, (v) => `${Math.round(v)} %`, (v) => {
+          fc.fixed_duty = Math.round(v);
+          saveBf();
+        }, 50));
+      } else if (fc.mode === "curve") {
+        const srcRow = document.createElement("div");
+        srcRow.className = "action-row";
+        const sSel = document.createElement("select");
+        const srcs = boardFans.temps.map((_, k) => [`temp${k}`, `Chip-Sensor ${k} (°C)`]);
+        srcs.push(["liquid", "Kühlflüssigkeit H150i (°C)"], ["cpu", "CPU-Last (%)"], ["gpu", "GPU-Last (%)"]);
+        for (const [sv, sl] of srcs) {
+          const o = document.createElement("option"); o.value = sv; o.textContent = sl;
+          if (fc.source === sv) o.selected = true;
+          sSel.appendChild(o);
+        }
+        sSel.onchange = () => { fc.source = sSel.value; saveBf(); };
+        srcRow.append(document.createTextNode("Quelle: "), sSel);
+        fg.appendChild(srcRow);
+        const grid = document.createElement("div");
+        grid.className = "curve-pts";
+        for (let pi = 0; pi < 5; pi++) {
+          if (!fc.points[pi]) fc.points[pi] = [30 + pi * 10, 30 + pi * 17];
+          const pt = fc.points[pi];
+          const cell = document.createElement("div");
+          cell.className = "curve-pt";
+          cell.innerHTML = `<span>Wert</span>`;
+          const xInp = document.createElement("input");
+          xInp.type = "number"; xInp.min = 0; xInp.max = 100; xInp.value = pt[0];
+          xInp.onchange = () => { pt[0] = Math.max(0, Math.min(100, Number(xInp.value) || 0)); saveBf(); };
+          const dLbl = document.createElement("span"); dLbl.textContent = "%";
+          const dInp = document.createElement("input");
+          dInp.type = "number"; dInp.min = 20; dInp.max = 100; dInp.value = pt[1];
+          dInp.onchange = () => { pt[1] = Math.max(20, Math.min(100, Number(dInp.value) || 50)); saveBf(); };
+          cell.append(xInp, dLbl, dInp);
+          grid.appendChild(cell);
+        }
+        fg.appendChild(grid);
+      }
+      body.appendChild(fg);
+    }
+    boardFans.fans.forEach((f, i) => {
+      const r = body.querySelector(`[data-bf-rpm="${i}"]`);
+      if (r) r.textContent = f.rpm == null ? "–" : `${f.rpm} U/min`;
+      const d = body.querySelector(`[data-bf-duty="${i}"]`);
+      if (d) d.textContent = f.duty_pct == null ? "–" : `${f.duty_pct} %`;
+    });
+    boardFans.temps.forEach((t, i) => {
+      const e = body.querySelector(`[data-bf-temp="${i}"]`);
+      if (e) e.textContent = t == null ? "–" : `${t.toFixed(0)} °C`;
+    });
   } else if (settingsTab === "smarthome") {
     const sh = structuredClone(store.smarthome || { ha_url: "http://homeassistant.local:8123", ha_token: "", ha_entities: [], yeelights: [], wleds: [], sync_interval_ms: 300 });
     const saveSh = async (rerenderUi = true) => {
@@ -5151,6 +5285,7 @@ async function init() {
   });
 
   initSwitchAnimator();
+  startBoardFanPolling();
   applyLanguage();
   setTimeout(maybeAutoCheckUpdates, 2500);
   setInterval(maybeAutoCheckUpdates, 3600 * 1000);
