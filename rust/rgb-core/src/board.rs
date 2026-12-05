@@ -8,6 +8,8 @@ use std::time::Duration;
 const VID: u16 = 0x048D;
 pub const PIDS: &[u16] = &[0x5702, 0x5711, 0x8297, 0x8950];
 const REPORT_ID: u8 = 0xCC;
+// Feature-Report 0xCC: Report-ID + 63 Datenbytes; Linux (hidraw) lehnt abweichende Längen mit EPIPE ab.
+const REPORT_LEN: usize = 64;
 const ZONES: [u8; 7] = [0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26];
 pub const X_BOARD: f32 = 0.30;
 
@@ -44,12 +46,12 @@ impl Board {
     }
 
     fn query_firmware(dev: &HidDevice) -> Option<String> {
-        let mut cmd = [0u8; 65];
+        let mut cmd = [0u8; REPORT_LEN];
         cmd[0] = REPORT_ID;
         cmd[1] = 0x60;
         dev.send_feature_report(&cmd).ok()?;
         std::thread::sleep(Duration::from_millis(10));
-        let mut res = [0u8; 65];
+        let mut res = [0u8; REPORT_LEN];
         res[0] = REPORT_ID;
         let n = dev.get_feature_report(&mut res).ok()?;
         if n <= 12 {
@@ -61,38 +63,47 @@ impl Board {
         (!s.is_empty()).then_some(s)
     }
 
+    // Der Controller quittiert Reports gelegentlich mit EPIPE; ein zweiter Versuch genügt meist.
+    fn send(&self, pkt: &[u8]) -> Result<()> {
+        if self.dev.send_feature_report(pkt).is_err() {
+            std::thread::sleep(Duration::from_millis(10));
+            self.dev.send_feature_report(pkt)?;
+        }
+        Ok(())
+    }
+
     fn set_zone(&self, ch: u8, (r, g, b): Rgb) -> Result<()> {
-        let mut pkt = [0u8; 65];
+        let mut pkt = [0u8; REPORT_LEN];
         pkt[0] = REPORT_ID;
         pkt[1] = ch;
         pkt[2] = 1 << (ch - 0x20);
         pkt[11] = 0x01; // statisch
         pkt[12] = 0x5A;
         (pkt[14], pkt[15], pkt[16]) = (b, g, r);
-        self.dev.send_feature_report(&pkt)?;
+        self.send(&pkt)?;
         Ok(())
     }
 
     fn apply(&self) -> Result<()> {
-        let mut pkt = [0u8; 65];
+        let mut pkt = [0u8; REPORT_LEN];
         pkt[0] = REPORT_ID;
         pkt[1] = 0x28;
         pkt[2] = 0xFF;
-        self.dev.send_feature_report(&pkt)?;
+        self.send(&pkt)?;
         Ok(())
     }
 
     fn send_cc(&self, cmd: u8, val: u8) -> Result<()> {
-        let mut pkt = [0u8; 65];
+        let mut pkt = [0u8; REPORT_LEN];
         pkt[0] = REPORT_ID;
         pkt[1] = cmd;
         pkt[2] = val;
-        self.dev.send_feature_report(&pkt)?;
+        self.send(&pkt)?;
         Ok(())
     }
 
     fn set_zone_effect(&self, ch: u8, mode: u8, speed: u8, brightness: u8, (r, g, b): Rgb) -> Result<()> {
-        let mut pkt = [0u8; 65];
+        let mut pkt = [0u8; REPORT_LEN];
         pkt[0] = REPORT_ID;
         pkt[1] = ch;
         pkt[2] = 1 << (ch - 0x20);
@@ -125,7 +136,7 @@ impl Board {
             }
             _ => {}
         }
-        self.dev.send_feature_report(&pkt)?;
+        self.send(&pkt)?;
         Ok(())
     }
 

@@ -22,7 +22,7 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 - **Offline- / Hardware-Beleuchtung:** Speichert eigenständige Beleuchtungsmodi direkt im Controller/Flash (Mainboard, GPU, Node CORE, RAM, VialRGB), damit sie beim Booten und nach dem Beenden aktiv bleiben.
 - **Auto-Audio & Mini-Equalizer:** Erkennt aktive Wiedergabe (einzelne `.exe`-Liste oder `*` für alle Apps unter Windows via WASAPI, `playerctl` unter Linux, `osascript` unter macOS; der Audio-Visualizer nutzt unter macOS ScreenCaptureKit) mit einstellbarem Nachlauf, Empfindlichkeit und 16-Band-Spektrum im Footer.
 - **H150i Cooling & Lüfterkurven:** Liest Kühlmitteltemperatur sowie Pumpen-/Lüfterdrehzahlen aus und steuert Pumpenmodus (*Leise / Ausbalanciert / Extrem*) sowie 7-Punkt-Lüfterkurven. Zu finden im Lüfter-Fenster (Icon links neben dem Zahnrad).
-- **Mainboard-Lüfter (Windows, PawnIO):** Liest Drehzahlen und Sensoren eines ITE-Super-I/O-Chips (getestet: IT8688E) und steuert pro Kanal BIOS-Automatik, feste Drehzahl oder Kurve (Mindestdrehzahl 20 %). Beim Beenden übernimmt wieder das BIOS. Ebenfalls im Lüfter-Fenster.
+- **Mainboard-Lüfter (Windows via PawnIO, Linux via hwmon):** Liest Drehzahlen und Sensoren eines ITE-Super-I/O-Chips (getestet: IT8688E) und steuert pro Kanal BIOS-Automatik, feste Drehzahl oder Kurve (Mindestdrehzahl 20 %). Beim Beenden übernimmt wieder das BIOS. Ebenfalls im Lüfter-Fenster.
 - **Smart Home & Raumlicht:** Synchronisiert den Raum direkt über **Home Assistant** (REST + Discovery), **Yeelight LAN TCP**, **WLED DDP** (UDP Echtzeit) und **Nanoleaf Direktsteuerung** (OpenAPI-Pairing + UDP v2) – mit eigener Helligkeit pro Gerät.
 - **Automatisierung, Schutz & Lokale HTTP-API:** Automatisches Stealth bei Windows-Sperre / Monitor-Standby, Wassertemp-Warnung, Wenn-Dann-Profilregeln (*Prozess*, *Uhrzeit*, *Temperatur*) sowie eine lokale HTTP-API (`127.0.0.1:27182`) für Stream Deck & Skripte.
 - **OpenRGB Bridge, Plugins & Custom-Build-Generator:** Bindet OpenRGB-SDK-Geräte (`6742`) ein, lädt eigene `.wasm`-Effekte (Sandbox mit Fuel-Limit) und `.rgbplugin.json`-HID-Geräte aus `plugins/` und erzeugt mit dem **Custom-Build-Generator** maßgeschneiderte Builds für weitere PCs.
@@ -55,6 +55,7 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 Lade dir unter **[Releases](https://github.com/napium/Lumen/releases)** das passende Paket herunter:
 - **Windows:** `Lumen.exe` (portabel) oder `Lumen_..._x64-setup.exe`
 - **Linux:** `Lumen_..._amd64.AppImage` (`chmod +x Lumen_*.AppImage && ./Lumen_*.AppImage`)
+  - Läuft seit 0.6.4 mit Einschränkungen: USB-HID-Geräte (Mainboard-RGB, Corsair, DualSense, VialRGB), Smart Home, Effekte, Audio-Visualizer (PulseAudio/PipeWire, benötigt `pactl` und `parec`) und Mainboard-Lüfter (über den Kernel-Treiber `it87`/`nct6775`) funktionieren. **Nicht verfügbar:** Screen-Sync (ausgeblendet), SMBus-RAM und AMD-GPU-I2C (Windows-only). Für den Zugriff ohne `sudo` die udev-Regel aus `scripts/70-lumen.rules` installieren (siehe Abschnitt Voraussetzungen).
 - **macOS (Apple Silicon):** `Lumen_..._aarch64.dmg` (USB-HID-Geräte, Smart Home, Effekte, Audio-Visualizer & Screen-Sync – dafür einmalig die Berechtigung *Bildschirmaufnahme* erteilen; SMBus-RAM und AMD-GPU-I2C sind Windows-only)
   - Meldet macOS „Lumen.app ist beschädigt“ (die App ist nicht von Apple notarisiert), nach dem Kopieren nach `/Programme` einmal ausführen: `xattr -cr /Applications/Lumen.app`
 
@@ -92,7 +93,7 @@ sudo apt-get update
 sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev \
   libappindicator3-dev librsvg2-dev patchelf libasound2-dev libudev-dev libusb-1.0-0-dev
 ```
-*(Für USB-HID ohne `sudo` unter Linux ggf. eine passende `udev`-Regel für deine Hersteller-VIDs anlegen.)*
+*(Für USB-HID ohne `sudo` unter Linux die mitgelieferte udev-Regel installieren: `sudo cp scripts/70-lumen.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger`. Für die Mainboard-Lüfter zusätzlich den Kernel-Treiber laden: `sudo modprobe it87` (bzw. `nct6775`), dauerhaft über `/etc/modules-load.d/`.)*
 
 ---
 

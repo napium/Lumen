@@ -85,6 +85,9 @@ function applyLanguage() {
   setTxt("#settings-close", tr("close"));
 }
 
+// Screen-Sync (Ambilight) ist unter Linux nicht verfügbar und wird dort ausgeblendet
+const NO_SCREEN_SYNC = /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
+
 const EFFECTS = [
   { id: "system", label: "System", sub: "Sensoren", color: false, speed: false, grad: "linear-gradient(135deg,#3b82f6,#10b981,#f59e0b)" },
   { id: "static", label: "Statisch", sub: "Einzelfarbe", color: true, speed: false, grad: "#00e5ff" },
@@ -106,7 +109,7 @@ const EFFECTS = [
   { id: "audio_pulse", label: "Audio Bass", sub: "Beat-Pulse", color: true, speed: false, grad: "radial-gradient(circle,#ec4899,#1e1b4b)" },
   { id: "audio_vu", label: "Audio VU", sub: "Pegel-Bar", color: false, speed: false, grad: "linear-gradient(0deg,#22c55e,#f59e0b,#ef4444)" },
   { id: "off", label: "Aus", sub: "Dunkel", color: false, speed: false, grad: "#181a20" },
-];
+].filter((e) => !(NO_SCREEN_SYNC && e.id === "ambilight"));
 
 const HW_MODES = [
   { id: "static", label: "Statisch", color: true, speed: false },
@@ -2188,7 +2191,7 @@ function renderSettingsModal() {
     stats.className = "cooling-stats";
     const mkStat = (l, v) => `<div class="cooling-stat-box"><span class="cooling-stat-lbl">${l}</span><span class="cooling-stat-val mono">${v}</span></div>`;
     stats.innerHTML =
-      mkStat("Wasser", tel ? `${tel.liquid_temp_c.toFixed(1)} °C` : `${(latestPreview?.liquid ?? 30).toFixed(1)} °C`) +
+      mkStat("Wasser", tel ? `${tel.liquid_temp_c.toFixed(1)} °C` : latestPreview?.liquid > 0 ? `${latestPreview.liquid.toFixed(1)} °C` : "–") +
       mkStat("Pumpe", tel ? `${tel.pump_rpm} RPM` : "–") +
       mkStat("Lüfter 1 / 2", tel ? `${tel.fan_rpms[0] ?? 0} / ${tel.fan_rpms[1] ?? 0}` : "–") +
       mkStat("Lüfter 3", tel && tel.fan_rpms.length > 2 ? `${tel.fan_rpms[2]} RPM` : "–");
@@ -2260,7 +2263,7 @@ function renderSettingsModal() {
         for (let pi = 0; pi < 7; pi++) {
           if (!fc.points[pi]) fc.points[pi] = [25 + pi * 5, 30 + pi * 10];
         }
-        const waterC = tel ? tel.liquid_temp_c : (latestPreview?.liquid ?? 30);
+        const waterC = tel ? tel.liquid_temp_c : (latestPreview?.liquid || 30);
 
         const presetsRow = document.createElement("div");
         presetsRow.className = "action-row";
@@ -2994,6 +2997,7 @@ function hasAmbilightActive() {
 }
 
 function isScreenVisible() {
+  if (NO_SCREEN_SYNC) return false;
   if (showScreenMode === "off") return false;
   if (showScreenMode === "on") return true;
   return Boolean(store?.screen_box) || hasAmbilightActive();
@@ -5010,11 +5014,20 @@ document.getElementById("disc-test-all").onclick = async () => {
     renderDiscoveryBody();
   }
 };
+// Schließt nur, wenn Drücken und Loslassen auf dem Hintergrund liegen; sonst schließt das Markieren von Text per Maus-Ziehen den Dialog
+function onBackdropClick(id, close) {
+  const el = document.getElementById(id);
+  let pressedOnBackdrop = false;
+  el.addEventListener("mousedown", (e) => { pressedOnBackdrop = e.target === el; });
+  el.addEventListener("click", (e) => {
+    if (e.target === el && pressedOnBackdrop) close();
+    pressedOnBackdrop = false;
+  });
+}
+
 document.getElementById("disc-close").onclick = () => document.getElementById("discovery-modal").classList.add("hidden");
 document.getElementById("disc-close-x").onclick = () => document.getElementById("discovery-modal").classList.add("hidden");
-document.getElementById("discovery-modal").onclick = (e) => {
-  if (e.target.id === "discovery-modal") document.getElementById("discovery-modal").classList.add("hidden");
-};
+onBackdropClick("discovery-modal", () => document.getElementById("discovery-modal").classList.add("hidden"));
 
 // Globale Tastenkürzel
 window.addEventListener("keydown", async (e) => {
@@ -5095,13 +5108,9 @@ document.getElementById("btn-fans").onclick = async () => {
 };
 document.getElementById("fan-close").onclick = closeFanModal;
 document.getElementById("fan-close-x").onclick = closeFanModal;
-document.getElementById("fan-modal").onclick = (e) => {
-  if (e.target.id === "fan-modal") closeFanModal();
-};
+onBackdropClick("fan-modal", closeFanModal);
 document.getElementById("settings-close-x").onclick = closeSettingsModal;
-document.getElementById("settings-modal").onclick = (e) => {
-  if (e.target.id === "settings-modal") closeSettingsModal();
-};
+onBackdropClick("settings-modal", closeSettingsModal);
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !document.getElementById("settings-modal").classList.contains("hidden")) {
@@ -5145,8 +5154,8 @@ document.getElementById("mode-select").onclick = () => {
 
 // --- Splashscreen ---
 
-// Das Intro-GIF läuft 3 s (einmalig) und hält danach auf Logo + Wortmarke
-const SPLASH_DURATION_MS = 3600;
+// Die CSS-Intro-Animation läuft ca. 2,5 s (einmalig) und hält danach auf Logo + Wortmarke
+const SPLASH_DURATION_MS = 3400;
 
 function dismissSplash() {
   const splash = document.getElementById("splash-screen");
@@ -5260,7 +5269,7 @@ async function init() {
     document.getElementById("bar-gpu").style.width = `${gpuPct}%`;
     document.getElementById("val-ram").textContent = `${ramPct}%`;
     document.getElementById("bar-ram").style.width = `${ramPct}%`;
-    document.getElementById("val-water").textContent = `${pkt.liquid.toFixed(1)} °C`;
+    document.getElementById("val-water").textContent = pkt.liquid > 0 ? `${pkt.liquid.toFixed(1)} °C` : "–";
 
     // Live-RGB-Farb-Dots in der linken Geräteliste aktualisieren
     if (Array.isArray(pkt.rgb) && devices.length) {
@@ -5465,4 +5474,5 @@ document.getElementById("onboard-next").onclick = () => {
   else finishOnboarding();
 };
 
+if (NO_SCREEN_SYNC) document.getElementById("btn-toggle-screen")?.remove();
 init();

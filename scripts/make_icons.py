@@ -3,13 +3,13 @@
 Quellen:
 - branding/logo-transparent.png  Logo mit echtem Alphakanal (2048x2048)
 - branding/design-reference.jpg  Logo + LUMEN-Schriftzug auf dunklem Metall
-- branding/intro-source.gif      Intro-Animation (Endlosschleife)
 
 Schreibt:
 - rust/rgb-tauri/icons/icon.png|ico|icns   App-Icon (Logo auf dunklem Squircle)
 - rust/rgb-tauri/ui/logo.png               freigestelltes Logo (Header, Favicon)
 - rust/rgb-tauri/ui/wordmark.png           freigestellter LUMEN-Schriftzug
-- rust/rgb-tauri/ui/splash.gif             Intro-Animation, spielt nur einmal und bleibt stehen
+- rust/rgb-tauri/ui/splash-logo.png        Logo für die Startanimation (hochauflösend)
+- rust/rgb-tauri/ui/splash-wordmark.png    Schriftzug für die Startanimation (hochauflösend)
 - branding/banner.jpg                      verkleinertes Banner für die README
 
 Benötigt: pip install pillow numpy
@@ -116,15 +116,11 @@ def main():
         os.path.join(BRAND, "banner.jpg"), quality=88, optimize=True
     )
 
-    # Schleifen-Block (NETSCAPE2.0) entfernen: das Intro spielt einmal und bleibt auf dem letzten Bild stehen
-    with open(os.path.join(BRAND, "intro-source.gif"), "rb") as f:
-        data = f.read()
-    marker = b"\x21\xff\x0bNETSCAPE2.0\x03\x01"
-    i = data.find(marker)
-    if i >= 0:
-        data = data[:i] + data[i + len(marker) + 3 :]
-    with open(os.path.join(UI_DIR, "splash.gif"), "wb") as f:
-        f.write(data)
+    # Die Startanimation läuft als CSS-Animation aus diesen großen Bildern, damit sie auf jedem Display scharf bleibt
+    mark_tight.resize((640, 640), Image.LANCZOS).save(os.path.join(UI_DIR, "splash-logo.png"), optimize=True)
+    word_big = trim(cut_out(design.crop((0, 990, design.width, 1230)), lo=52), 0.04)
+    word_big = word_big.resize((1280, int(1280 * word_big.height / word_big.width)), Image.LANCZOS)
+    word_big.save(os.path.join(UI_DIR, "splash-wordmark.png"), optimize=True)
 
     print("Fertig:", ICON_DIR, UI_DIR)
 

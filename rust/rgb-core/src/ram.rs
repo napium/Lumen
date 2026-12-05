@@ -1,6 +1,8 @@
 //! Corsair Vengeance RGB Pro / DRAM über SMBus und PawnIO (siehe corsair_vengeance.py, smbus_scan.py).
 
-use crate::{scale, Device, Fx, HardwareInfo, HardwareLighting, HardwareMode, Rgb};
+#[cfg(windows)]
+use crate::{scale, HardwareInfo, HardwareLighting, HardwareMode};
+use crate::{Device, Fx, Rgb};
 use anyhow::{anyhow, Result};
 
 pub const LEDS: usize = 10;

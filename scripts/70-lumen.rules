@@ -1,0 +1,11 @@
+# Lumen: Zugriff auf RGB-Hardware ohne sudo (uaccess = aktiver Desktop-Nutzer)
+# Installation: sudo cp scripts/70-lumen.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+# Gigabyte/ITE RGB-Controller
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="048d", TAG+="uaccess"
+# Corsair (Lighting Node, H150i, Slipstream)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1b1c", TAG+="uaccess"
+# Sony DualSense
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="054c", TAG+="uaccess"
+# Mainboard-Lüfter: pwmN-Dateien des Super-I/O-Treibers (it87, nct6775) für Lumen beschreibbar machen
+# (Lesen von Drehzahlen und Temperaturen geht auch ohne diese Regel; Schreibrecht gilt dann für alle lokalen Nutzer)
+ACTION=="add|change", SUBSYSTEM=="hwmon", ATTR{name}=="it8*|nct6*", RUN+="/bin/sh -c 'chmod 0666 /sys%p/pwm[0-9] /sys%p/pwm[0-9]_enable'"

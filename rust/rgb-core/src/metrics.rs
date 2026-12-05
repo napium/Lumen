@@ -2,9 +2,10 @@
 
 use crate::Rgb;
 use anyhow::{anyhow, Result};
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rustfft::{num_complex::Complex, FftPlanner};
+#[cfg(windows)]
 use std::io::{BufRead, BufReader};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -15,6 +16,7 @@ use std::time::Duration;
 
 pub const BANDS: usize = 16;
 const FRAMES: usize = 1024;
+#[cfg(windows)]
 const GPU_CMD: &str = "Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -Continuous | ForEach-Object { ($_.CounterSamples | Measure-Object CookedValue -Sum).Sum }";
 
 pub struct Metrics {
@@ -40,7 +42,7 @@ pub static METRICS: Metrics = Metrics {
     cpu: AtomicU32::new(0),
     ram: AtomicU32::new(0),
     gpu: AtomicU32::new(0),
-    liquid: AtomicU32::new(0x41F0_0000), // 30.0
+    liquid: AtomicU32::new(0), // 0 = kein Wassertemperatur-Sensor (H150i) vorhanden
     input_pulse: AtomicU32::new(0),
     audio_gain: AtomicU32::new(0x3F80_0000), // 1.0
     bands: Mutex::new([0.0; BANDS]),
@@ -468,7 +470,7 @@ impl Metrics {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     fn audio_loop(&self, g: u32) -> Result<()> {
         let host = cpal::default_host();
         let dev = host.default_output_device().ok_or_else(|| anyhow!("kein Ausgabegerät"))?;
@@ -499,6 +501,59 @@ impl Metrics {
         stream.play()?;
         self.audio_pump(&shared, &mut an, || self.audio_gen.load(Ordering::Relaxed) == g);
         drop(stream);
+        Ok(())
+    }
+
+    /// Linux: Monitor-Quelle des Standard-Ausgabegeräts (PulseAudio/PipeWire) über `parec`.
+    #[cfg(target_os = "linux")]
+    fn audio_loop(&self, g: u32) -> Result<()> {
+        use std::io::Read;
+        const RATE: u32 = 48_000;
+        let sink = Command::new("pactl")
+            .arg("get-default-sink")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| anyhow!("kein Standard-Ausgabegerät (pactl nicht verfügbar?)"))?;
+        let mut child = Command::new("parec")
+            .args(["-d", &format!("{sink}.monitor"), "--format=float32le", "--channels=1", "--latency-msec=20"])
+            .arg(format!("--rate={RATE}"))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| anyhow!("parec nicht startbar: {e}"))?;
+        let mut out = child.stdout.take().ok_or_else(|| anyhow!("parec ohne Ausgabe"))?;
+        let shared = std::sync::Arc::new(Mutex::new(Vec::<f32>::with_capacity(16384)));
+        let eof = std::sync::Arc::new(AtomicBool::new(false));
+        let (shared_rd, eof_rd) = (shared.clone(), eof.clone());
+        let reader = std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            let mut rest = Vec::<u8>::new();
+            while let Ok(n) = out.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                rest.extend_from_slice(&buf[..n]);
+                let whole = rest.len() / 4 * 4;
+                if let Ok(mut q) = shared_rd.lock() {
+                    if q.len() < 16384 {
+                        q.extend(rest[..whole].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])));
+                    }
+                }
+                rest.drain(..whole);
+            }
+            eof_rd.store(true, Ordering::Relaxed);
+        });
+        let mut an = Analyzer::new(RATE as f32);
+        self.audio_pump(&shared, &mut an, || self.audio_gen.load(Ordering::Relaxed) == g && !eof.load(Ordering::Relaxed));
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = reader.join();
+        if eof.load(Ordering::Relaxed) {
+            return Err(anyhow!("parec beendet (Audio-Server nicht erreichbar?)"));
+        }
         Ok(())
     }
 

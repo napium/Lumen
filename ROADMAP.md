@@ -12,6 +12,6 @@ Gesammelte Ideen, die noch nicht umgesetzt sind.
 
 ## Offen
 
-- **Linux:** Audio-Visualizer (Monitor-Quelle unter Pulse/PipeWire) und Screen-Sync (X11 einfach, Wayland per Portal/PipeWire).
+- **Linux:** Screen-Sync (X11 einfach, Wayland per Portal/PipeWire).
 - **Interface:** Die aktive Farbe wird beim Einzel-LED-Setzen nicht als ausgewählt angezeigt.
 - **Issue #1:** Unterstützung für Displays von Wasserkühlungen/Grafikkarten (z. B. Corsair Elite LCD, Protokoll siehe HydroScreen) als Spike.

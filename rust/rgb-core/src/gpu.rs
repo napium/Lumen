@@ -1,6 +1,8 @@
 //! Gigabyte RX 7800 XT Gaming OC (RGB Fusion 2, I2C 0x62) über AMD ADL (siehe gigabyte_gpu.py, amd_adl.py).
 
-use crate::{scale, Device, Fx, HardwareInfo, HardwareLighting, HardwareMode, Rgb};
+#[cfg(windows)]
+use crate::{scale, HardwareInfo, HardwareLighting, HardwareMode};
+use crate::{Device, Fx, Rgb};
 use anyhow::{anyhow, Result};
 
 pub const X_GPU: f32 = 0.50;

@@ -374,7 +374,138 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod imp {
+    //! Linux: Lüfter und Temperaturen über die hwmon-Schnittstelle des Kernel-Treibers (it87, nct6775 …).
+    //! Lesen geht ohne Root; Schreiben braucht Schreibrechte auf `pwmN` (siehe `scripts/70-lumen.rules`).
+    use super::*;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    /// Untergrenze, damit weder Pumpe noch Lüfter versehentlich stehen bleiben.
+    pub const MIN_DUTY_PCT: u8 = 20;
+    const MAX_FANS: usize = 8;
+
+    pub struct SuperIo {
+        dir: PathBuf,
+        name: String,
+        fan_count: usize,
+        temp_count: usize,
+        /// Originalzustand je Kanal (pwm_enable, pwm), gesetzt sobald Lumen einen Kanal übernimmt.
+        saved: [Option<(String, String)>; MAX_FANS],
+    }
+
+    fn read(p: &Path) -> Option<String> {
+        fs::read_to_string(p).ok().map(|s| s.trim().to_string())
+    }
+
+    fn is_super_io(name: &str) -> bool {
+        name.starts_with("it8") || name.starts_with("nct6") || name.starts_with("nct5") || name.starts_with("w836")
+    }
+
+    impl SuperIo {
+        pub fn open() -> Result<Self> {
+            for e in fs::read_dir("/sys/class/hwmon")?.flatten() {
+                let dir = e.path();
+                let Some(name) = read(&dir.join("name")).filter(|n| is_super_io(n)) else { continue };
+                let fan_count = (1..=MAX_FANS).take_while(|i| dir.join(format!("fan{i}_input")).exists()).count();
+                if fan_count == 0 {
+                    continue;
+                }
+                let temp_count = (1..=16).filter(|i| dir.join(format!("temp{i}_input")).exists()).count().min(6);
+                return Ok(Self { dir, name, fan_count, temp_count, saved: Default::default() });
+            }
+            Err(anyhow!("Kein Lüfter-Sensorchip im Kernel gefunden (Modul it87 bzw. nct6775 laden)"))
+        }
+
+        pub fn chip(&self) -> String {
+            self.name.clone()
+        }
+
+        pub fn fan_count(&self) -> usize {
+            self.fan_count
+        }
+
+        fn path(&self, base: &str, i: usize, suffix: &str) -> PathBuf {
+            self.dir.join(format!("{base}{}{suffix}", i + 1))
+        }
+
+        /// Übernimmt einen Kanal und setzt ein festes Tastverhältnis (min. `MIN_DUTY_PCT`).
+        pub fn set_manual(&mut self, i: usize, pct: u8) -> Result<()> {
+            let (pwm, enable) = (self.path("pwm", i, ""), self.path("pwm", i, "_enable"));
+            if i >= self.fan_count || !pwm.exists() {
+                return Err(anyhow!("Lüfterkanal {} nicht steuerbar", i + 1));
+            }
+            let pct = pct.clamp(MIN_DUTY_PCT, 100) as u32;
+            if self.saved[i].is_none() {
+                self.saved[i] = Some((read(&enable).unwrap_or_default(), read(&pwm).unwrap_or_default()));
+            }
+            fs::write(&enable, "1").map_err(|e| anyhow!("{} nicht schreibbar: {e}", enable.display()))?;
+            fs::write(&pwm, ((pct * 255 + 50) / 100).min(255).to_string()).map_err(|e| anyhow!("{} nicht schreibbar: {e}", pwm.display()))
+        }
+
+        /// Gibt den Kanal an die BIOS-Automatik zurück.
+        pub fn restore(&mut self, i: usize) {
+            if let Some((en, duty)) = self.saved.get_mut(i).and_then(|s| s.take()) {
+                let _ = fs::write(self.path("pwm", i, ""), duty);
+                let _ = fs::write(self.path("pwm", i, "_enable"), en);
+            }
+        }
+
+        pub fn restore_all(&mut self) {
+            for i in 0..MAX_FANS {
+                self.restore(i);
+            }
+        }
+
+        fn read_rpm(&self, i: usize) -> Option<u32> {
+            read(&self.path("fan", i, "_input"))?.parse().ok()
+        }
+
+        fn read_duty_pct(&self, i: usize) -> Option<u8> {
+            let d: u32 = read(&self.path("pwm", i, ""))?.parse().ok()?;
+            Some(((d * 100 + 127) / 255).min(100) as u8)
+        }
+
+        pub fn snapshot(&self) -> Result<SuperIoSnapshot> {
+            let fans = (0..self.fan_count)
+                .map(|i| FanReading { index: i, rpm: self.read_rpm(i), duty_pct: self.read_duty_pct(i), manual: self.saved[i].is_some() })
+                .collect();
+            let temps = (0..self.temp_count)
+                .map(|i| {
+                    read(&self.path("temp", i, "_input"))
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .map(|v| v / 1000.0)
+                        .filter(|v| *v > 0.0 && *v < 128.0)
+                })
+                .collect();
+            Ok(SuperIoSnapshot { chip: self.chip(), fans, temps })
+        }
+
+        /// Rohdump der relevanten Attribute, nur für die Diagnose.
+        pub fn dump(&self) -> String {
+            let mut s = format!("Chip {} ({})\n", self.name, self.dir.display());
+            for i in 0..self.fan_count {
+                s += &format!(
+                    "Fan{}: rpm={:?} pwm={:?} enable={:?}\n",
+                    i + 1,
+                    self.read_rpm(i),
+                    read(&self.path("pwm", i, "")),
+                    read(&self.path("pwm", i, "_enable"))
+                );
+            }
+            s
+        }
+    }
+
+    impl Drop for SuperIo {
+        fn drop(&mut self) {
+            self.restore_all();
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
     use super::*;
 

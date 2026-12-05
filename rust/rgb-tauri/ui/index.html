@@ -9,7 +9,12 @@
 </head>
 <body>
   <div id="splash-screen" class="splash-screen" aria-hidden="false">
-    <img src="splash.gif" alt="Lumen" class="splash-anim" draggable="false" />
+    <div class="splash-stage" aria-label="Lumen">
+      <div class="splash-glow"></div>
+      <div class="splash-ring"></div>
+      <img src="splash-logo.png" alt="" class="splash-logo" draggable="false" />
+      <img src="splash-wordmark.png" alt="Lumen" class="splash-word" draggable="false" />
+    </div>
   </div>
 
   <div class="app">
@@ -140,7 +145,7 @@
         <div class="t-metric"><span>CPU</span><div class="t-bar"><div class="t-fill" id="bar-cpu"></div></div><span class="mono" id="val-cpu">0%</span></div>
         <div class="t-metric"><span>GPU</span><div class="t-bar"><div class="t-fill" id="bar-gpu"></div></div><span class="mono" id="val-gpu">0%</span></div>
         <div class="t-metric"><span>RAM</span><div class="t-bar"><div class="t-fill" id="bar-ram"></div></div><span class="mono" id="val-ram">0%</span></div>
-        <div class="t-metric"><span>Wasser</span><span class="mono" id="val-water">30.0 °C</span></div>
+        <div class="t-metric"><span>Wasser</span><span class="mono" id="val-water">–</span></div>
       </div>
     </footer>
   </div>
