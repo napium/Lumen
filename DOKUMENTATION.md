@@ -270,11 +270,8 @@ Alle Smart-Home-Ziele lesen ihre Farbe aus dem **virtuellen 2D-Raumkoordinatenfe
 - **Stealth bei Bildschirmsperre / Standby:** Schaltet alle internen Geräte sowie Smart-Home-/Nanoleaf-Lichter sofort dunkel, sobald Windows gesperrt wird (`Win+L`), der Monitor in Standby geht oder der PC in den Energiesparmodus wechselt. Beim Entsperren/Aufwachen werden Hardware-Verbindungen sauber neu initialisiert.
 - **Wassertemp-Warnung (`0 – 60 °C`, `0 = Aus`):** Erreicht die AIO-Kühlmitteltemperatur diesen Schwellenwert, überlagern Lüfter und AIO die aktuelle Farbe mit einem pulsierenden roten Warnsignal.
 
-### Profil-Regeln (Wenn → Dann)
-Mit **`+ Regel`** legst du beliebig viele Regeln an (die erste passende aktive Regel gewinnt; endet die Bedingung, kehrt Lumen zum vorherigen manuellen Profil zurück):
-- **Prozess (`.exe`):** z. B. `cs2.exe, Cyberpunk2077.exe` → wechselt automatisch auf *Gaming*.
-- **Uhrzeit (`HH:MM-HH:MM`):** z. B. `22:00-07:00` (Mitternachts-Übergänge funktionieren automatisch) → wechselt z. B. auf *Arbeit / Warmweiß* oder *Stealth / Aus*.
-- **Wassertemp ≥ °C:** z. B. `42` → aktiviert z. B. ein Warn- oder Kühlprofil.
+### Spielprofile
+Beim Speichern eines Profils (*Speichern unter*) gibt es das Feld **Automatisch starten bei**. Wähle dort das Spiel bzw. den Prozess (z. B. `cs2.exe`; laufende Prozesse werden vorgeschlagen). Sobald das Spiel startet, wechselt Lumen auf dieses Profil, nach dem Beenden kehrt es zum vorher gewählten Profil zurück. Leer lassen = kein Auto-Start.
 
 ### Lokale HTTP-API (`127.0.0.1:27182`)
 Wenn das Modul **Lokale HTTP-API** und der Schalter **HTTP-API aktiv** eingeschaltet sind, lauscht Lumen auf `http://127.0.0.1:27182` (nur lokal erreichbar; Port über `automation.api_port` in `rgb_profiles.json` änderbar).

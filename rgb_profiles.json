@@ -4,15 +4,14 @@
     {
       "name": "Standard",
       "global": {
-        "effect": "audio",
-        "color": "006EFF",
+        "effect": "off",
+        "color": "000000",
         "speed": 0.2,
         "direction": "forward",
-        "brightness": 108,
+        "brightness": 0,
         "gradient_stops": [
-          "00E5FF",
-          "7B2CBF",
-          "FF0080"
+          "000000",
+          "000000"
         ],
         "overlay": null
       },
@@ -28,6 +27,7 @@
             0.24439462,
             0.41201118
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -45,6 +45,7 @@
             0.17575736,
             0.25716957
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -62,6 +63,7 @@
             0.36935484,
             0.27170417
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -79,6 +81,7 @@
             0.6026046,
             0.37400356
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -96,6 +99,7 @@
             0.06916847,
             0.38523576
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -113,6 +117,7 @@
             0.2639262,
             0.13087282
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -130,6 +135,7 @@
             0.3230882,
             0.6075793
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -147,6 +153,7 @@
             0.8519164,
             0.37400356
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -164,6 +171,7 @@
             0.8519164,
             0.51657754
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -193,6 +201,7 @@
             0.41349995,
             0.40094966
           ],
+          "anchor": null,
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -202,6 +211,7 @@
         }
       },
       "auto_audio": true,
+      "audio_excluded_groups": [],
       "audio_mode": "audio",
       "audio_gain": 1.0,
       "player": "Spotify.exe",
@@ -215,7 +225,8 @@
         "30D158",
         "0A84FF",
         "FFD8B0"
-      ]
+      ],
+      "game_exe": ""
     },
     {
       "name": "Gaming",
@@ -235,6 +246,7 @@
       "groups": {},
       "devices": {},
       "auto_audio": true,
+      "audio_excluded_groups": [],
       "audio_mode": "audio",
       "audio_gain": 1.0,
       "player": "Spotify.exe",
@@ -248,7 +260,8 @@
         "30D158",
         "0A84FF",
         "FFD8B0"
-      ]
+      ],
+      "game_exe": ""
     },
     {
       "name": "Stealth / Aus",
@@ -268,6 +281,7 @@
       "groups": {},
       "devices": {},
       "auto_audio": false,
+      "audio_excluded_groups": [],
       "audio_mode": "audio",
       "audio_gain": 1.0,
       "player": "Spotify.exe",
@@ -281,7 +295,8 @@
         "30D158",
         "0A84FF",
         "FFD8B0"
-      ]
+      ],
+      "game_exe": ""
     }
   ],
   "device_order": [
@@ -295,9 +310,15 @@
     "macropad",
     "pad"
   ],
+  "device_names": {},
+  "hidden_devices": {},
+  "seen_devices": [
+    "macropad"
+  ],
   "hardware": {
     "apply_on_exit": true,
     "fans_leds": 48,
+    "ram_order": [],
     "auto_test_new_hardware": true,
     "global": {
       "mode": "static",
@@ -314,6 +335,11 @@
     "api_port": 27182,
     "rules": []
   },
+  "updates": {
+    "auto_check": true,
+    "interval_days": 7,
+    "last_check_unix": 1796628229
+  },
   "modules": {
     "smarthome": true,
     "h150i_cooling": true,
@@ -323,41 +349,23 @@
     "forge": true,
     "local_api": true
   },
+  "remote": {
+    "enabled": true,
+    "port": 27183,
+    "devices": [
+      {
+        "id": "b06db92e8c7c",
+        "name": "Android",
+        "token_hash": "1c79adf566cb9a05bbee9d4c4d50abd29f3f495edd6f99de6b0ad9be3dae982d",
+        "created_unix": 1796628263,
+        "last_seen_unix": 1796628701
+      }
+    ]
+  },
   "smarthome": {
     "ha_url": "http://homeassistant.local:8123",
     "ha_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiI5Y2IxYzY5ZWU2ODc0ZDVkYjQ3NDc1N2Y3Mzk1MDZiYSIsImlhdCI6MTc5NTk4NTM4MiwiZXhwIjoyMTExMzQ1MzgyfQ.u5ztDlBbthItUNj4rI5BMlJWIdM1eACnxSDTLsQ4c5s",
-    "ha_entities": [
-      {
-        "entity_id": "light.yeelink_de_360854272_color4_s_2_light",
-        "label": "Stehlampe rechts  Light",
-        "enabled": true,
-        "brightness": 255,
-        "sample_pos": [
-          1.0,
-          0.64
-        ]
-      },
-      {
-        "entity_id": "light.yeelink_de_392100348_color4_s_2_light",
-        "label": "Stehlampe links  Light",
-        "enabled": true,
-        "brightness": 255,
-        "sample_pos": [
-          0.0,
-          0.64
-        ]
-      },
-      {
-        "entity_id": "light.yeelink_de_334671132_strip6_s_2_light",
-        "label": "Schreibtisch Strip  Light",
-        "enabled": true,
-        "brightness": 255,
-        "sample_pos": [
-          0.752,
-          0.034
-        ]
-      }
-    ],
+    "ha_entities": [],
     "yeelights": [],
     "wleds": [],
     "sync_interval_ms": 300
@@ -470,6 +478,10 @@
       }
     ]
   },
+  "board_fans": {
+    "enabled": false,
+    "fans": []
+  },
   "nanoleaf": {
     "devices": []
   },
@@ -481,8 +493,13 @@
   "window": {
     "width": 1734,
     "height": 1053,
-    "x": 297,
-    "y": 132,
+    "x": 1413,
+    "y": 75,
     "maximized": false
-  }
+  },
+  "chassis_scale": null,
+  "chassis_pos": null,
+  "screen_box": null,
+  "chassis_box": null,
+  "layout_version": 1
 }

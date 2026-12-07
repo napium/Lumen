@@ -1,8 +1,8 @@
 {
-  "idle_effect": "audio",
-  "idle_color": "006EFF",
+  "idle_effect": "off",
+  "idle_color": "000000",
   "idle_speed": 0.2,
-  "brightness": 108,
+  "brightness": 0,
   "auto_audio": true,
   "player": "Spotify.exe",
   "stop_delay": 8.0

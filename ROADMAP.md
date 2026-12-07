@@ -4,15 +4,34 @@ Gesammelte Ideen, die noch nicht umgesetzt sind.
 
 ## Geplant
 
-1. Unterstützung von Loxone als Smarthome System
+1. Unterstützung von spezifischen Features für Spiele z.b CS2 - unterschiedliche Beleuchtung je nach dem ob man CT oder T ist. Rot blinken wenn die Bombe im Spiel gelegt wurde. Vorher eine Liste erstellen mit Spielen die soetwas unterstützen würden. Technische Basis für CS2/Dota 2: offizielle Game State Integration (lokaler HTTP-Empfänger, `.cfg` wird automatisch in den Spielordner geschrieben).
 
-2. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt. Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
+   Zusätzlich prüfen: Lumen als Emulator für RGB-SDKs anderer Hersteller (z. B. Razer Chroma REST-API, SteelSeries GameSense, ggf. Logitech/Corsair/MSI Mystic Light), damit Spiele mit eingebauter RGB-Unterstützung Lumen direkt ansteuern, ohne dass die Hersteller-Software installiert ist.
 
-3. Spielprofile möglich machen. 
+   **Testspiele aus der eigenen Steam-Bibliothek** (Einschätzung aus dem Gedächtnis, nicht verifiziert – in den Spieloptionen nach einer Lichtoption suchen und hier eintragen, was tatsächlich vorhanden ist):
 
-4. Opional: Unterstützung von spezifischen Features für Spiele z.b CS2 - unterschiedliche Beleuchtung je nach dem ob man CT oder T ist. Rot blinken wenn die Bombe im Spiel gelegt wurde. Vorher eine Liste erstellen mit Spielen die soetwas unterstützen würden.
+   | System | Testspiel | Status |
+   |---|---|---|
+   | Razer Chroma | Wallpaper Engine | gesetzt |
+   | SteelSeries GameSense | Apex Legends (Alternative: PUBG) | zu prüfen |
+   | Corsair iCUE | Battlefield 6, Gears 5, DiRT Rally 2.0 | zu prüfen |
+   | Logitech LED SDK | PUBG, Destiny 2 | zu prüfen |
+   | ASUS Aura / MSI Mystic Light | kein Kandidat bekannt | offen |
 
-5. Opional: Im Spiel nur die Tastaturtasten beleuchten die auch ein Keybind haben.
+   Dota 2 ist bewusst kein Testspiel. Für die Game State Integration (CS2) wird CS2 selbst genutzt.
+
+   **Vorgehen Wallpaper Engine (Test am Windows-PC):** Wallpaper Engine kann Licht an mehrere Hersteller-Systeme abgeben, daher eignet es sich als Testprogramm für mehrere SDKs auf einmal (welche genau, ist noch zu prüfen).
+   1. In Wallpaper Engine unter *Einstellungen → Allgemein* bzw. *Plugins* nachsehen, welche Lichtsysteme auswählbar sind (Razer Chroma, Corsair iCUE, Logitech usw.), und hier eintragen.
+   2. Die Hersteller-Software nicht installieren. Das Lumen-Emulationsmodul muss dann die Schnittstelle bereitstellen (Razer Chroma: lokale REST-API `localhost:54235`).
+   3. Wallpaper-Engine-Lichtoption aktivieren, ein Wallpaper mit deutlichen Farbwechseln wählen und prüfen, ob die Farben bei Lumen ankommen.
+   4. Pro SDK Ergebnis notieren: erkannt ja/nein, Farben korrekt, Latenz, Verhalten beim Beenden.
+   5. Danach die Spiele aus der Tabelle gegen die jeweiligen SDKs prüfen.
+
+2. Opional: Im Spiel nur die Tastaturtasten beleuchten die auch ein Keybind haben.
+
+3. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt. Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
+
+4. Unterstützung von Loxone als Smarthome System
 
 # Probleme
 

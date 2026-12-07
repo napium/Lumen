@@ -228,6 +228,8 @@ pub struct Profile {
     pub player: String,
     pub stop_delay: f32,
     pub swatches: Vec<String>,
+    /// Prozessname(n) eines Spiels, bei dessen Start dieses Profil automatisch aktiv wird
+    pub game_exe: String,
 }
 
 impl Default for Profile {
@@ -253,6 +255,7 @@ impl Default for Profile {
                 "0A84FF".into(),
                 "FFD8B0".into(),
             ],
+            game_exe: String::new(),
         }
     }
 }

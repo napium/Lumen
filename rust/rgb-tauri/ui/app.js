@@ -2199,71 +2199,6 @@ function renderSettingsModal() {
         saveAuto(autoCfg);
       }, 45)
     );
-
-    const rulesHead = document.createElement("div");
-    rulesHead.className = "section-head";
-    rulesHead.innerHTML = `<span>Profil-Regeln (Wenn → Dann)</span>`;
-    const btnAddRule = document.createElement("button");
-    btnAddRule.className = "btn btn-xs";
-    btnAddRule.textContent = "+ Regel";
-    btnAddRule.onclick = async () => {
-      autoCfg.rules.push({ id: "r-" + Date.now(), enabled: true, name: "Neue Regel", kind: "process", match_value: "cs2.exe", profile_name: store.profiles[0]?.name || "Standard" });
-      await saveAuto(autoCfg);
-      renderSettingsModal();
-    };
-    rulesHead.appendChild(btnAddRule);
-    ruleGroup.appendChild(rulesHead);
-
-    for (let i = 0; i < autoCfg.rules.length; i++) {
-      const r = autoCfg.rules[i];
-      const card = document.createElement("div");
-      card.className = "hw-override-card";
-      const top = document.createElement("div");
-      top.className = "hw-override-head";
-      const enChk = document.createElement("input");
-      enChk.type = "checkbox";
-      enChk.checked = r.enabled;
-      enChk.onchange = () => { r.enabled = enChk.checked; saveAuto(autoCfg); };
-      const nameInp = document.createElement("input");
-      nameInp.className = "input";
-      nameInp.style.flex = "1";
-      nameInp.value = r.name;
-      nameInp.onchange = () => { r.name = nameInp.value; saveAuto(autoCfg); };
-      const delBtn = document.createElement("button");
-      delBtn.className = "btn btn-xs";
-      delBtn.textContent = "✕";
-      delBtn.onclick = async () => { autoCfg.rules.splice(i, 1); await saveAuto(autoCfg); renderSettingsModal(); };
-      top.append(enChk, nameInp, delBtn);
-
-      const row2 = document.createElement("div");
-      row2.className = "action-row";
-      const kindSel = document.createElement("select");
-      for (const [k, lbl] of [["process", "Prozess (.exe)"], ["time", "Uhrzeit (HH:MM-HH:MM)"], ["temp", "Wassertemp ≥ °C"]]) {
-        const opt = document.createElement("option");
-        opt.value = k;
-        opt.textContent = lbl;
-        if (r.kind === k) opt.selected = true;
-        kindSel.appendChild(opt);
-      }
-      kindSel.onchange = () => { r.kind = kindSel.value; saveAuto(autoCfg); };
-      const matchInp = document.createElement("input");
-      matchInp.className = "input";
-      matchInp.style.flex = "1";
-      matchInp.value = r.match_value;
-      matchInp.onchange = () => { r.match_value = matchInp.value; saveAuto(autoCfg); };
-      const profSel = document.createElement("select");
-      for (const p of store.profiles) {
-        const opt = document.createElement("option");
-        opt.value = p.name;
-        opt.textContent = p.name;
-        if (r.profile_name === p.name) opt.selected = true;
-        profSel.appendChild(opt);
-      }
-      profSel.onchange = () => { r.profile_name = profSel.value; saveAuto(autoCfg); };
-      row2.append(kindSel, matchInp, profSel);
-      card.append(top, row2);
-      ruleGroup.appendChild(card);
-    }
     body.appendChild(ruleGroup);
   } else if (settingsTab === "cooling") {
     const cool = structuredClone(store.cooling || { apply_on_start: false, pump_mode: "balanced", fans: [] });
@@ -3055,9 +2990,8 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel, sc = 1) {
     roundRect(ctx, ax + 4 * sc, ay + 2 * sc, areaW - 8 * sc, areaH - 4 * sc, 5 * sc);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeRect(ax + 12 * sc, ay + 8 * sc, 34 * sc, 14 * sc);
     ctx.beginPath();
-    ctx.arc(ax + areaW - 22 * sc, ay + 16 * sc, 9 * sc, 0, Math.PI * 2);
+    ctx.arc(ax + areaW * 0.8, ay + areaH * 0.28, 9 * sc, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
@@ -4639,8 +4573,24 @@ window.addEventListener("mouseup", async () => {
 
 // --- Header- & Modal-Events ---
 
-function openModal(titleText, placeholder = "", multiline = false) {
-  return new Promise((resolve) => {
+let modalGameValue = "";
+
+function openModal(titleText, placeholder = "", multiline = false, gameExe = null) {
+  return new Promise(async (resolve) => {
+    const gameRow = document.getElementById("modal-game-row");
+    const gameInp = document.getElementById("modal-game");
+    modalGameValue = "";
+    gameRow.classList.toggle("hidden", gameExe === null);
+    if (gameExe !== null) {
+      gameInp.value = gameExe;
+      try {
+        const procs = await invoke("list_running_processes");
+        document.getElementById("modal-game-list").innerHTML = procs
+          .filter((n) => n.endsWith(".exe") || !n.includes("."))
+          .map((n) => `<option value="${n.replace(/"/g, "")}"></option>`)
+          .join("");
+      } catch (_) {}
+    }
     const modal = document.getElementById("modal");
     const inp = document.getElementById("modal-input");
     const ta = document.getElementById("modal-textarea");
@@ -4660,7 +4610,9 @@ function openModal(titleText, placeholder = "", multiline = false) {
     }
 
     const close = (val) => {
+      modalGameValue = gameInp.value.trim();
       modal.classList.add("hidden");
+      gameRow.classList.add("hidden");
       resolve(val);
     };
     const readVal = () => (multiline ? ta.value.trim() : inp.value.trim()) || null;
@@ -4679,10 +4631,10 @@ document.getElementById("profile-select").onchange = async (e) => {
 };
 
 document.getElementById("btn-save-profile").onclick = async () => {
-  const name = await openModal("Profil speichern als", store.active_profile);
+  const name = await openModal("Profil speichern als", store.active_profile, false, store.profiles.find((p) => p.name === store.active_profile)?.game_exe || "");
   if (name) {
     try {
-      store = await invoke("save_profile_as", { name });
+      store = await invoke("save_profile_as", { name, gameExe: modalGameValue });
       renderAll();
       toast(`Profil "${name}" gespeichert`);
     } catch (err) {

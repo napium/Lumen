@@ -314,7 +314,7 @@ fn switch_profile(app: AppHandle, state: State<'_, AppHandleState>, name: String
 }
 
 #[tauri::command]
-fn save_profile_as(app: AppHandle, state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
+fn save_profile_as(app: AppHandle, state: State<'_, AppHandleState>, name: String, game_exe: Option<String>) -> Result<ProfileStore, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
         return Err("Profilname darf nicht leer sein".into());
@@ -323,6 +323,7 @@ fn save_profile_as(app: AppHandle, state: State<'_, AppHandleState>, name: Strin
         let mut st = state.engine.store.write().unwrap();
         let mut copy: Profile = st.active().clone();
         copy.name = name.clone();
+        copy.game_exe = game_exe.unwrap_or_default().trim().to_string();
         if let Some(existing) = st.profiles.iter_mut().find(|p| p.name == name) {
             *existing = copy;
         } else {
@@ -381,6 +382,11 @@ fn delete_profile(app: AppHandle, state: State<'_, AppHandleState>, name: String
     state.engine.persist().map_err(|e| e.to_string())?;
     sync_tray_menu(&app, &state);
     Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn list_running_processes() -> Vec<String> {
+    crate::system::running_processes().into_iter().collect()
 }
 
 #[tauri::command]
@@ -1711,6 +1717,7 @@ fn main() {
             set_audio_settings,
             switch_profile,
             save_profile_as,
+            list_running_processes,
             rename_profile,
             delete_profile,
             duplicate_profile,

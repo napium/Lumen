@@ -149,6 +149,41 @@ fn open_single_device(hw_id: &str, fans_leds: usize) -> anyhow::Result<Box<dyn D
     }
 }
 
+fn vial_local_layout(d: &VialRgb) -> Vec<[f32; 2]> {
+    macropad_layout_for(d)
+}
+
+fn macropad_layout_for(d: &dyn Device) -> Vec<[f32; 2]> {
+    if d.led_count() >= 12 {
+        macropad_1337_layout(d.led_count())
+    } else {
+        d.led_positions().into_iter().map(|(x, y)| [x.clamp(0.08, 0.92), (1.0 - y).clamp(0.12, 0.88)]).collect()
+    }
+}
+
+/// 0xCB 1337: 8 Switch-LEDs im 3x3-Raster (Drehknopf oben rechts ohne LED) plus 4 Bodenplatten-LEDs zwischen den Keycaps.
+fn macropad_1337_layout(count: usize) -> Vec<[f32; 2]> {
+    let mut out = vec![[0.5, 0.5]; count];
+    let slots: [(usize, [f32; 2]); 12] = [
+        (3, [0.20, 0.28]),
+        (1, [0.50, 0.28]),
+        (8, [0.20, 0.52]),
+        (6, [0.50, 0.52]),
+        (4, [0.80, 0.52]),
+        (11, [0.20, 0.74]),
+        (10, [0.50, 0.74]),
+        (9, [0.80, 0.74]),
+        (2, [0.35, 0.40]),
+        (0, [0.65, 0.40]),
+        (7, [0.35, 0.63]),
+        (5, [0.65, 0.63]),
+    ];
+    for (i, pos) in slots {
+        out[i] = pos;
+    }
+    out
+}
+
 /// Lokale 2D-Koordinaten innerhalb der Geräte-Kachel (0..1) für eine anschauliche Canvas-Darstellung.
 fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
     match id {
@@ -216,20 +251,7 @@ fn local_layout(id: &str, count: usize) -> Vec<[f32; 2]> {
         "gpu" => (0..count)
             .map(|i| [0.14 + 0.72 * (i as f32 / (count.saturating_sub(1).max(1)) as f32), 0.5])
             .collect(),
-        "macropad" => {
-            // 12 LEDs aus VialRGB (x: 0..224, y: 0..64)
-            let pts: [(f32, f32); 12] = [
-                (0.0, 0.0), (112.0, 0.0), (0.0, 32.0), (112.0, 32.0),
-                (224.0, 32.0), (0.0, 64.0), (112.0, 64.0), (224.0, 64.0),
-                (56.0, 16.0), (168.0, 16.0), (56.0, 48.0), (168.0, 48.0),
-            ];
-            (0..count)
-                .map(|i| {
-                    let (x, y) = pts.get(i).copied().unwrap_or((112.0, 32.0));
-                    [0.14 + 0.72 * (x / 224.0), 0.18 + 0.64 * (y / 64.0)]
-                })
-                .collect()
-        }
+        "macropad" if count >= 12 => macropad_1337_layout(count),
         _ => vec![[0.5, 0.5]; count.max(1)],
     }
 }
@@ -1190,7 +1212,7 @@ impl Engine {
                 let mut macro_leds = macro_dev.as_ref().map(|d| d.led_count()).unwrap_or(12);
                 let mut local = macro_dev
                     .as_ref()
-                    .map(|d| d.led_positions().into_iter().map(|(x, y)| [x.clamp(0.08, 0.92), (1.0 - y).clamp(0.12, 0.88)]).collect::<Vec<_>>())
+                    .map(|d| vial_local_layout(d))
                     .unwrap_or_else(|| local_layout("macropad", 12));
                 let mut prev_colors = vec![(0u8, 0u8, 0u8); macro_leds];
                 let mut last_tkey = String::new();
@@ -1219,7 +1241,7 @@ impl Engine {
                             match VialRgb::open_any() {
                                 Ok(d) => {
                                     macro_leds = d.led_count();
-                                    local = d.led_positions().into_iter().map(|(x, y)| [x.clamp(0.08, 0.92), (1.0 - y).clamp(0.12, 0.88)]).collect();
+                                    local = vial_local_layout(&d);
                                     prev_colors = vec![(0u8, 0u8, 0u8); macro_leds];
                                     fade_from = None;
                                     eng.sync_device_meta("macropad", macro_slot, &d);
@@ -1482,6 +1504,19 @@ impl Engine {
     }
 
     pub fn evaluate_rules(&self, rules: &[AutoRule]) {
+        // Profile mit "Automatisch starten bei" wirken wie Prozess-Regeln (nach den manuellen Regeln)
+        let mut all_rules = rules.to_vec();
+        for p in self.store.read().unwrap().profiles.iter().filter(|p| !p.game_exe.trim().is_empty()) {
+            all_rules.push(AutoRule {
+                id: format!("game-{}", p.name),
+                enabled: true,
+                name: format!("Spiel: {}", p.name),
+                kind: "process".into(),
+                match_value: p.game_exe.clone(),
+                profile_name: p.name.clone(),
+            });
+        }
+        let rules = all_rules.as_slice();
         if rules.iter().all(|r| !r.enabled) {
             if let Some(prev) = self.manual_profile.write().unwrap().take() {
                 *self.active_rule.write().unwrap() = None;
@@ -1617,11 +1652,7 @@ impl Engine {
                 }
             }
         } else if hw_id == "macropad" {
-            let locs: Vec<[f32; 2]> = dev
-                .led_positions()
-                .into_iter()
-                .map(|(x, y)| [x.clamp(0.08, 0.92), (1.0 - y).clamp(0.12, 0.88)])
-                .collect();
+            let locs: Vec<[f32; 2]> = macropad_layout_for(dev);
             if let Ok(mut specs) = self.card_specs.write() {
                 for s in specs.iter_mut().filter(|s| s.hw_id == "macropad") {
                     s.default_leds = count;

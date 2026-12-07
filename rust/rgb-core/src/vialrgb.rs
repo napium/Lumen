@@ -46,6 +46,7 @@ pub struct VialRgb {
     product_name: String,
     max_brightness: u8,
     positions: Vec<(f32, f32)>,
+    raw_info: Vec<(u8, u8, u8)>,
     direct_active: bool,
 }
 
@@ -69,6 +70,7 @@ impl VialRgb {
             product_name,
             max_brightness: 255,
             positions: Vec::new(),
+            raw_info: Vec::new(),
             direct_active: false,
         };
 
@@ -85,6 +87,7 @@ impl VialRgb {
         for i in 0..count {
             let r = me.xfer(&[CMD_LIGHTING_GET, VIALRGB_GET_LED_INFO, (i & 0xFF) as u8, (i >> 8) as u8])?;
             raw_pos.push((r[2] as f32, r[3] as f32));
+            me.raw_info.push((r[2], r[3], r[4]));
         }
         let max_x = raw_pos.iter().map(|p| p.0).fold(1.0f32, f32::max);
         let max_y = raw_pos.iter().map(|p| p.1).fold(1.0f32, f32::max);
@@ -153,6 +156,11 @@ impl VialRgb {
             val,
         ])?;
         Ok(())
+    }
+
+    /// Rohdaten der Firmware je LED: (x, y, LED-Flags) – für Layout-Analyse
+    pub fn raw_led_info(&self) -> &[(u8, u8, u8)] {
+        &self.raw_info
     }
 
     pub fn set_leds(&mut self, colors: &[Rgb]) -> Result<()> {

@@ -155,6 +155,11 @@
       <div class="modal-title" id="modal-title">Eingabe</div>
       <input type="text" id="modal-input" class="input" />
       <textarea id="modal-textarea" class="input hidden" rows="7" style="font-family:ui-monospace,Consolas,monospace;resize:vertical"></textarea>
+      <div id="modal-game-row" class="hidden" style="margin-top:10px">
+        <label for="modal-game" style="font-size:12px;opacity:.8">Automatisch starten bei (Spiel / Prozess, optional):</label>
+        <input type="text" id="modal-game" class="input" list="modal-game-list" placeholder="z. B. cs2.exe" />
+        <datalist id="modal-game-list"></datalist>
+      </div>
       <div class="modal-actions">
         <button id="modal-cancel" class="btn btn-ghost">Abbrechen</button>
         <button id="modal-ok" class="btn">Übernehmen</button>
