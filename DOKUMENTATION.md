@@ -147,6 +147,9 @@ Hier lassen sich optionale Subsysteme komplett abschalten (deaktivierte Module s
 - *H150i Cooling & Lüfterkurven*
 - *Nanoleaf Direktsteuerung*
 - *OpenRGB SDK Bridge*
+- *Razer-Chroma-Emulator (REST-API, Port 54235, nicht das SDK; Standard: aus)*
+- *SteelSeries-GameSense-Emulator (Port 51248, Standard: aus)*
+- *CS2 Game State Integration (Port 27184, Standard: aus)*
 - *WASM & HID-JSON Plugins*
 - *Custom-Build-Generator*
 - *Smartphone-Companion (Port 27183, siehe Abschnitt 7)*
@@ -312,7 +315,15 @@ Sicherheit: Der Server akzeptiert nur Verbindungen aus privaten Netzen (Heimnetz
 ### OpenRGB SDK Bridge (Port `6742`)
 1. Starte OpenRGB und aktiviere dort den **SDK Server** (Standard: `127.0.0.1:6742`).
 2. Prüfe in Lumen unter **OpenRGB SDK Bridge** Host & Port und klicke auf **`SDK testen`**.
-3. Alle gefundenen OpenRGB-Controller werden direkt mit den Lumen-Effekten synchronisiert (nützlich für Tastaturen/Mäuse/Mainboards ohne eigenen nativen Lumen-Treiber).
+3. Alle gefundenen OpenRGB-Controller erscheinen in der Liste. Mit **`In 2D-Ansicht übernehmen`** wird ein Gerät wie eine Lampe im Raum positioniert und mit den Lumen-Effekten synchronisiert (Farbverlauf um seine Position). Nicht übernommene Geräte (z. B. RAM, GPU, Mainboard, die Lumen selbst steuert) werden nicht angefasst.
+
+### Spiele-Integration (Module, Standard: aus)
+- **CS2 Game State Integration:** Lumen schreibt `gamestate_integration_lumen.cfg` in den CS2-Ordner (CS2 danach neu starten). CT blau, T orange; Bombe gelegt: rot blinkend, entschärft: grün, explodiert: rot.
+- **Razer-Chroma-Emulator:** Nur für Programme, die die REST-API nutzen, nicht für das native SDK.
+- **SteelSeries-GameSense-Emulator:** Eine Farbe für alle Geräte, keine Zonen.
+
+### Native Peripherie
+Der DualSense, das Makropad und Logitech-Lightspeed-Mäuse (z. B. G305, 1 LED, HID++ 2.0, G HUB nicht gleichzeitig verwenden) werden beim Einstecken automatisch erkannt und erscheinen als eigene Karte in der 2D-Ansicht.
 
 ### WASM-Effekt- & HID-JSON-Plugins (`plugins/`)
 Klicke auf **`Beispiel-Plugins anlegen`** und **`Plugin-Ordner öffnen`**, um Vorlagen im Ordner `plugins/` neben `rgb_profiles.json` zu erzeugen:

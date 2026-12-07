@@ -175,14 +175,23 @@ pub fn start_worker(eng: Arc<Engine>) {
             let t0 = Instant::now();
 
             while !eng.stop.load(Ordering::Relaxed) {
-                let (enabled, stealth, audio_on, cfg, global_eff, groups_eff, audio_mode, audio_excl, screen_box) = {
+                let (_sh_on, stealth, audio_on, cfg, global_eff, groups_eff, audio_mode, audio_excl, screen_box) = {
                     let st = eng.store.read().unwrap();
                     let p = st.active();
+                    let mut sh = st.smarthome.clone();
+                    if !st.modules.smarthome {
+                        sh.ha_entities.clear();
+                        sh.yeelights.clear();
+                        sh.wleds.clear();
+                    }
+                    if !st.modules.openrgb_bridge {
+                        sh.openrgb_nodes.clear();
+                    }
                     (
                         st.modules.smarthome,
                         eng.stealth_active.load(Ordering::Relaxed),
                         eng.audio_active.load(Ordering::Relaxed),
-                        st.smarthome.clone(),
+                        sh,
                         p.global.clone(),
                         p.groups.clone(),
                         p.audio_mode.clone(),
@@ -191,8 +200,11 @@ pub fn start_worker(eng: Arc<Engine>) {
                     )
                 };
 
-                if !enabled || (cfg.ha_entities.is_empty() && cfg.yeelights.is_empty() && cfg.wleds.is_empty()) {
+                if cfg.ha_entities.is_empty() && cfg.yeelights.is_empty() && cfg.wleds.is_empty() && cfg.openrgb_nodes.is_empty() {
                     yee_pool.clear();
+                    if let Ok(mut f) = eng.openrgb_frames.lock() {
+                        f.clear();
+                    }
                     if let Ok(mut rp) = eng.room_preview.lock() {
                         rp.retain(|k, _| k.starts_with("nanoleaf:"));
                     }
@@ -306,6 +318,38 @@ pub fn start_worker(eng: Arc<Engine>) {
                         pcols.push([c.0, c.1, c.2]);
                     }
                     preview_updates.insert(format!("wled:{host}"), pcols);
+                }
+
+                // OpenRGB-Geräte: ein Farbverlauf entlang des Geräts um den Sample-Punkt, Versand übernimmt der OpenRGB-Worker
+                let mut openrgb_out: HashMap<String, Vec<Rgb>> = HashMap::new();
+                for o in &cfg.openrgb_nodes {
+                    if o.key.is_empty() {
+                        continue;
+                    }
+                    let n = o.led_count.clamp(1, 512);
+                    let cols: Vec<Rgb> = if o.enabled {
+                        let base = node_effect_pos(&o.anchor, o.sample_pos, screen_box);
+                        (0..n)
+                            .map(|i| {
+                                let x = (base[0] + ((i as f32 / n as f32) - 0.5) * 0.3).clamp(0.0, 1.0);
+                                sample([x, base[1]], &o.group, o.brightness)
+                            })
+                            .collect()
+                    } else {
+                        vec![(0, 0, 0); n]
+                    };
+                    let preview_len = cols.len().min(16);
+                    let pcols: Vec<[u8; 3]> = (0..preview_len)
+                        .map(|pi| {
+                            let c = cols[if preview_len <= 1 { 0 } else { (pi * (cols.len() - 1)) / (preview_len - 1) }];
+                            [c.0, c.1, c.2]
+                        })
+                        .collect();
+                    preview_updates.insert(format!("openrgb:{}", o.key), pcols);
+                    openrgb_out.insert(o.key.clone(), cols);
+                }
+                if let Ok(mut f) = eng.openrgb_frames.lock() {
+                    *f = openrgb_out;
                 }
 
                 if let Ok(mut rp) = eng.room_preview.lock() {

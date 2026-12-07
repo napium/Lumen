@@ -180,7 +180,7 @@ pub fn make_with_stops(name: &str, color: Option<Rgb>, stops: &[Rgb], speed: f32
         // Frequenzband je nach x-Position (Bass vorne, Höhen hinten); RAM zeigt den Pegel als Balken
         "audio" => Box::new(move |_, x, y, dev| {
             let b = m.bands();
-            if dev == "pad" {
+            if dev == "pad" || dev == "mouse" {
                 let top = (0..BANDS).fold(0, |a, i| if b[i] > b[a] { i } else { a });
                 let peak = b[..8].iter().cloned().fold(0.0, f32::max);
                 return mul(hsv(0.66 - 0.66 * top as f32 / (BANDS - 1) as f32, 1.0, 1.0), 0.03 + 0.97 * peak);

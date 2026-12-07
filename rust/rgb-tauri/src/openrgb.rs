@@ -1,8 +1,6 @@
 use crate::engine::Engine;
 use crate::logger;
-use rgb_core::effects::{self, Boxed};
-use rgb_core::metrics::METRICS;
-use rgb_core::{parse_color, scale, Rgb};
+use rgb_core::Rgb;
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -21,6 +19,7 @@ const PKT_CUSTOM_MODE: u32 = 1100;
 #[derive(Serialize, Clone)]
 pub struct OpenRgbDeviceInfo {
     pub index: u32,
+    pub key: String,
     pub name: String,
     pub vendor: String,
     pub led_count: usize,
@@ -135,6 +134,7 @@ fn parse_controller(index: u32, data: &[u8], proto: u32) -> Option<OpenRgbDevice
     let num_leds = c.u16().map(|v| v as usize).unwrap_or(zone_sum);
     Some(OpenRgbDeviceInfo {
         index,
+        key: String::new(),
         name,
         vendor,
         led_count: num_leds.max(zone_sum),
@@ -175,9 +175,15 @@ fn connect_client(host: &str, port: u16) -> Result<(TcpStream, u32, Vec<OpenRgbD
         write_pkt(&mut s, idx, PKT_CTRL_DATA, &proto.to_le_bytes()).map_err(|e| e.to_string())?;
         let (_, _, cdata) = read_pkt(&mut s).map_err(|e| e.to_string())?;
         if let Some(info) = parse_controller(idx, &cdata, proto) {
-            let _ = write_pkt(&mut s, idx, PKT_CUSTOM_MODE, &[]);
             devs.push(info);
         }
+    }
+    // Gleichnamige Geräte (z. B. mehrere RAM-Riegel) über laufende Nummer unterscheiden
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for d in &mut devs {
+        let n = seen.entry(d.name.clone()).or_insert(0);
+        d.key = if *n == 0 { d.name.clone() } else { format!("{} #{}", d.name, *n + 1) };
+        *n += 1;
     }
     Ok((s, proto, devs))
 }
@@ -204,24 +210,12 @@ pub fn start_worker(eng: Arc<Engine>) {
         .spawn(move || {
             let mut conn: Option<(TcpStream, Vec<OpenRgbDeviceInfo>)> = None;
             let mut last_try = Instant::now() - Duration::from_secs(10);
-            let mut cached_key = String::new();
-            let mut cached_fx: Option<Boxed> = None;
-            let t0 = Instant::now();
+            let mut custom_set: std::collections::HashSet<u32> = std::collections::HashSet::new();
 
             while !eng.stop.load(Ordering::Relaxed) {
-                let (enabled, stealth, cfg, eff_cfg) = {
+                let (enabled, cfg) = {
                     let st = eng.store.read().unwrap();
-                    let p = st.active();
-                    let mut eff = p.global.clone();
-                    if eng.audio_active.load(Ordering::Relaxed) {
-                        eff.effect = p.audio_mode.clone();
-                    }
-                    (
-                        st.modules.openrgb_bridge,
-                        eng.stealth_active.load(Ordering::Relaxed),
-                        st.plugins.clone(),
-                        eff,
-                    )
+                    (st.modules.openrgb_bridge, st.plugins.clone())
                 };
 
                 if !enabled {
@@ -236,6 +230,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         if let Ok((s, _proto, devs)) = connect_client(&cfg.openrgb_host, cfg.openrgb_port) {
                             logger::info(&format!("OpenRGB Bridge verbunden ({} Gerät(e))", devs.len()));
                             conn = Some((s, devs));
+                            custom_set.clear();
                         }
                     }
                     if conn.is_none() {
@@ -244,41 +239,33 @@ pub fn start_worker(eng: Arc<Engine>) {
                     }
                 }
 
-                let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
-                if key != cached_key || cached_fx.is_none() {
-                    let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
-                    let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
-                    cached_fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
-                    cached_key = key;
-                }
-
-                let t = t0.elapsed().as_secs_f32();
                 if let Some((ref mut stream, ref devs)) = conn {
-                    let total = devs.len().max(1);
                     let mut failed = false;
-                    for (di, d) in devs.iter().enumerate() {
+                    let adopted = eng.openrgb_frames.lock().map(|f| f.clone()).unwrap_or_default();
+                    for d in devs.iter() {
                         if d.led_count == 0 {
                             continue;
                         }
-                        let mut cols = Vec::with_capacity(d.led_count);
-                        for i in 0..d.led_count {
-                            let rgb = if stealth {
-                                (0, 0, 0)
-                            } else if let Some(fx) = &cached_fx {
-                                let x = if d.led_count <= 1 {
-                                    (di as f32 + 0.5) / total as f32
-                                } else {
-                                    i as f32 / (d.led_count - 1) as f32
-                                };
-                                scale(fx(t, x, 0.5, "openrgb"), eff_cfg.brightness)
-                            } else {
-                                (0, 0, 0)
-                            };
-                            cols.push(rgb);
-                        }
-                        if send_update_leds(stream, d.index, &cols).is_err() {
-                            failed = true;
-                            break;
+                        if let Some(frame) = adopted.get(&d.key) {
+                            if custom_set.insert(d.index) {
+                                let _ = write_pkt(stream, d.index, PKT_CUSTOM_MODE, &[]);
+                            }
+                            let cols: Vec<Rgb> = (0..d.led_count)
+                                .map(|i| {
+                                    if frame.is_empty() {
+                                        (0, 0, 0)
+                                    } else if d.led_count <= 1 {
+                                        frame[frame.len() / 2]
+                                    } else {
+                                        frame[i * (frame.len() - 1) / (d.led_count - 1)]
+                                    }
+                                })
+                                .collect();
+                            if send_update_leds(stream, d.index, &cols).is_err() {
+                                failed = true;
+                                break;
+                            }
+                            continue;
                         }
                     }
                     if failed {

@@ -121,9 +121,12 @@ pub fn generate_plan(
         h150i_cooling: false,
         nanoleaf: false,
         openrgb_bridge: false,
-        wasm_plugins: true,
+        wasm_plugins: false,
         forge: false,
-        local_api: true,
+        local_api: false,
+        chroma_emulator: false,
+        gamesense_emulator: false,
+        cs2_gsi: false,
     };
 
     if has_vid_pid("0x1B1C", "0x0C1A") {
@@ -179,6 +182,19 @@ pub fn generate_plan(
             default_rate: 30.0,
             default_pos: [0.16, 0.78],
             canvas_span: [0.10, 0.10],
+        });
+    }
+    if has_vid_pid("0x046D", "0xC53F") {
+        detected.push("mouse (Logitech Lightspeed)".into());
+        specs.push(HardwareCardSpec {
+            id: "mouse".into(),
+            hw_id: "mouse".into(),
+            label: "Maus (Logitech)".into(),
+            default_leds: 1,
+            led_offset: 0,
+            default_rate: 20.0,
+            default_pos: [0.30, 0.82],
+            canvas_span: [0.08, 0.10],
         });
     }
     if has_vid_pid("0xCB00", "0x1337") {

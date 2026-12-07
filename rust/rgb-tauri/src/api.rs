@@ -47,7 +47,7 @@ fn send_json(stream: &mut TcpStream, status: &str, body: &str) {
     let _ = stream.write_all(resp.as_bytes());
 }
 
-fn is_browser_cross_site(headers: &str) -> bool {
+pub(crate) fn is_browser_cross_site(headers: &str) -> bool {
     for line in headers.lines().skip(1) {
         if let Some((k, v)) = line.split_once(':') {
             let key = k.trim();

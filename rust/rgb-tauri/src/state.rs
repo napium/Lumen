@@ -324,6 +324,7 @@ pub fn default_card_specs() -> Vec<HardwareCardSpec> {
         HardwareCardSpec { id: "gpu".into(), hw_id: "gpu".into(), label: "GPU (RX 7800 XT)".into(), default_leds: 5, led_offset: 0, default_rate: 4.0, default_pos: [0.47, 0.76], canvas_span: [0.24, 0.08] },
         HardwareCardSpec { id: "pad".into(), hw_id: "pad".into(), label: "Controller (DualSense)".into(), default_leds: 1, led_offset: 0, default_rate: 30.0, default_pos: [0.16, 0.78], canvas_span: [0.10, 0.10] },
         HardwareCardSpec { id: "macropad".into(), hw_id: "macropad".into(), label: "0xCB 1337 (Makropad)".into(), default_leds: 12, led_offset: 0, default_rate: 25.0, default_pos: [0.80, 0.78], canvas_span: [0.14, 0.12] },
+        HardwareCardSpec { id: "mouse".into(), hw_id: "mouse".into(), label: "Maus (Logitech)".into(), default_leds: 1, led_offset: 0, default_rate: 20.0, default_pos: [0.30, 0.82], canvas_span: [0.08, 0.10] },
     ]
 }
 
@@ -425,6 +426,9 @@ pub struct ModuleConfig {
     pub wasm_plugins: bool,
     pub forge: bool,
     pub local_api: bool,
+    pub chroma_emulator: bool,
+    pub gamesense_emulator: bool,
+    pub cs2_gsi: bool,
 }
 
 impl Default for ModuleConfig {
@@ -434,9 +438,12 @@ impl Default for ModuleConfig {
             h150i_cooling: true,
             nanoleaf: true,
             openrgb_bridge: true,
-            wasm_plugins: true,
-            forge: true,
-            local_api: true,
+            wasm_plugins: false,
+            forge: false,
+            local_api: false,
+            chroma_emulator: false,
+            gamesense_emulator: false,
+            cs2_gsi: false,
         }
     }
 }
@@ -525,12 +532,42 @@ impl Default for WledTarget {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
+pub struct OpenRgbTarget {
+    /// Eindeutiger Schlüssel: Controller-Name plus laufende Nummer bei gleichnamigen Geräten
+    pub key: String,
+    pub name: String,
+    pub led_count: usize,
+    pub enabled: bool,
+    pub brightness: u8,
+    pub group: String,
+    pub sample_pos: [f32; 2],
+    pub anchor: Option<String>,
+}
+
+impl Default for OpenRgbTarget {
+    fn default() -> Self {
+        Self {
+            key: String::new(),
+            name: "OpenRGB".into(),
+            led_count: 1,
+            enabled: true,
+            brightness: 255,
+            group: String::new(),
+            sample_pos: [0.5, 0.5],
+            anchor: None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
 pub struct SmartHomeSettings {
     pub ha_url: String,
     pub ha_token: String,
     pub ha_entities: Vec<HaEntityTarget>,
     pub yeelights: Vec<YeelightTarget>,
     pub wleds: Vec<WledTarget>,
+    pub openrgb_nodes: Vec<OpenRgbTarget>,
     pub sync_interval_ms: u64,
 }
 
@@ -542,6 +579,7 @@ impl Default for SmartHomeSettings {
             ha_entities: Vec::new(),
             yeelights: Vec::new(),
             wleds: Vec::new(),
+            openrgb_nodes: Vec::new(),
             sync_interval_ms: 300,
         }
     }

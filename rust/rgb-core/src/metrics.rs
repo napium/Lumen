@@ -410,7 +410,7 @@ impl Metrics {
                     put(&self.ram, (used / total_mem).clamp(0.0, 1.0) as f32);
                 }
             }
-            std::thread::sleep(Duration::from_millis(1000));
+            std::thread::sleep(Duration::from_millis(500));
         }
     }
 

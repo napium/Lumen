@@ -29,6 +29,7 @@ pub(crate) fn pawnio_embedded(name: &str) -> Option<&'static [u8]> {
     }
 }
 pub mod h150i;
+pub mod logitech;
 pub mod nodecore;
 pub mod tetris;
 pub mod vialrgb;
@@ -220,6 +221,12 @@ pub fn open_devices(only: Option<&[String]>) -> Vec<Box<dyn Device>> {
         match dualsense::DualSense::open() {
             Ok(d) => devices.push(Box::new(d)),
             Err(e) => eprintln!("[-] pad: {e}"),
+        }
+    }
+    if wanted("mouse") {
+        match logitech::LogiMouse::open() {
+            Ok(d) => devices.push(Box::new(d)),
+            Err(e) => eprintln!("[-] mouse: {e}"),
         }
     }
     if wanted("macropad") {

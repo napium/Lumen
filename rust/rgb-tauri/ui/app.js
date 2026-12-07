@@ -125,6 +125,7 @@ const HW_DEVICES = [
   { hw_id: "ram", label: "RAM (4× Vengeance RGB Pro)", note: "Controller-Speicher (Boot & Offline)", supportsAnim: true },
   { hw_id: "aio", label: "Pumpenkopf (H150i)", note: "Statisch / Aus beim Beenden", supportsAnim: false },
   { hw_id: "pad", label: "Controller (DualSense)", note: "Statisch / Aus bis getrennt", supportsAnim: false },
+  { hw_id: "mouse", label: "Maus (Logitech Lightspeed)", note: "Statisch / Aus bis getrennt", supportsAnim: false },
   { hw_id: "macropad", label: "0xCB 1337 (Makropad)", note: "VialRGB EEPROM (Boot & Offline)", supportsAnim: true },
 ];
 
@@ -136,6 +137,7 @@ const DEV_ICONS = {
   gpu: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="7" width="20" height="10" rx="2"/><circle cx="8" cy="12" r="2.5"/><circle cx="15" cy="12" r="2.5"/></svg>`,
   pad: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9h12a4 4 0 0 1 3.8 5.2l-1 3A2 2 0 0 1 17 17l-1.5-2h-7L7 17a2 2 0 0 1-3.8.2l-1-3A4 4 0 0 1 6 9z"/></svg>`,
   macropad: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="16.5" cy="8.5" r="2"/><path d="M8 9h4M8 14h2M14 14h2M8 17h2M14 17h2"/></svg>`,
+  mouse: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v6"/></svg>`,
   smarthome: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.2 1.4 1.3 2.4h5c.1-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3z"/></svg>`,
 };
 
@@ -281,6 +283,7 @@ function getBoxSize(dev) {
   if (dev.id === "gpu") return [214, 76];
   if (dev.id === "macropad") return [158, 118];
   if (dev.id === "pad") return [142, 82];
+  if (dev.id === "mouse") return [96, 112];
   return [138, 78];
 }
 
@@ -357,6 +360,24 @@ function getRoomNodes() {
       });
     });
   }
+  if (mods.openrgb_bridge && store.smarthome) {
+    (store.smarthome.openrgb_nodes || []).forEach((o, index) => {
+      if (!o.key) return;
+      nodes.push({
+        nodeType: "openrgb",
+        index,
+        id: o.key,
+        label: o.name || o.key,
+        sub: `${o.key} · ${o.led_count} LEDs`,
+        badge: "OpenRGB",
+        enabled: o.enabled !== false,
+        group: o.group || "",
+        sample_pos: Array.isArray(o.sample_pos) && o.sample_pos.length >= 2 ? o.sample_pos : [0.5, 0.5],
+        previewKey: `openrgb:${o.key}`,
+        raw: o,
+      });
+    });
+  }
   if (mods.nanoleaf && store.nanoleaf?.devices?.length) {
     store.nanoleaf.devices.forEach((nd, index) => {
       if (!nd.panels?.length) return;
@@ -383,6 +404,7 @@ function nextRoomSamplePos(sh) {
   for (const e of sh?.ha_entities || []) if (Array.isArray(e.sample_pos)) existing.push(e.sample_pos);
   for (const y of sh?.yeelights || []) if (Array.isArray(y.sample_pos)) existing.push(y.sample_pos);
   for (const w of sh?.wleds || []) if (Array.isArray(w.sample_pos)) existing.push(w.sample_pos);
+  for (const o of sh?.openrgb_nodes || []) if (Array.isArray(o.sample_pos)) existing.push(o.sample_pos);
   for (const n of store?.nanoleaf?.devices || []) if (Array.isArray(n.sample_pos)) existing.push(n.sample_pos);
 
   const candidates = [
@@ -1573,6 +1595,9 @@ function buildColorField(initialHex, swatches, onChange) {
     if (!/^[0-9A-F]{6}$/.test(clean)) return;
     picker.value = "#" + clean;
     txt.value = "#" + clean;
+    wrapEl.querySelectorAll(".swatch").forEach((el) => {
+      el.classList.toggle("active", el.title.slice(1).toUpperCase() === clean);
+    });
     clearTimeout(tmr);
     tmr = setTimeout(() => onChange(clean), 40);
   };
@@ -1700,7 +1725,7 @@ function buildSlider(label, value, min, max, step, fmt, onCommit, defaultVal = n
 
 function getModules() {
   return Object.assign(
-    { smarthome: true, h150i_cooling: true, nanoleaf: true, openrgb_bridge: true, wasm_plugins: true, forge: true, local_api: true },
+    { smarthome: true, h150i_cooling: true, nanoleaf: true, openrgb_bridge: true, wasm_plugins: false, forge: false, local_api: false, chroma_emulator: false, gamesense_emulator: false, cs2_gsi: false },
     store?.modules || {}
   );
 }
@@ -2063,6 +2088,9 @@ function renderSettingsModal() {
       ["wasm_plugins", "WASM & HID-JSON Plugins", "Lädt eigene Effekte (.wasm) und Geräte (.rgbplugin.json) aus plugins/"],
       ["forge", "Custom-Build-Generator", "Hardware-Scanner und Export für eigene, vorkonfigurierte Lumen-Builds"],
       ["local_api", "Lokale HTTP-API (Port 27182)", "Steuerung per Stream Deck, Home Assistant oder Skript über 127.0.0.1"],
+      ["chroma_emulator", "Razer-Chroma-REST-API-Emulator (Port 54235)", "Stellt nur die Chroma-REST-API bereit, nicht das native Chroma-SDK (DLL). Programme, die die REST-API nutzen, steuern Lumen ohne Razer Synapse. Programme mit nativem SDK (z. B. Wallpaper Engine) erreicht das nicht. Nicht aktivieren, solange Synapse läuft"],
+      ["cs2_gsi", "Counter-Strike 2 Game State Integration (Port 27184)", "Team-Farbe (CT blau, T orange) und Bombe (rot blinkend, entschärft grün). Schreibt eine .cfg in den CS2-Ordner; CS2 danach neu starten"],
+      ["gamesense_emulator", "SteelSeries-GameSense-Emulator (Port 51248)", "Spiele mit GameSense-Unterstützung (z. B. Apex Legends, falls vorhanden) steuern Lumen ohne SteelSeries GG. Legt coreProps.json an; nicht aktivieren, solange SteelSeries GG läuft"],
     ];
     for (const [key, title, desc] of items) {
       const row = document.createElement("label");
@@ -2120,6 +2148,12 @@ function renderSettingsModal() {
       ruleGroup.appendChild(remoteRow);
 
       if (remote.enabled) {
+        const sub = document.createElement("div");
+        sub.className = "settings-subgroup";
+        const subTitle = document.createElement("div");
+        subTitle.className = "settings-group-title";
+        subTitle.textContent = `Smartphone-Companion · gekoppelte Geräte (${(remote.devices || []).length})`;
+        sub.appendChild(subTitle);
         const pairBox = document.createElement("div");
         pairBox.className = "settings-row";
         const info = document.createElement("div");
@@ -2154,7 +2188,7 @@ function renderSettingsModal() {
         };
         info.appendChild(qr);
         pairBox.append(info, btnPair);
-        ruleGroup.appendChild(pairBox);
+        sub.appendChild(pairBox);
 
         for (const dev of remote.devices || []) {
           const devRow = document.createElement("div");
@@ -2177,8 +2211,9 @@ function renderSettingsModal() {
             renderSettingsModal();
           };
           devRow.append(devInfo, btnRevoke);
-          ruleGroup.appendChild(devRow);
+          sub.appendChild(devRow);
         }
+        ruleGroup.appendChild(sub);
       }
     }
     // !SECTION Smartphone-Companion
@@ -2742,8 +2777,25 @@ function renderSettingsModal() {
       row.append(hInp, pInp, testBtn);
       og.appendChild(row);
       for (const od of openRgbList) {
-        const line = document.createElement("div"); line.className = "settings-row-desc mono";
-        line.textContent = `• [${od.index}] ${od.name} (${od.vendor}) · ${od.led_count} LEDs`;
+        const line = document.createElement("div"); line.className = "action-row";
+        const txt = document.createElement("span"); txt.className = "settings-row-desc mono"; txt.style.flex = "1";
+        txt.textContent = `• [${od.index}] ${od.name} (${od.vendor}) · ${od.led_count} LEDs`;
+        const nodes = store.smarthome.openrgb_nodes || (store.smarthome.openrgb_nodes = []);
+        const adopted = nodes.some((n) => n.key === od.key);
+        const ab = document.createElement("button"); ab.className = "btn btn-sm";
+        ab.textContent = adopted ? "In 2D-Ansicht ✓" : "In 2D-Ansicht übernehmen";
+        ab.disabled = adopted;
+        ab.onclick = async () => {
+          nodes.push({
+            key: od.key, name: od.name, led_count: od.led_count, enabled: true, brightness: 255,
+            group: "", sample_pos: nextRoomSamplePos(store.smarthome), anchor: null,
+          });
+          await saveRoomTarget("openrgb");
+          toast(`${od.name} übernommen`);
+          renderAll();
+          renderSettingsModal();
+        };
+        line.append(txt, ab);
         og.appendChild(line);
       }
       body.appendChild(og);
@@ -2984,6 +3036,10 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel, sc = 1) {
     ctx.strokeRect(ax + 22 * sc, ay + 8 * sc, 18 * sc, 18 * sc);
   } else if (dev.id === "pad") {
     roundRect(ctx, ax + 18 * sc, ay + 4 * sc, areaW - 36 * sc, areaH - 10 * sc, 12 * sc);
+    ctx.fill();
+    ctx.stroke();
+  } else if (dev.id === "mouse") {
+    roundRect(ctx, ax + areaW * 0.2, ay + 2 * sc, areaW * 0.6, areaH - 4 * sc, areaW * 0.3);
     ctx.fill();
     ctx.stroke();
   } else if (dev.id === "macropad") {
@@ -3600,7 +3656,7 @@ function drawCanvas(ts) {
       }
       ctx.restore();
       roomNodeRects.push({ ...node, x: bx, y: by, w: bw, h: bh });
-    } else if (node.nodeType === "wled") {
+    } else if (node.nodeType === "wled" || node.nodeType === "openrgb") {
       const bw = 156, bh = 58;
       const { x: bx, y: by } = roomNodeBox(node, bw, bh, W, H);
       ctx.save();
@@ -3617,9 +3673,10 @@ function drawCanvas(ts) {
       ctx.fillText(fitText(node.label, bw - 20 - tagW), bx + 10, by + 17);
       ctx.fillStyle = "#7f8796";
       ctx.font = "10px 'Segoe UI', sans-serif";
+      const kindLabel = node.nodeType === "wled" ? "WLED" : "OpenRGB";
       const subTxt = node.enabled
-        ? `WLED · ${node.raw.led_count || 60} LEDs · ${Math.round(pos[0] * 100)}%/${Math.round(pos[1] * 100)}%`
-        : "WLED · Aus";
+        ? `${kindLabel} · ${node.raw.led_count || 60} LEDs · ${Math.round(pos[0] * 100)}%/${Math.round(pos[1] * 100)}%`
+        : `${kindLabel} · Aus`;
       ctx.fillText(fitText(subTxt, bw - 20), bx + 10, by + 31);
 
       const dotCount = 10;
@@ -3965,6 +4022,7 @@ canvas.addEventListener("contextmenu", (e) => {
       if (hitRoom.nodeType === "ha") store.smarthome.ha_entities.splice(hitRoom.index, 1);
       else if (hitRoom.nodeType === "yeelight") store.smarthome.yeelights.splice(hitRoom.index, 1);
       else if (hitRoom.nodeType === "wled") store.smarthome.wleds.splice(hitRoom.index, 1);
+      else if (hitRoom.nodeType === "openrgb") store.smarthome.openrgb_nodes.splice(hitRoom.index, 1);
       else if (hitRoom.nodeType === "nanoleaf") store.nanoleaf.devices.splice(hitRoom.index, 1);
       if (scope.kind === "smarthome") scope = { kind: "global" };
       await saveRoomTarget(hitRoom.nodeType);

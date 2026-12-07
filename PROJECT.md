@@ -14,6 +14,7 @@ Direkte Ansteuerung der Hardware über **USB-HID**, **SMBus (AMD FCH)** und **GP
 | **Corsair H150i RGB PRO XT (AIO)** | USB-HID (CoolIT) | `0x1B1C` : `0x0C22` | **Implementiert** | `corsair_h150i.py` |
 | **Corsair Slipstream Dongle (Virtuoso RGB)** | USB-HID (Bragi) | `0x1B1C` : `0x0A40` | **Erkannt (pausiert)** | Geplant |
 | **4x Corsair Vengeance RGB Pro RAM** | SMBus / I2C (AMD FCH) | I2C `0x58`–`0x5B` | **Fertig (Direct-Mode)** | `corsair_vengeance.py` (PawnIO, `smbus_scan.py`) |
+| **Logitech G305 Lightspeed (Maus, 1 LED)** | USB-HID (HID++ 2.0, Empfänger) | `0x046D` : `0xC53F` | **Fertig (statische Farbe)** | `rgb-core/src/logitech.rs` |
 | **Gigabyte Radeon RX 7800 XT Gaming OC** | GPU I2C `0x62` via AMD ADL (RGB Fusion 2 GPU) | `1002:747E`, Subsys `1458:2413` | **Fertig (statische Farbe)** | `gigabyte_gpu.py`, `amd_adl.py` |
 
 ---

@@ -1,9 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+mod chroma;
+mod cs2gsi;
 mod engine;
 mod forge;
+mod gamesense;
 mod logger;
+mod minihttp;
 mod nanoleaf;
 mod openrgb;
 mod plugins;
@@ -494,6 +498,11 @@ fn rename_group(state: State<'_, AppHandleState>, old_name: String, new_name: St
                 w.group = new_name.clone();
             }
         }
+        for o in &mut st.smarthome.openrgb_nodes {
+            if o.group == old_name {
+                o.group = new_name.clone();
+            }
+        }
         for n in &mut st.nanoleaf.devices {
             if n.group == old_name {
                 n.group = new_name.clone();
@@ -529,6 +538,11 @@ fn delete_group(state: State<'_, AppHandleState>, name: String) -> Result<Profil
         for w in &mut st.smarthome.wleds {
             if w.group == name {
                 w.group.clear();
+            }
+        }
+        for o in &mut st.smarthome.openrgb_nodes {
+            if o.group == name {
+                o.group.clear();
             }
         }
         for n in &mut st.nanoleaf.devices {
@@ -586,6 +600,7 @@ fn set_smarthome_settings(state: State<'_, AppHandleState>, mut smarthome: Smart
     smarthome.ha_entities.iter_mut().for_each(|t| sanitize_anchor(&mut t.anchor));
     smarthome.yeelights.iter_mut().for_each(|t| sanitize_anchor(&mut t.anchor));
     smarthome.wleds.iter_mut().for_each(|t| sanitize_anchor(&mut t.anchor));
+    smarthome.openrgb_nodes.iter_mut().for_each(|t| sanitize_anchor(&mut t.anchor));
     {
         let mut st = state.engine.store.write().unwrap();
         st.smarthome = smarthome;
@@ -1540,6 +1555,9 @@ fn main() {
         .setup(move |app| {
             eng_setup.set_app_handle(app.handle().clone());
             api::start_server(eng_setup.clone(), app.handle().clone());
+            minihttp::start(&chroma::SERVICE, eng_setup.clone());
+            minihttp::start(&gamesense::SERVICE, eng_setup.clone());
+            minihttp::start(&cs2gsi::SERVICE, eng_setup.clone());
             remote::start_server(eng_setup.clone(), app.handle().clone());
             smarthome::start_worker(eng_setup.clone());
             nanoleaf::start_worker(eng_setup.clone());

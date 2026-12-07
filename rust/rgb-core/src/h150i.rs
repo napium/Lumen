@@ -211,7 +211,7 @@ impl Device for H150i {
     }
 
     fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
-        if self.last_poll.map_or(true, |p| p.elapsed() > Duration::from_secs(2)) {
+        if self.last_poll.map_or(true, |p| p.elapsed() > Duration::from_secs(5)) {
             self.last_poll = Some(Instant::now());
             if let Ok(tel) = self.read_status() {
                 crate::metrics::METRICS.set_liquid(tel.liquid_temp_c);
