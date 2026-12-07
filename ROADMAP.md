@@ -18,7 +18,7 @@ Gesammelte Ideen, die noch nicht umgesetzt sind.
    | Logitech LED SDK | PUBG, Destiny 2 | zu prüfen |
    | ASUS Aura / MSI Mystic Light | kein Kandidat bekannt | offen |
 
-   Dota 2 ist bewusst kein Testspiel. Für die Game State Integration (CS2) wird CS2 selbst genutzt.
+   Für die Game State Integration wird CS2 genutzt.
 
    **Vorgehen Wallpaper Engine (Test am Windows-PC):** Wallpaper Engine kann Licht an mehrere Hersteller-Systeme abgeben, daher eignet es sich als Testprogramm für mehrere SDKs auf einmal (welche genau, ist noch zu prüfen).
    1. In Wallpaper Engine unter *Einstellungen → Allgemein* bzw. *Plugins* nachsehen, welche Lichtsysteme auswählbar sind (Razer Chroma, Corsair iCUE, Logitech usw.), und hier eintragen.
@@ -27,7 +27,7 @@ Gesammelte Ideen, die noch nicht umgesetzt sind.
    4. Pro SDK Ergebnis notieren: erkannt ja/nein, Farben korrekt, Latenz, Verhalten beim Beenden.
    5. Danach die Spiele aus der Tabelle gegen die jeweiligen SDKs prüfen.
 
-2. Opional: Im Spiel nur die Tastaturtasten beleuchten die auch ein Keybind haben.
+2. Falls möglich im Spiel nur die Tastaturtasten beleuchten die auch ein Keybind haben. Brauche dazu noch ein Testkeyboard.
 
 3. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt. Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
 
