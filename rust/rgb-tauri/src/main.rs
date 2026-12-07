@@ -1134,21 +1134,6 @@ async fn get_autostart() -> bool {
         .unwrap_or(false)
 }
 
-/// Zeigt der Autostart-Task auf eine nicht mehr vorhandene Datei (z. B. alte SpectraSync-Installation
-/// wurde entfernt), wird er auf die aktuelle Programmdatei umgebogen. Deaktivierte Tasks bleiben unberührt.
-#[cfg(windows)]
-fn repair_stale_autostart() {
-    let script = format!(
-        "$t = Get-ScheduledTask -TaskName '{TASK_NAME}' -ErrorAction SilentlyContinue; \
-         if ($t -and $t.State -ne 'Disabled' -and $t.Actions[0].Execute) {{ \
-           $e = $t.Actions[0].Execute.Trim('\"'); \
-           if (-not (Test-Path -LiteralPath $e)) {{ 'stale' }} }}"
-    );
-    if run_ps(&script).is_ok_and(|o| o.contains("stale")) && set_autostart(true).is_ok() {
-        logger::info("Autostart auf die aktuelle Programmdatei aktualisiert");
-    }
-}
-
 #[cfg(windows)]
 #[tauri::command]
 fn set_autostart(enabled: bool) -> Result<bool, String> {
@@ -1191,38 +1176,15 @@ fn linux_desktop_path() -> Option<std::path::PathBuf> {
 }
 
 #[cfg(target_os = "linux")]
-fn linux_legacy_desktop_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config/autostart/spectrasync.desktop"))
-}
-
-#[cfg(target_os = "linux")]
 #[tauri::command]
 async fn get_autostart() -> bool {
-    linux_desktop_path().is_some_and(|p| p.exists()) || linux_legacy_desktop_path().is_some_and(|p| p.exists())
-}
-
-/// Ersetzt einen Autostart-Eintrag der alten SpectraSync-Version, dessen Programmdatei nicht mehr existiert.
-#[cfg(target_os = "linux")]
-fn repair_stale_autostart() {
-    let Some(old) = linux_legacy_desktop_path() else { return };
-    let Ok(txt) = std::fs::read_to_string(&old) else { return };
-    let exe = txt
-        .lines()
-        .find_map(|l| l.strip_prefix("Exec=\""))
-        .and_then(|s| s.split('"').next())
-        .unwrap_or_default();
-    if !exe.is_empty() && !std::path::Path::new(exe).exists() && set_autostart(true).is_ok() {
-        logger::info("Autostart auf Lumen umgestellt");
-    }
+    linux_desktop_path().is_some_and(|p| p.exists())
 }
 
 #[cfg(target_os = "linux")]
 #[tauri::command]
 fn set_autostart(enabled: bool) -> Result<bool, String> {
     let path = linux_desktop_path().ok_or_else(|| "HOME nicht gesetzt".to_string())?;
-    if let Some(old) = linux_legacy_desktop_path().filter(|p| p.exists()) {
-        let _ = std::fs::remove_file(old);
-    }
     if enabled {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -1243,22 +1205,7 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
 
 #[cfg(target_os = "macos")]
 fn macos_plist_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/LaunchAgents/de.rene.spectrasync.plist"))
-}
-
-/// Schreibt einen Autostart-Eintrag neu, dessen Programmdatei nicht mehr existiert (z. B. altes SpectraSync.app).
-#[cfg(target_os = "macos")]
-fn repair_stale_autostart() {
-    let Some(p) = macos_plist_path() else { return };
-    let Ok(txt) = std::fs::read_to_string(&p) else { return };
-    let exe = txt
-        .split("<key>ProgramArguments</key><array><string>")
-        .nth(1)
-        .and_then(|s| s.split("</string>").next())
-        .unwrap_or_default();
-    if !exe.is_empty() && !std::path::Path::new(exe).exists() && set_autostart(true).is_ok() {
-        logger::info("Autostart auf Lumen umgestellt");
-    }
+    std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Library/LaunchAgents/de.rene.lumen.plist"))
 }
 
 #[cfg(target_os = "macos")]
@@ -1286,7 +1233,7 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
              <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
              <plist version=\"1.0\"><dict>\n\
-             <key>Label</key><string>de.rene.spectrasync</string>\n\
+             <key>Label</key><string>de.rene.lumen</string>\n\
              <key>ProgramArguments</key><array><string>{exe_xml}</string><string>--minimized</string></array>\n\
              <key>RunAtLoad</key><true/>\n\
              </dict></plist>\n"
@@ -1559,14 +1506,7 @@ fn ensure_single_instance(start_minimized: bool) -> Option<TcpListener> {
 }
 
 fn main() {
-    // Muss vor dem Logger laufen: der Logger legt seine Datei neben der Konfiguration ab
-    let migrated = rgb_core::config::migrate_legacy_data();
     logger::init();
-    if let Some(old) = migrated {
-        logger::info(&format!("Einstellungen von SpectraSync übernommen: {}", old.display()));
-    }
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-    std::thread::spawn(repair_stale_autostart);
     let start_minimized = std::env::args().any(|a| a == "--minimized");
     let listener = match ensure_single_instance(start_minimized) {
         Some(l) => l,

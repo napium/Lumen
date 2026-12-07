@@ -332,7 +332,7 @@ Hilfswerkzeug, um eine maßgeschneiderte Lumen-Version für einen anderen PC bau
 ### Wichtige Dateien (neben der `.exe`)
 Lumen sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die übergeordneten Ordner; die übrigen Dateien liegen im selben Ordner. Unter Windows wird nichts in `%AppData%` abgelegt – zum Umziehen reicht es, die Dateien mitzunehmen.
 
-**macOS / Linux:** Findet Lumen keine bestehende Konfiguration, legt es alle Dateien in einem beschreibbaren Nutzerordner an (macOS: `~/Library/Application Support/Lumen/`, Linux: `~/.config/Lumen/`), da App-Bundles, DMG und AppImage schreibgeschützt sind. Einstellungen einer früheren SpectraSync-Installation (Ordner `SpectraSync`) werden beim ersten Start übernommen.
+**macOS / Linux:** Findet Lumen keine bestehende Konfiguration, legt es alle Dateien in einem beschreibbaren Nutzerordner an (macOS: `~/Library/Application Support/Lumen/`, Linux: `~/.config/Lumen/`), da App-Bundles, DMG und AppImage schreibgeschützt sind.
 
 | Datei | Inhalt |
 | :--- | :--- |

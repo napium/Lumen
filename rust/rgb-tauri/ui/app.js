@@ -18,7 +18,7 @@ const SCENES = [
   { id: "stealth", label: "Stealth", grad: "#14161b", cfg: { effect: "off", color: "000000", gradient_stops: ["000000", "000000"], speed: 0.2, brightness: 0 } },
 ];
 
-let uiLang = localStorage.getItem("spectrasync.lang") || "de";
+let uiLang = localStorage.getItem("lumen.lang") || "de";
 const I18N = {
   en: {
     profile: "Profile",
@@ -1980,7 +1980,7 @@ function renderSettingsModal() {
     }
     langSel.onchange = () => {
       uiLang = langSel.value;
-      localStorage.setItem("spectrasync.lang", uiLang);
+      localStorage.setItem("lumen.lang", uiLang);
       applyLanguage();
       renderSettingsModal();
     };
@@ -5383,7 +5383,7 @@ async function init() {
   applyLanguage();
   setTimeout(maybeAutoCheckUpdates, 2500);
   setInterval(maybeAutoCheckUpdates, 3600 * 1000);
-  if (!localStorage.getItem("spectrasync.onboarded")) {
+  if (!localStorage.getItem("lumen.onboarded")) {
     setTimeout(() => openOnboarding(0), 2100);
   }
 
@@ -5497,7 +5497,7 @@ function renderOnboarding() {
 }
 
 function finishOnboarding() {
-  localStorage.setItem("spectrasync.onboarded", "1");
+  localStorage.setItem("lumen.onboarded", "1");
   document.getElementById("onboard-modal").classList.add("hidden");
 }
 

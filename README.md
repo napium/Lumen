@@ -65,7 +65,6 @@ Lade dir unter **[Releases](https://github.com/napium/Lumen/releases)** das pass
 - **GPU-Steuerung:** Benötigt den installierten AMD-Treiber (`atiadlxx.dll`).
 - **Autostart:** Kann im Einstellungs-Menü (`⚙ → Allgemein`) aktiviert werden (Windows: Aufgabenplanung-Aufgabe `RGB Daemon` mit `--minimized`; Linux: `.desktop`-Datei; macOS: LaunchAgent).
 - **Einstellungen:** `rgb_profiles.json`, `rgb_config.json` und `Lumen.log` liegen im Ordner der `.exe` bzw. in einem übergeordneten Ordner, in dem sie bereits existieren.
-- **Umstieg von SpectraSync:** Lumen hieß bis Version 0.5.x *SpectraSync*. Beim ersten Start werden Einstellungen und Profile aus einer vorhandenen SpectraSync-Installation automatisch übernommen. Die alte Installation bleibt bestehen und kann danach über die Windows-Einstellungen deinstalliert werden.
 - **Konkurrierende RGB-Software** (iCUE, RGB Fusion usw.) sollte deaktiviert sein, da sie sonst auf dieselben HID-Endpunkte schreibt.
 
 *(Hinweis: Das vorkompilierte Release ist auf das Referenz-Setup zugeschnitten. Wie du Lumen für **deinen eigenen PC oder Freunde** anpasst, steht im nächsten Abschnitt.)*
@@ -104,7 +103,7 @@ Klone das Repository und starte den Hardware-Scanner (schreibt nichts auf die Ha
 
 ```powershell
 git clone https://github.com/napium/Lumen.git
-cd SpectraSync
+cd Lumen
 .\venv\Scripts\python.exe scripts\discover_hardware.py
 ```
 
