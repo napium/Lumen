@@ -18,6 +18,8 @@ Gesammelte Ideen, die noch nicht umgesetzt sind.
    | Logitech LED SDK | PUBG, Destiny 2 | zu prüfen |
    | ASUS Aura / MSI Mystic Light | kein Kandidat bekannt | offen |
 
+   **Grundsatz:** Es werden nur offizielle Schnittstellen genutzt (Game State Integration, RGB-SDKs der Hersteller). Kein Auslesen von Spielspeicher, keine Manipulation von Spielprozessen oder -dateien, keine Bildschirm- oder Log-Auswertung als Ersatz. Spiele ohne offizielle Schnittstelle oder mit empfindlichem Anti-Cheat (z. B. Valorant) sind ausgeschlossen.
+
    Für die Game State Integration wird CS2 genutzt.
 
    **Vorgehen Wallpaper Engine (Test am Windows-PC):** Wallpaper Engine kann Licht an mehrere Hersteller-Systeme abgeben, daher eignet es sich als Testprogramm für mehrere SDKs auf einmal (welche genau, ist noch zu prüfen).
