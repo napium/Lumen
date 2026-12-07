@@ -4,13 +4,15 @@ Gesammelte Ideen, die noch nicht umgesetzt sind.
 
 ## Geplant
 
-1. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt. Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
+1. Unterstützung von Loxone als Smarthome System
 
-2. Spielprofile möglich machen. 
+2. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt. Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
 
-3. Opional: Unterstützung von spezifischen Features für Spiele z.b CS2 - unterschiedliche Beleuchtung je nach dem ob man CT oder T ist. Rot blinken wenn die Bombe im Spiel gelegt wurde. Vorher eine Liste erstellen mit Spielen die soetwas unterstützen würden.
+3. Spielprofile möglich machen. 
 
-4. Opional: Im Spiel nur die Tastaturtasten beleuchten die auch ein Keybind haben.
+4. Opional: Unterstützung von spezifischen Features für Spiele z.b CS2 - unterschiedliche Beleuchtung je nach dem ob man CT oder T ist. Rot blinken wenn die Bombe im Spiel gelegt wurde. Vorher eine Liste erstellen mit Spielen die soetwas unterstützen würden.
+
+5. Opional: Im Spiel nur die Tastaturtasten beleuchten die auch ein Keybind haben.
 
 # Probleme
 
