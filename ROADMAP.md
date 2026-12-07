@@ -31,9 +31,11 @@ Gesammelte Ideen, die noch nicht umgesetzt sind.
 
 2. Falls möglich im Spiel nur die Tastaturtasten beleuchten die auch ein Keybind haben. Brauche dazu noch ein Testkeyboard.
 
-3. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt. Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
+3. Kann man die App auch als Webapp gestalten die dann zumindest die USB Geräte unterstützt und Hardware Settings setzen kann? Vermutlich soll daraus ein eigenes Projekt werden. Hierzu brauche ich eine Einschätzung ob und wie das gemacht werden könnte.
 
-4. Unterstützung von Loxone als Smarthome System
+4. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt. Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
+
+5. Unterstützung von Loxone als Smarthome System
 
 # Probleme
 
