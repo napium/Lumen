@@ -4,14 +4,18 @@ Gesammelte Ideen, die noch nicht umgesetzt sind.
 
 ## Geplant
 
-1. ***Startanimation verbessern*
-   - es gibt einen grafischen Bug im Schriftzug der Startanimation. Der muss behoben werden
+1. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt. Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
 
-## Probleme
+2. Spielprofile möglich machen. 
+
+3. Opional: Unterstützung von spezifischen Features für Spiele z.b CS2 - unterschiedliche Beleuchtung je nach dem ob man CT oder T ist. Rot blinken wenn die Bombe im Spiel gelegt wurde. Vorher eine Liste erstellen mit Spielen die soetwas unterstützen würden.
+
+4. Opional: Im Spiel nur die Tastaturtasten beleuchten die auch ein Keybind haben.
+
+# Probleme
+
 1. Das Macropad 1337 ist an einem USB Hub angeschlossen. Genau wie die Tastatur und der USB Slipstream für das Headset. Wenn das Macropad 1337 mit im Audio Visualisierer ist, dann knackt der Sound. Prüfen ob sich das beheben lässt und falls es geht, dann fix bauen.
 
-## Offen
+2. **Interface:** Die aktive Farbe wird beim Einzel-LED-Setzen nicht als ausgewählt angezeigt.
 
-- **Linux:** Screen-Sync (X11 einfach, Wayland per Portal/PipeWire).
-- **Interface:** Die aktive Farbe wird beim Einzel-LED-Setzen nicht als ausgewählt angezeigt.
-- **Issue #1:** Unterstützung für Displays von Wasserkühlungen/Grafikkarten (z. B. Corsair Elite LCD, Protokoll siehe HydroScreen) als Spike.
+3. **Issue #1:** Unterstützung für Displays von Wasserkühlungen/Grafikkarten (z. B. Corsair Elite LCD, Protokoll siehe HydroScreen) als Spike.
