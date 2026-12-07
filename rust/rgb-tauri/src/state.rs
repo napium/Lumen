@@ -369,6 +369,31 @@ impl Default for AutomationSettings {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct PairedPhone {
+    pub id: String,
+    pub name: String,
+    /// SHA-256 (hex) des Geräte-Tokens; das Token selbst wird nicht gespeichert
+    pub token_hash: String,
+    pub created_unix: u64,
+    pub last_seen_unix: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct RemoteSettings {
+    pub enabled: bool,
+    pub port: u16,
+    pub devices: Vec<PairedPhone>,
+}
+
+impl Default for RemoteSettings {
+    fn default() -> Self {
+        Self { enabled: false, port: 27183, devices: Vec::new() }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct UpdateSettings {
@@ -692,6 +717,7 @@ pub struct ProfileStore {
     pub automation: AutomationSettings,
     pub updates: UpdateSettings,
     pub modules: ModuleConfig,
+    pub remote: RemoteSettings,
     pub smarthome: SmartHomeSettings,
     pub cooling: CoolingSettings,
     pub board_fans: BoardFanSettings,    pub nanoleaf: NanoleafSettings,
@@ -805,6 +831,7 @@ impl Default for ProfileStore {
             automation: AutomationSettings::default(),
             updates: UpdateSettings::default(),
             modules: ModuleConfig::default(),
+            remote: RemoteSettings::default(),
             smarthome: SmartHomeSettings::default(),
             cooling: CoolingSettings::default(),
             board_fans: BoardFanSettings::default(),

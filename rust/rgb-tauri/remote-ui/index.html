@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#11171c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Lumen">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <title>Lumen Remote</title>
+</head>
+<body>
+  <main id="unpaired" class="center" hidden>
+    <img src="/icon.png" alt="" width="72" height="72">
+    <h1>Lumen Remote</h1>
+    <p id="unpaired-msg">Nicht gekoppelt. Öffne am PC in Lumen <strong>Einstellungen → Automatisierung → Smartphone koppeln</strong> und scanne den QR-Code.</p>
+  </main>
+
+  <main id="app" hidden>
+    <header>
+      <h1>Lumen</h1>
+      <span id="conn" class="conn" title="Verbindung"></span>
+    </header>
+
+    <section>
+      <h2>Profil</h2>
+      <div id="profiles" class="chips"></div>
+    </section>
+
+    <section>
+      <h2>Beleuchtung</h2>
+      <div id="effects" class="chips"></div>
+      <label class="row" id="row-color">
+        <span>Farbe</span>
+        <input type="color" id="color">
+      </label>
+      <label class="row">
+        <span>Helligkeit <output id="brightness-out"></output></span>
+        <input type="range" id="brightness" min="0" max="255" step="1">
+      </label>
+      <label class="row" id="row-speed">
+        <span>Geschwindigkeit <output id="speed-out"></output></span>
+        <input type="range" id="speed" min="0.05" max="1.5" step="0.05">
+      </label>
+    </section>
+
+    <section id="devices-section" hidden>
+      <h2>Geräte</h2>
+      <div id="devices"></div>
+    </section>
+
+    <section>
+      <h2>Status</h2>
+      <div id="telemetry" class="telemetry"></div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

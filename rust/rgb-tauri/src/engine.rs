@@ -530,7 +530,8 @@ impl Engine {
                         let mut needs = BTreeSet::new();
                         // System-Telemetrie (CPU/RAM) immer aktiv halten, GPU solange das Fenster sichtbar ist
                         needs.insert("sys".to_string());
-                        if eng.ui_visible.load(Ordering::Relaxed) {
+                        let phone_active = st.remote.enabled && st.remote.devices.iter().any(|d| now_unix().saturating_sub(d.last_seen_unix) < 10);
+                        if eng.ui_visible.load(Ordering::Relaxed) || phone_active {
                             needs.insert("gpu".to_string());
                         }
                         if p.auto_audio {
@@ -2127,4 +2128,8 @@ mod tests {
         assert_eq!(front_ll.len(), 48);
         assert!(front_ll.iter().all(|p| p[0].is_finite() && p[1].is_finite()));
     }
+}
+
+fn now_unix() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }

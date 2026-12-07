@@ -7,6 +7,7 @@ mod logger;
 mod nanoleaf;
 mod openrgb;
 mod plugins;
+mod remote;
 mod smarthome;
 mod state;
 mod system;
@@ -1593,6 +1594,7 @@ fn main() {
         .setup(move |app| {
             eng_setup.set_app_handle(app.handle().clone());
             api::start_server(eng_setup.clone(), app.handle().clone());
+            remote::start_server(eng_setup.clone(), app.handle().clone());
             smarthome::start_worker(eng_setup.clone());
             nanoleaf::start_worker(eng_setup.clone());
             openrgb::start_worker(eng_setup.clone());
@@ -1691,6 +1693,10 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            remote::get_remote_info,
+            remote::set_remote_settings,
+            remote::start_remote_pairing,
+            remote::revoke_remote_device,
             get_devices,
             set_device_name,
             set_device_hidden,

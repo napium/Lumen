@@ -149,6 +149,7 @@ Hier lassen sich optionale Subsysteme komplett abschalten (deaktivierte Module s
 - *OpenRGB SDK Bridge*
 - *WASM & HID-JSON Plugins*
 - *Custom-Build-Generator*
+- *Smartphone-Companion (Port 27183, siehe Abschnitt 7)*
 - *Lokale HTTP-API (Port 27182)*
 
 ---
@@ -294,6 +295,16 @@ curl.exe -X POST "http://127.0.0.1:27182/notify?color=00E5FF&ms=800"
 curl.exe -X POST "http://127.0.0.1:27182/brightness?value=160"
 ```
 Ideal für **Elgato Stream Deck** (Website-/HTTP-Request-Plugin), Batch-Skripte oder lokale Automatisierungstools.
+
+### Smartphone-Companion (Port `27183`)
+Eine Webapp (PWA), die der PC selbst ausliefert und mit der du Lumen vom Smartphone im selben WLAN steuerst.
+
+1. **Aktivieren:** *Einstellungen → Automatisierung → Smartphone-Companion* einschalten (standardmäßig aus).
+2. **Koppeln:** **QR-Code anzeigen** und mit der Smartphone-Kamera scannen. Der Code ist 5 Minuten gültig, nur einmal verwendbar und nach 5 Fehlversuchen gesperrt. Optional im Browser **Zum Home-Bildschirm** hinzufügen.
+3. **Steuern:** Profil wechseln, Effekt, Farbe, Helligkeit und Geschwindigkeit ändern, Home-Assistant-/Yeelight-/WLED-/Nanoleaf-Geräte ein- und ausschalten sowie CPU, GPU (nur Windows/Linux), RAM und Wassertemperatur ansehen.
+4. **Entfernen:** Gekoppelte Geräte erscheinen in derselben Liste und lassen sich mit **Entfernen** sperren.
+
+Sicherheit: Der Server akzeptiert nur Verbindungen aus privaten Netzen (Heimnetz, Link-Local), alle Steuer-Endpunkte erfordern ein Gerätetoken (nur als SHA-256-Hash in `rgb_profiles.json` gespeichert), und die Verbindung läuft unverschlüsselt über http – nutze ihn daher nur in vertrauenswürdigen Netzen. Der Port lässt sich über `remote.port` in `rgb_profiles.json` ändern. Unter Windows kann beim ersten Start eine Firewall-Freigabe nötig sein.
 
 ---
 

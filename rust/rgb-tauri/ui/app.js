@@ -2099,6 +2099,90 @@ function renderSettingsModal() {
       ruleGroup.appendChild(apiRow);
     }
 
+    // SECTION Smartphone-Companion
+    {
+      const remote = store.remote || { enabled: false, port: 27183, devices: [] };
+      const remoteRow = document.createElement("label");
+      remoteRow.className = "settings-row";
+      remoteRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Smartphone-Companion (Port ${remote.port || 27183})</span><span class="settings-row-desc">Steuerung per Smartphone-Webapp im WLAN. Der Zugriff ist nur nach Kopplung per QR-Code möglich und auf das lokale Netzwerk beschränkt</span></div>`;
+      const remoteChk = document.createElement("input");
+      remoteChk.type = "checkbox";
+      remoteChk.checked = !!remote.enabled;
+      remoteChk.onchange = async () => {
+        try {
+          store = await invoke("set_remote_settings", { enabled: remoteChk.checked, port: remote.port || 27183 });
+        } catch (e) {
+          toast(String(e), "err");
+        }
+        renderSettingsModal();
+      };
+      remoteRow.appendChild(remoteChk);
+      ruleGroup.appendChild(remoteRow);
+
+      if (remote.enabled) {
+        const pairBox = document.createElement("div");
+        pairBox.className = "settings-row";
+        const info = document.createElement("div");
+        info.className = "settings-row-info";
+        info.innerHTML = `<span class="settings-row-title">Smartphone koppeln</span><span class="settings-row-desc">QR-Code mit der Kamera scannen (Smartphone und PC im selben WLAN). Der Code ist 5 Minuten gültig und nur einmal verwendbar</span>`;
+        const qr = document.createElement("div");
+        qr.style.cssText = "margin-top:10px;max-width:220px";
+        const btnPair = document.createElement("button");
+        btnPair.className = "btn btn-xs";
+        btnPair.textContent = "QR-Code anzeigen";
+        btnPair.onclick = async () => {
+          try {
+            const p = await invoke("start_remote_pairing");
+            qr.innerHTML = p.svg;
+            const link = document.createElement("div");
+            link.className = "settings-row-desc";
+            link.textContent = p.url;
+            qr.appendChild(link);
+            const known = (store.remote?.devices || []).length;
+            const timer = setInterval(async () => {
+              if (!qr.isConnected) return clearInterval(timer);
+              store = await invoke("get_store");
+              if ((store.remote?.devices || []).length > known) {
+                clearInterval(timer);
+                renderSettingsModal();
+              }
+            }, 2000);
+            setTimeout(() => clearInterval(timer), p.expires_secs * 1000);
+          } catch (e) {
+            qr.textContent = String(e);
+          }
+        };
+        info.appendChild(qr);
+        pairBox.append(info, btnPair);
+        ruleGroup.appendChild(pairBox);
+
+        for (const dev of remote.devices || []) {
+          const devRow = document.createElement("div");
+          devRow.className = "settings-row";
+          const seen = dev.last_seen_unix ? new Date(dev.last_seen_unix * 1000).toLocaleString() : "nie";
+          const devInfo = document.createElement("div");
+          devInfo.className = "settings-row-info";
+          const devTitle = document.createElement("span");
+          devTitle.className = "settings-row-title";
+          devTitle.textContent = dev.name;
+          const devDesc = document.createElement("span");
+          devDesc.className = "settings-row-desc";
+          devDesc.textContent = `Zuletzt aktiv: ${seen}`;
+          devInfo.append(devTitle, devDesc);
+          const btnRevoke = document.createElement("button");
+          btnRevoke.className = "btn btn-xs";
+          btnRevoke.textContent = "Entfernen";
+          btnRevoke.onclick = async () => {
+            store = await invoke("revoke_remote_device", { id: dev.id });
+            renderSettingsModal();
+          };
+          devRow.append(devInfo, btnRevoke);
+          ruleGroup.appendChild(devRow);
+        }
+      }
+    }
+    // !SECTION Smartphone-Companion
+
     const lockRow = document.createElement("label");
     lockRow.className = "settings-row";
     lockRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Stealth bei Bildschirmsperre / Standby</span><span class="settings-row-desc">Schaltet LEDs bei Windows-Sperre oder Monitor-Aus automatisch dunkel</span></div>`;
