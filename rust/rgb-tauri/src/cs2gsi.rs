@@ -43,6 +43,7 @@ fn cfg_content() -> String {
     )
 }
 
+#[cfg(windows)]
 fn steam_root() -> Option<PathBuf> {
     use std::os::windows::process::CommandExt;
     let out = std::process::Command::new("reg")
@@ -53,6 +54,18 @@ fn steam_root() -> Option<PathBuf> {
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let value = text.lines().find(|l| l.contains("SteamPath"))?.split("REG_SZ").nth(1)?.trim().to_owned();
     (!value.is_empty()).then(|| PathBuf::from(value))
+}
+
+#[cfg(not(windows))]
+fn steam_root() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    [
+        home.join(".local/share/Steam"),
+        home.join(".steam/steam"),
+        home.join("Library/Application Support/Steam"),
+    ]
+    .into_iter()
+    .find(|p| p.join("steamapps").is_dir())
 }
 
 /// Pfade aller Steam-Bibliotheken aus `libraryfolders.vdf`
