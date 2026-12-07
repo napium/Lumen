@@ -1269,6 +1269,10 @@ input[type="range"]::-webkit-slider-thumb:hover {
   z-index: 50;
 }
 
+#confirm-modal {
+  z-index: 60;
+}
+
 .modal.hidden {
   display: none;
 }

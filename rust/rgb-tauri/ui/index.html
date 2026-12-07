@@ -78,10 +78,6 @@
       <aside class="sidebar sidebar-left">
         <div class="panel-header">
           <span>Hardware &amp; Zonen</span>
-          <div class="scope-pills">
-            <button id="btn-global-scope" class="btn btn-xs active">Global</button>
-            <button id="btn-hardware-scope" class="btn btn-xs" title="Beleuchtung sichern, wenn Lumen nicht läuft">Offline</button>
-          </div>
         </div>
 
         <div class="section">
@@ -126,6 +122,10 @@
       <aside class="sidebar sidebar-right">
         <div class="panel-header">
           <span id="inspector-title">Inspector · Global</span>
+          <div class="scope-pills">
+            <button id="btn-global-scope" class="btn btn-xs active">Global</button>
+            <button id="btn-hardware-scope" class="btn btn-xs" title="Beleuchtung sichern, wenn Lumen nicht läuft">Offline</button>
+          </div>
         </div>
         <div id="inspector-body" class="inspector-body"></div>
       </aside>
@@ -163,6 +163,17 @@
       <div class="modal-actions">
         <button id="modal-cancel" class="btn btn-ghost">Abbrechen</button>
         <button id="modal-ok" class="btn">Übernehmen</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-title" id="confirm-title">Bestätigen</div>
+      <p id="confirm-text"></p>
+      <div class="modal-actions">
+        <button id="confirm-no" class="btn btn-ghost">Nein</button>
+        <button id="confirm-yes" class="btn">Ja</button>
       </div>
     </div>
   </div>

@@ -4020,8 +4020,8 @@ canvas.addEventListener("contextmenu", (e) => {
     });
   }
   addItem("Gerät entfernen", async () => {
-    const ok = await openModal(`„${hit.label}“ wirklich löschen? Zum Bestätigen „ja“ eingeben (Über „Hardware erkennen“ wieder hinzufügbar, sofern angeschlossen).`);
-    if (!ok || ok.toLowerCase() !== "ja") return;
+    const ok = await confirmModal("Gerät entfernen?", `„${hit.label}“ wirklich löschen? Über „Hardware erkennen“ wieder hinzufügbar, sofern angeschlossen.`);
+    if (!ok) return;
     store = await invoke("set_device_hidden", { deviceId: hit.id, hidden: true });
     devices = await invoke("get_devices");
     if (scope.kind === "device" && scope.id === hit.id) scope = { kind: "global" };
@@ -4625,6 +4625,28 @@ function openModal(titleText, placeholder = "", multiline = false, gameExe = nul
   });
 }
 
+function confirmModal(title, text) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById("confirm-modal");
+    document.getElementById("confirm-title").textContent = title;
+    document.getElementById("confirm-text").textContent = text;
+    modal.classList.remove("hidden");
+    const yes = document.getElementById("confirm-yes");
+    const close = (v) => {
+      modal.classList.add("hidden");
+      document.removeEventListener("keydown", onKey, true);
+      resolve(v);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") close(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.getElementById("confirm-no").onclick = () => close(false);
+    yes.onclick = () => close(true);
+    yes.focus();
+  });
+}
+
 document.getElementById("profile-select").onchange = async (e) => {
   store = await invoke("switch_profile", { name: e.target.value });
   renderAll();
@@ -5027,8 +5049,8 @@ async function openDiscoveryModal() {
 document.getElementById("btn-scan-hardware").onclick = openDiscoveryModal;
 document.getElementById("disc-rescan").onclick = () => runHardwareScan(false, true);
 document.getElementById("disc-reset").onclick = async () => {
-  const ok = await openModal("Alle Geräte entfernen und neu suchen? Zum Bestätigen „ja“ eingeben. Nur erkannte RGB-Hardware wird wieder aktiviert.");
-  if (ok && ok.toLowerCase() === "ja") await runHardwareScan(true);
+  const ok = await confirmModal("Alle Geräte entfernen?", "Alle Geräte entfernen und neu suchen? Nur erkannte RGB-Hardware wird wieder aktiviert.");
+  if (ok) await runHardwareScan(true);
 };
 document.getElementById("disc-test-all").onclick = async () => {
   if (!lastDiscovery) return;
