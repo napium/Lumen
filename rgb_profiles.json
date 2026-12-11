@@ -4,29 +4,67 @@
     {
       "name": "Standard",
       "global": {
-        "effect": "off",
-        "color": "000000",
+        "effect": "static",
+        "color": "FFFFFF",
         "speed": 0.2,
         "direction": "forward",
-        "brightness": 0,
+        "brightness": 108,
         "gradient_stops": [
-          "000000",
-          "000000"
+          "00E5FF",
+          "7B2CBF",
+          "FF0080"
         ],
         "overlay": null
       },
-      "groups": {},
+      "groups": {
+        "Gehäuse": {
+          "effect": "static",
+          "color": "FFFFFF",
+          "speed": 0.2,
+          "direction": "forward",
+          "brightness": 108,
+          "gradient_stops": [
+            "00E5FF",
+            "7B2CBF",
+            "FF0080"
+          ],
+          "overlay": null
+        },
+        "Monitor": {
+          "effect": "static",
+          "color": "FFFFFF",
+          "speed": 0.2,
+          "direction": "forward",
+          "brightness": 108,
+          "gradient_stops": [
+            "00E5FF",
+            "7B2CBF",
+            "FF0080"
+          ],
+          "overlay": null
+        },
+        "Schreibtisch": {
+          "effect": "off",
+          "color": "FFFFFF",
+          "speed": 0.25,
+          "direction": "forward",
+          "brightness": 220,
+          "gradient_stops": [
+            "FF5E1A",
+            "FF006E",
+            "8338EC"
+          ],
+          "overlay": null
+        }
+      },
       "devices": {
         "aio": {
           "enabled": true,
           "brightness": 255,
-          "group": "",
+          "group": "Gehäuse",
           "override_effect": null,
           "led_overrides": {},
-          "canvas_pos": [
-            0.24439462,
-            0.41201118
-          ],
+          "canvas_pos": null,
           "anchor": null,
           "gamma": 1.0,
           "white_balance": [
@@ -38,31 +76,10 @@
         "board": {
           "enabled": true,
           "brightness": 255,
-          "group": "",
+          "group": "Gehäuse",
           "override_effect": null,
           "led_overrides": {},
-          "canvas_pos": [
-            0.17575736,
-            0.25716957
-          ],
-          "anchor": null,
-          "gamma": 1.0,
-          "white_balance": [
-            255,
-            255,
-            255
-          ]
-        },
-        "fans": {
-          "enabled": true,
-          "brightness": 255,
-          "group": "",
-          "override_effect": null,
-          "led_overrides": {},
-          "canvas_pos": [
-            0.36935484,
-            0.27170417
-          ],
+          "canvas_pos": null,
           "anchor": null,
           "gamma": 1.0,
           "white_balance": [
@@ -74,13 +91,10 @@
         "fans_front": {
           "enabled": true,
           "brightness": 255,
-          "group": "",
+          "group": "Gehäuse",
           "override_effect": null,
           "led_overrides": {},
-          "canvas_pos": [
-            0.6026046,
-            0.37400356
-          ],
+          "canvas_pos": null,
           "anchor": null,
           "gamma": 1.0,
           "white_balance": [
@@ -92,13 +106,10 @@
         "fans_rear": {
           "enabled": true,
           "brightness": 255,
-          "group": "",
+          "group": "Gehäuse",
           "override_effect": null,
           "led_overrides": {},
-          "canvas_pos": [
-            0.06916847,
-            0.38523576
-          ],
+          "canvas_pos": null,
           "anchor": null,
           "gamma": 1.0,
           "white_balance": [
@@ -110,13 +121,10 @@
         "fans_top": {
           "enabled": true,
           "brightness": 255,
-          "group": "",
+          "group": "Gehäuse",
           "override_effect": null,
           "led_overrides": {},
-          "canvas_pos": [
-            0.2639262,
-            0.13087282
-          ],
+          "canvas_pos": null,
           "anchor": null,
           "gamma": 1.0,
           "white_balance": [
@@ -128,13 +136,10 @@
         "gpu": {
           "enabled": true,
           "brightness": 255,
-          "group": "",
+          "group": "Gehäuse",
           "override_effect": null,
           "led_overrides": {},
-          "canvas_pos": [
-            0.3230882,
-            0.6075793
-          ],
+          "canvas_pos": null,
           "anchor": null,
           "gamma": 1.0,
           "white_balance": [
@@ -146,14 +151,14 @@
         "macropad": {
           "enabled": true,
           "brightness": 255,
-          "group": "",
+          "group": "Schreibtisch",
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.8519164,
-            0.37400356
+            0.7078825,
+            0.6137866
           ],
-          "anchor": null,
+          "anchor": "room",
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -161,17 +166,17 @@
             255
           ]
         },
-        "pad": {
+        "mouse": {
           "enabled": true,
           "brightness": 255,
-          "group": "",
+          "group": "Schreibtisch",
           "override_effect": null,
           "led_overrides": {},
           "canvas_pos": [
-            0.8519164,
-            0.51657754
+            0.85239565,
+            0.6713881
           ],
-          "anchor": null,
+          "anchor": "room",
           "gamma": 1.0,
           "white_balance": [
             255,
@@ -182,13 +187,13 @@
         "ram": {
           "enabled": true,
           "brightness": 255,
-          "group": "",
+          "group": "Gehäuse",
           "override_effect": {
             "effect": "tetris",
-            "color": "00E5FF",
-            "speed": 0.35,
+            "color": "FFFFFF",
+            "speed": 0.2,
             "direction": "forward",
-            "brightness": 129,
+            "brightness": 108,
             "gradient_stops": [
               "00E5FF",
               "7B2CBF",
@@ -197,10 +202,7 @@
             "overlay": null
           },
           "led_overrides": {},
-          "canvas_pos": [
-            0.41349995,
-            0.40094966
-          ],
+          "canvas_pos": null,
           "anchor": null,
           "gamma": 1.0,
           "white_balance": [
@@ -210,21 +212,21 @@
           ]
         }
       },
-      "auto_audio": true,
+      "auto_audio": false,
       "audio_excluded_groups": [],
       "audio_mode": "audio",
       "audio_gain": 1.0,
       "player": "Spotify.exe",
-      "stop_delay": 8.0,
+      "stop_delay": 5.0,
       "swatches": [
+        "FFFFFF",
         "00E5FF",
         "FF0080",
         "FF3B30",
         "FF9500",
         "FFD60A",
         "30D158",
-        "0A84FF",
-        "FFD8B0"
+        "0A84FF"
       ],
       "game_exe": ""
     },
@@ -246,6 +248,41 @@
       "groups": {},
       "devices": {},
       "auto_audio": true,
+      "audio_excluded_groups": [],
+      "audio_mode": "audio",
+      "audio_gain": 1.0,
+      "player": "Spotify.exe",
+      "stop_delay": 8.0,
+      "swatches": [
+        "00E5FF",
+        "FF0080",
+        "FF3B30",
+        "FF9500",
+        "FFD60A",
+        "30D158",
+        "0A84FF",
+        "FFD8B0"
+      ],
+      "game_exe": ""
+    },
+    {
+      "name": "Arbeit / Warmweiß",
+      "global": {
+        "effect": "static",
+        "color": "FFD8B0",
+        "speed": 0.2,
+        "direction": "forward",
+        "brightness": 160,
+        "gradient_stops": [
+          "00E5FF",
+          "7B2CBF",
+          "FF0080"
+        ],
+        "overlay": null
+      },
+      "groups": {},
+      "devices": {},
+      "auto_audio": false,
       "audio_excluded_groups": [],
       "audio_mode": "audio",
       "audio_gain": 1.0,
@@ -299,21 +336,19 @@
       "game_exe": ""
     }
   ],
-  "device_order": [
-    "fans_rear",
-    "fans_top",
-    "fans_front",
-    "board",
-    "aio",
-    "ram",
-    "gpu",
-    "macropad",
-    "pad"
-  ],
+  "device_order": [],
   "device_names": {},
   "hidden_devices": {},
   "seen_devices": [
-    "macropad"
+    "aio",
+    "board",
+    "fans_front",
+    "fans_rear",
+    "fans_top",
+    "gpu",
+    "macropad",
+    "mouse",
+    "ram"
   ],
   "hardware": {
     "apply_on_exit": true,
@@ -338,7 +373,7 @@
   "updates": {
     "auto_check": true,
     "interval_days": 7,
-    "last_check_unix": 1796628229
+    "last_check_unix": 1796656645
   },
   "modules": {
     "smarthome": true,
@@ -347,27 +382,31 @@
     "openrgb_bridge": true,
     "wasm_plugins": true,
     "forge": true,
-    "local_api": true
+    "local_api": true,
+    "chroma_emulator": true,
+    "gamesense_emulator": true,
+    "cs2_gsi": true
   },
   "remote": {
     "enabled": true,
     "port": 27183,
     "devices": [
       {
-        "id": "b06db92e8c7c",
+        "id": "582f6987fa9b",
         "name": "Android",
-        "token_hash": "1c79adf566cb9a05bbee9d4c4d50abd29f3f495edd6f99de6b0ad9be3dae982d",
-        "created_unix": 1796628263,
-        "last_seen_unix": 1796628701
+        "token_hash": "1800cb91db05c985be50946bcfe42b171f21c7082cd00c7d052143b519fb9873",
+        "created_unix": 1796656929,
+        "last_seen_unix": 1796656965
       }
     ]
   },
   "smarthome": {
     "ha_url": "http://homeassistant.local:8123",
-    "ha_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiI5Y2IxYzY5ZWU2ODc0ZDVkYjQ3NDc1N2Y3Mzk1MDZiYSIsImlhdCI6MTc5NTk4NTM4MiwiZXhwIjoyMTExMzQ1MzgyfQ.u5ztDlBbthItUNj4rI5BMlJWIdM1eACnxSDTLsQ4c5s",
+    "ha_token": "",
     "ha_entities": [],
     "yeelights": [],
     "wleds": [],
+    "openrgb_nodes": [],
     "sync_interval_ms": 300
   },
   "cooling": {
@@ -491,15 +530,25 @@
     "disabled_plugins": []
   },
   "window": {
-    "width": 1734,
-    "height": 1053,
-    "x": 1413,
-    "y": 75,
+    "width": 1880,
+    "height": 1177,
+    "x": 13,
+    "y": 24,
     "maximized": false
   },
   "chassis_scale": null,
   "chassis_pos": null,
-  "screen_box": null,
-  "chassis_box": null,
+  "screen_box": [
+    0.779,
+    0.231,
+    0.42,
+    0.24
+  ],
+  "chassis_box": [
+    0.279,
+    0.279,
+    0.51,
+    0.481
+  ],
   "layout_version": 1
 }

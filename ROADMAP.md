@@ -27,24 +27,7 @@ Gesammelte Ideen, die noch nicht umgesetzt sind.
    - **Anzeige:** Die OpenRGB-Bridge steuert nur Geräte an, die in die 2D-Ansicht übernommen wurden (je Gerät ein Farbverlauf um die Position im Raum, Verbindung mit 10 Geräten getestet). Für das Feature braucht es eine Pro-LED-Maske (Tasten mit Keybind an, Rest gedimmt/aus), aktiv nur, solange die GSI ein laufendes Spiel meldet. Die Engine kennt bisher nur eine Farbe pro externer Quelle und pro übernommenem OpenRGB-Gerät.
    - **Testgeräte:** Roccat Vulcan (über OpenRGB) ist angeschlossen; die Corsair-60 %-Tastatur kann später gegengeprüft werden. Mehrere Belegungs-Slots und Mausbelegung bleiben außen vor.
 
-3. Kann man die App auch als Webapp gestalten die dann zumindest die USB Geräte unterstützt und Hardware Settings setzen kann? Vermutlich soll daraus ein eigenes Projekt werden. Hierzu brauche ich eine Einschätzung ob und wie das gemacht werden könnte.
-
-   **Machbarkeit (Stand: Einschätzung, kein Code):** Gut machbar als eigenes Projekt auf Basis von **WebHID** (nicht WebUSB, da OS-HID-Treiber sonst blockieren), sinnvoll zugeschnitten als **Geräte-Konfigurator für USB-Hardware & Onboard-Speicher** (wie Vial/Wootility) – nicht als 1:1-Ersatz für die Desktop-App.
-   - **Was im Browser funktioniert:**
-     - **QMK / VialRGB** (`vialrgb.rs`): sehr gut über VIA Raw HID (`0xFF60:0x0061`), inkl. EEPROM-Save (`0x09`).
-     - **Corsair Lighting Node CORE/PRO** (`nodecore.rs`): Vendor-HID (`0x1B1C`), Hardware-Modi und Helligkeit.
-     - **Corsair AIO (H150i etc.)** (`h150i.rs`): CoolIT HID mit CRC-8, Kühlmitteltemp/RPM lesen, Pumpenmodus, Lüfterkurven und Pumpen-LEDs setzen.
-     - **Gigabyte ITE Mainboard** (`board.rs`) & **Logitech Lightspeed** (`logitech.rs`): wahrscheinlich über Vendor-Usages (`0xFF89/0xCC` bzw. `0xFF00/0x0002`), vorher im Browser gegen OS-/Treiber-Locking testen. **DualSense** (`dualsense.rs`) je nach OS eingeschränkt.
-   - **Was im Browser grundsätzlich nicht geht:** RAM über SMBus/`PawnIO` (`ram.rs`), GPU über I2C/`AMD ADL` (`gpu.rs`), Mainboard-Lüfter über LPC/`PawnIO` (`superio.rs`), OpenRGB-TCP (`openrgb.rs`), LAN-HTTP-Geräte (CORS/Mixed Content) sowie geschützte Standard-Tastatur-/Maus-HID-Interfaces ohne eigenes Vendor-Interface.
-   - **Grenzen:** WebHID läuft nur in Chromium-Desktop-Browsern (Chrome/Edge/Brave/Opera; kein Firefox/Safari/iOS), braucht eine einmalige manuelle Gerätefreigabe durch den Nutzer (`requestDevice`), unter Linux Udev-Regeln und darf nicht parallel zur laufenden Desktop-App/Hersteller-Software auf dasselbe Gerät schreiben. Keine Hintergrund-Effekt-Engine bei geschlossenem/gedrosseltem Tab – Fokus klar auf Hardware-Einstellungen („Offline“-Modus).
-   - **Repo & Code-Übernahme:** Eigenes Repository ist sinnvoll (eigenes Hosting z. B. via GitHub Pages/PWA, anderer Funktionsumfang).
-     - **Empfehlung für den Start:** Statische Webapp / PWA in TypeScript + WebHID. Die 4–5 HID-Protokolle aus `rgb-core` (je ~100–250 Zeilen) über ein gemeinsames `HidTransport`-Interface nach TS portieren; Styling (`styles.css`), Farbwähler und AIO-Kurven-UI lassen sich aus `rust/rgb-tauri/ui/` übernehmen, wenn dort ein kleiner Transport-Adapter statt direkter `invoke(...)`-Aufrufe verwendet wird.
-     - **Spätere Option bei vielen Treibern:** Paketbau/Parsing in ein OS-freies Rust-Crate (`rgb-proto` ohne `hidapi`/sync-`read_timeout`) auslagern und per `wasm-bindgen` im Web-Repo mit WebHID verheiraten.
-   - **Nächster Schritt (Spike):** Kleine HTML/JS-Testseite über `localhost`, um mit `navigator.hid.requestDevice` an den realen USB-Geräten (besonders Mainboard `0xFF89/0xCC` und Logitech `0xFF00/0x0002`) Lese-/Schreibzugriff unter Windows/Chrome zu verifizieren.
-
-4. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt (neu nativ: Logitech-Lightspeed-Mäuse wie die G305). Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
-
-   **Nächste Kandidaten für native Treiber** (damit OpenRGB nur noch als Quelle für das Layout dient): Roccat Vulcan, Corsair-60-%-Tastatur. OpenRGB steht unter GPL-2.0, Treiber entstehen daher nach Protokollwissen, nicht durch Code-Übernahme.
+3. Unterstützung von mehr Hardware. Akutell wird nur mein Setup unterstützt (neu nativ: Logitech-Lightspeed-Mäuse wie die G305). Vielleicht ein automatischer Scanner, der dann die Hardwareünterstützung hinzufügen kann ohne KI einschalten zu müssen.
 
 5. Unterstützung von Loxone als Smarthome System
 
