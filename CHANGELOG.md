@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.8.1
 
 ### Performance
 - Im Tray oder minimiert zeichnet die Oberfläche nicht mehr weiter (Windows).
