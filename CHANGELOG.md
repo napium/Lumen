@@ -1,6 +1,6 @@
 # Changelog
 
-## Unveröffentlicht
+## 0.8.0
 
 ### Performance
 - Änderungen an den Einstellungen werden gesammelt und kurz darauf im Hintergrund gespeichert.
