@@ -5,7 +5,7 @@ use anyhow::{anyhow, Result};
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rustfft::{num_complex::Complex, FftPlanner};
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use crate::sync::Mutex;
