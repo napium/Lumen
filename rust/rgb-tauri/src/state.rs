@@ -230,6 +230,51 @@ pub struct Profile {
     pub swatches: Vec<String>,
     /// Prozessname(n) eines Spiels, bei dessen Start dieses Profil automatisch aktiv wird
     pub game_exe: String,
+    /// Anordnung und Raum-Geräte; beim aktiven Profil gelten die Werte im `ProfileStore`. `None` = noch nie gespeichert
+    pub layout: Option<ProfileLayout>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct ProfileLayout {
+    pub chassis_scale: Option<f32>,
+    pub chassis_pos: Option<[f32; 2]>,
+    pub chassis_box: Option<[f32; 4]>,
+    pub screen_box: Option<[f32; 4]>,
+    /// Smart-Home-, Nanoleaf- und OpenRGB-Geräte, Schlüssel mit Typ-Präfix
+    pub nodes: BTreeMap<String, NodeLayout>,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct NodeLayout {
+    pub enabled: bool,
+    pub brightness: u8,
+    pub group: String,
+    pub sample_pos: [f32; 2],
+    pub anchor: Option<String>,
+}
+
+struct NodeMut<'a> {
+    key: String,
+    enabled: &'a mut bool,
+    brightness: &'a mut u8,
+    group: &'a mut String,
+    sample_pos: &'a mut [f32; 2],
+    anchor: &'a mut Option<String>,
+}
+
+macro_rules! node_mut {
+    ($prefix:literal, $id:ident, $n:ident) => {
+        NodeMut {
+            key: format!("{}:{}", $prefix, $n.$id),
+            enabled: &mut $n.enabled,
+            brightness: &mut $n.brightness,
+            group: &mut $n.group,
+            sample_pos: &mut $n.sample_pos,
+            anchor: &mut $n.anchor,
+        }
+    };
 }
 
 impl Default for Profile {
@@ -256,6 +301,7 @@ impl Default for Profile {
                 "FFD8B0".into(),
             ],
             game_exe: String::new(),
+            layout: None,
         }
     }
 }
@@ -904,6 +950,87 @@ impl ProfileStore {
             .unwrap_or(0);
         &mut self.profiles[idx]
     }
+
+    fn nodes_mut(&mut self) -> Vec<NodeMut<'_>> {
+        let sh = &mut self.smarthome;
+        let mut out: Vec<NodeMut<'_>> = Vec::new();
+        out.extend(sh.ha_entities.iter_mut().map(|n| node_mut!("ha", entity_id, n)));
+        out.extend(sh.yeelights.iter_mut().map(|n| node_mut!("yeelight", ip, n)));
+        out.extend(sh.wleds.iter_mut().map(|n| node_mut!("wled", host, n)));
+        out.extend(sh.openrgb_nodes.iter_mut().map(|n| node_mut!("openrgb", key, n)));
+        out.extend(self.nanoleaf.devices.iter_mut().map(|n| node_mut!("nanoleaf", id, n)));
+        out
+    }
+
+    /// Schreibt die aktuelle Anordnung in das aktive Profil
+    pub fn capture_layout(&mut self) {
+        let nodes = self
+            .nodes_mut()
+            .into_iter()
+            .map(|n| {
+                let layout = NodeLayout {
+                    enabled: *n.enabled,
+                    brightness: *n.brightness,
+                    group: n.group.clone(),
+                    sample_pos: *n.sample_pos,
+                    anchor: n.anchor.clone(),
+                };
+                (n.key, layout)
+            })
+            .collect();
+        let layout = ProfileLayout {
+            chassis_scale: self.chassis_scale,
+            chassis_pos: self.chassis_pos,
+            chassis_box: self.chassis_box,
+            screen_box: self.screen_box,
+            nodes,
+        };
+        self.active_mut().layout = Some(layout);
+    }
+
+    /// Aktiviert ein Profil samt Anordnung, ohne die bisherige zu sichern. Profile ohne eigene
+    /// Anordnung übernehmen die bisherige.
+    pub fn activate_profile(&mut self, name: &str) {
+        let previous = self.active().devices.clone();
+        self.active_profile = name.to_string();
+        let Some(layout) = self.active().layout.clone() else {
+            let devices = &mut self.active_mut().devices;
+            for (id, old) in previous {
+                match devices.get_mut(&id) {
+                    Some(dev) if dev.canvas_pos.is_none() => {
+                        dev.canvas_pos = old.canvas_pos;
+                        dev.anchor = old.anchor;
+                    }
+                    Some(_) => {}
+                    None => {
+                        let dev = DeviceConfig { enabled: old.enabled, canvas_pos: old.canvas_pos, anchor: old.anchor, ..Default::default() };
+                        devices.insert(id, dev);
+                    }
+                }
+            }
+            return;
+        };
+        self.chassis_scale = layout.chassis_scale;
+        self.chassis_pos = layout.chassis_pos;
+        self.chassis_box = layout.chassis_box;
+        self.screen_box = layout.screen_box;
+        for n in self.nodes_mut() {
+            if let Some(saved) = layout.nodes.get(&n.key) {
+                *n.enabled = saved.enabled;
+                *n.brightness = saved.brightness;
+                n.group.clone_from(&saved.group);
+                *n.sample_pos = saved.sample_pos;
+                n.anchor.clone_from(&saved.anchor);
+            }
+        }
+    }
+
+    pub fn switch_profile(&mut self, name: &str) {
+        if self.active_profile != name {
+            self.capture_layout();
+            self.activate_profile(name);
+        }
+    }
 }
 
 pub fn profiles_path() -> PathBuf {
@@ -993,6 +1120,34 @@ pub fn save_store(store: &ProfileStore) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_switch_keeps_layout_per_profile() {
+        let mut store = ProfileStore::default();
+        store.smarthome.wleds.push(WledTarget { host: "strip".into(), ..Default::default() });
+        store.screen_box = Some([0.5, 0.2, 0.4, 0.2]);
+        store.active_mut().devices.entry("ram".into()).or_default().canvas_pos = Some([0.3, 0.3]);
+
+        // Profil ohne eigene Anordnung übernimmt die bisherige
+        store.switch_profile("Gaming");
+        assert_eq!(store.active().devices["ram"].canvas_pos, Some([0.3, 0.3]));
+        store.screen_box = None;
+        store.active_mut().devices.get_mut("ram").unwrap().enabled = false;
+        store.smarthome.wleds[0].enabled = false;
+        store.smarthome.wleds[0].sample_pos = [0.9, 0.9];
+
+        store.switch_profile("Standard");
+        assert_eq!(store.screen_box, Some([0.5, 0.2, 0.4, 0.2]));
+        assert!(store.smarthome.wleds[0].enabled);
+        assert!(store.active().devices["ram"].enabled);
+        assert_eq!(store.smarthome.wleds[0].sample_pos, [0.5, 0.2]);
+
+        store.switch_profile("Gaming");
+        assert_eq!(store.screen_box, None);
+        assert!(!store.smarthome.wleds[0].enabled);
+        assert!(!store.active().devices["ram"].enabled);
+        assert_eq!(store.smarthome.wleds[0].sample_pos, [0.9, 0.9]);
+    }
 
     #[test]
     fn legacy_layout_migrates_to_chassis_relative_anchors() {

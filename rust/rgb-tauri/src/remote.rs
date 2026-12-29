@@ -277,7 +277,7 @@ fn handle_api(stream: &mut TcpStream, eng: &Engine, app: &AppHandle, req: &Reque
                 let mut st = eng.store.write().unwrap();
                 let exists = st.profiles.iter().any(|p| p.name == name);
                 if exists {
-                    st.active_profile = name.to_string();
+                    st.switch_profile(name);
                 }
                 exists
             };

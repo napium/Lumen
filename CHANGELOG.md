@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.4
+
+### Geändert
+- Profile speichern jetzt auch die Anordnung der 2D-Ansicht (Gehäuse, Monitor) sowie für Smart-Home-, Nanoleaf- und OpenRGB-Geräte, ob sie aktiv sind, wo sie liegen, ihre Helligkeit und Gruppe.
+- Profile, die noch keine eigene Anordnung haben, übernehmen beim ersten Wechsel die bisherige.
+
 ## 0.7.3
 
 ### Neu

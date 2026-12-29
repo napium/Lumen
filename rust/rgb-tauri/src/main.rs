@@ -310,7 +310,7 @@ fn switch_profile(app: AppHandle, state: State<'_, AppHandleState>, name: String
         if !st.profiles.iter().any(|p| p.name == name) {
             return Err(format!("Profil '{name}' nicht gefunden"));
         }
-        st.active_profile = name;
+        st.switch_profile(&name);
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     sync_tray_menu(&app, &state);
@@ -325,6 +325,7 @@ fn save_profile_as(app: AppHandle, state: State<'_, AppHandleState>, name: Strin
     }
     {
         let mut st = state.engine.store.write().unwrap();
+        st.capture_layout();
         let mut copy: Profile = st.active().clone();
         copy.name = name.clone();
         copy.game_exe = game_exe.unwrap_or_default().trim().to_string();
@@ -333,7 +334,7 @@ fn save_profile_as(app: AppHandle, state: State<'_, AppHandleState>, name: Strin
         } else {
             st.profiles.push(copy);
         }
-        st.active_profile = name;
+        st.activate_profile(&name);
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     sync_tray_menu(&app, &state);
@@ -380,7 +381,8 @@ fn delete_profile(app: AppHandle, state: State<'_, AppHandleState>, name: String
             .ok_or_else(|| format!("Profil '{name}' nicht gefunden"))?;
         st.profiles.remove(pos);
         if st.active_profile == name {
-            st.active_profile = st.profiles[0].name.clone();
+            let first = st.profiles[0].name.clone();
+            st.activate_profile(&first);
         }
     }
     state.engine.persist().map_err(|e| e.to_string())?;
@@ -404,6 +406,7 @@ fn duplicate_profile(app: AppHandle, state: State<'_, AppHandleState>, source_na
         if st.profiles.iter().any(|p| p.name == new_name) {
             return Err(format!("Profil '{new_name}' existiert bereits"));
         }
+        st.capture_layout();
         let mut copy = st
             .profiles
             .iter()
@@ -412,7 +415,7 @@ fn duplicate_profile(app: AppHandle, state: State<'_, AppHandleState>, source_na
             .clone();
         copy.name = new_name.clone();
         st.profiles.push(copy);
-        st.active_profile = new_name;
+        st.activate_profile(&new_name);
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     sync_tray_menu(&app, &state);
@@ -421,7 +424,8 @@ fn duplicate_profile(app: AppHandle, state: State<'_, AppHandleState>, source_na
 
 #[tauri::command]
 fn export_profile_json(state: State<'_, AppHandleState>, name: String) -> Result<String, String> {
-    let st = state.engine.store.read().unwrap();
+    let mut st = state.engine.store.read().unwrap().clone();
+    st.capture_layout();
     let prof = st
         .profiles
         .iter()
@@ -439,6 +443,7 @@ fn import_profile_json(app: AppHandle, state: State<'_, AppHandleState>, json: S
     }
     {
         let mut st = state.engine.store.write().unwrap();
+        st.capture_layout();
         let mut name = prof.name.clone();
         if st.profiles.iter().any(|p| p.name == name) {
             name = format!("{} (Import)", prof.name);
@@ -449,7 +454,7 @@ fn import_profile_json(app: AppHandle, state: State<'_, AppHandleState>, json: S
         } else {
             st.profiles.push(prof);
         }
-        st.active_profile = name;
+        st.activate_profile(&name);
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     sync_tray_menu(&app, &state);
@@ -1440,7 +1445,7 @@ fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
                 {
                     let mut st = eng_menu.store.write().unwrap();
                     if st.profiles.iter().any(|p| p.name == "Stealth / Aus") {
-                        st.active_profile = "Stealth / Aus".into();
+                        st.switch_profile("Stealth / Aus");
                     } else {
                         st.active_mut().global.effect = "off".into();
                         st.active_mut().auto_audio = false;
@@ -1459,7 +1464,7 @@ fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
                 if let Some(pname) = pname {
                     {
                         let mut st = eng_menu.store.write().unwrap();
-                        st.active_profile = pname;
+                        st.switch_profile(&pname);
                     }
                     let _ = eng_menu.persist();
                     let st_app = app.state::<AppHandleState>();

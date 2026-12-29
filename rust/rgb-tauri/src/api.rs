@@ -133,7 +133,7 @@ fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
             let ok = {
                 let mut st = eng.store.write().unwrap();
                 if st.profiles.iter().any(|p| p.name == name) {
-                    st.active_profile = name.clone();
+                    st.switch_profile(&name);
                     true
                 } else {
                     false

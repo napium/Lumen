@@ -1808,7 +1808,7 @@ impl Engine {
                 *self.active_rule.write().unwrap() = None;
                 let mut st = self.store.write().unwrap();
                 if st.profiles.iter().any(|p| p.name == prev) {
-                    st.active_profile = prev;
+                    st.switch_profile(&prev);
                 }
                 drop(st);
                 if let Some(app) = self.app_handle.lock().unwrap().as_ref() {
@@ -1859,7 +1859,7 @@ impl Engine {
                         *self.manual_profile.write().unwrap() = Some(st.active_profile.clone());
                     }
                     if st.active_profile != rule.profile_name {
-                        st.active_profile = rule.profile_name.clone();
+                        st.switch_profile(&rule.profile_name);
                         changed = true;
                     }
                     *self.active_rule.write().unwrap() = Some(rule.name.clone());
@@ -1871,7 +1871,7 @@ impl Engine {
             if let Some(prev) = self.manual_profile.write().unwrap().take() {
                 let mut st = self.store.write().unwrap();
                 if st.profiles.iter().any(|p| p.name == prev) && st.active_profile != prev {
-                    st.active_profile = prev;
+                    st.switch_profile(&prev);
                     changed = true;
                     logger::info("Keine Regel mehr aktiv -> vorheriges Profil wiederhergestellt");
                 }
