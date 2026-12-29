@@ -1431,8 +1431,20 @@ fn apply_window_bounds(win: &WebviewWindow, bounds: &WindowBounds) {
     }
 }
 
+/// Das Verstecken des Fensters reicht WebView2 nicht: ohne eigenes Ausblenden zeichnet die
+/// Oberfläche unsichtbar weiter und `document.hidden` bleibt false.
+fn set_ui_visible(app: &AppHandle, eng: &Engine, visible: bool) {
+    eng.ui_visible.store(visible, Ordering::Relaxed);
+    #[cfg(windows)]
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = if visible { win.as_ref().show() } else { win.as_ref().hide() };
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
 fn show_main_window(app: &AppHandle, eng: &Engine) {
-    eng.ui_visible.store(true, Ordering::Relaxed);
+    set_ui_visible(app, eng, true);
     if let Some(win) = app.get_webview_window("main") {
         let bounds = eng.store.read().unwrap().window.clone();
         apply_window_bounds(&win, &bounds);
@@ -1722,6 +1734,7 @@ fn main() {
                 apply_window_bounds(&win, &bounds);
                 if start_minimized {
                     let _ = win.hide();
+                    set_ui_visible(app.handle(), &eng_setup, false);
                 }
             }
             win_ready_setup.store(true, Ordering::Relaxed);
@@ -1776,11 +1789,11 @@ fn main() {
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     let _ = window.hide();
-                    eng_events.ui_visible.store(false, Ordering::Relaxed);
+                    set_ui_visible(window.app_handle(), &eng_events, false);
                 }
                 WindowEvent::Resized(phys_size) => {
                     let is_min = window.is_minimized().unwrap_or(false);
-                    eng_events.ui_visible.store(!is_min, Ordering::Relaxed);
+                    set_ui_visible(window.app_handle(), &eng_events, !is_min);
                     if win_ready.load(Ordering::Relaxed) && !is_min && phys_size.width > 0 && phys_size.height > 0 {
                         let is_max = window.is_maximized().unwrap_or(false);
                         let sf = window.scale_factor().unwrap_or(1.0).max(1.0);
