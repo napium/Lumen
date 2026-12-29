@@ -6,3 +6,7 @@ rust/target/
 .antigravity/
 pawnio/
 Lumen.log*
+
+# Persönliche Einstellungen, können Zugangsdaten enthalten
+rgb_profiles.json*
+rgb_config.json*
