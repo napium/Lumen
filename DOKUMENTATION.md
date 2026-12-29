@@ -31,7 +31,7 @@ Lumen ist in drei Bereiche plus Kopf- und Fußzeile aufgebaut:
 
 - **Kopfzeile (Topbar):**
   - **Profil-Auswahl & „Speichern als…“:** Schneller Wechsel zwischen gespeicherten Profilen (z. B. *Standard*, *Gaming*, *Arbeit / Warmweiß*, *Stealth / Aus*). Jedes Profil merkt sich, welche Geräte aktiv sind und wie die 2D-Ansicht angeordnet ist (inklusive Gehäuse, Monitor, Smart-Home-, Nanoleaf- und OpenRGB-Geräten).
-  - **Profil-Menü (`•••`):** *Duplizieren*, *Umbenennen*, *JSON exportieren* (Text zum Kopieren/Teilen), *JSON importieren* und *Profil löschen*.
+  - **Profil-Menü (`•••`):** *Als Standardprofil festlegen* (dieses Profil wird bei jedem Programmstart geladen und in der Auswahl mit ★ markiert; ohne Standardprofil startet Lumen mit dem zuletzt aktiven), *Duplizieren*, *Umbenennen*, *JSON exportieren* (Text zum Kopieren/Teilen), *JSON importieren* und *Profil löschen*.
   - **Rückgängig / Wiederholen (`↩` / `↪`):** Alternativ über `Strg+Z` und `Strg+Y`.
   - **Zahnrad-Symbol (`⚙`):** Öffnet das Einstellungs-Fenster (Allgemein, Module, Automatisierung, Cooling, Smart Home, Nanoleaf, Plugins & Build-Generator). Dort lässt sich auch die Sprache (DE/EN) umschalten und nach Updates suchen (siehe [Automatische Updates](#automatische-updates)).
 - **Linke Sidebar (Hardware & Zonen):**

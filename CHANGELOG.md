@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.5
+
+### Neu
+- Ein Profil lässt sich als Standardprofil festlegen (`•••`-Menü). Es wird bei jedem Programmstart geladen.
+
 ## 0.7.4
 
 ### Geändert

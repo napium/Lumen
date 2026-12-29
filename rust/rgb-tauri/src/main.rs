@@ -358,6 +358,9 @@ fn rename_profile(app: AppHandle, state: State<'_, AppHandleState>, old_name: St
             .find(|p| p.name == old_name)
             .ok_or_else(|| format!("Profil '{old_name}' nicht gefunden"))?;
         prof.name = new_name.clone();
+        if st.default_profile == old_name {
+            st.default_profile = new_name.clone();
+        }
         if st.active_profile == old_name {
             st.active_profile = new_name;
         }
@@ -380,6 +383,9 @@ fn delete_profile(app: AppHandle, state: State<'_, AppHandleState>, name: String
             .position(|p| p.name == name)
             .ok_or_else(|| format!("Profil '{name}' nicht gefunden"))?;
         st.profiles.remove(pos);
+        if st.default_profile == name {
+            st.default_profile.clear();
+        }
         if st.active_profile == name {
             let first = st.profiles[0].name.clone();
             st.activate_profile(&first);
@@ -387,6 +393,19 @@ fn delete_profile(app: AppHandle, state: State<'_, AppHandleState>, name: String
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     sync_tray_menu(&app, &state);
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+#[tauri::command]
+fn set_default_profile(state: State<'_, AppHandleState>, name: String) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        if !name.is_empty() && !st.profiles.iter().any(|p| p.name == name) {
+            return Err(format!("Profil '{name}' nicht gefunden"));
+        }
+        st.default_profile = name;
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
 }
 
@@ -1684,6 +1703,7 @@ fn main() {
             rename_profile,
             delete_profile,
             duplicate_profile,
+            set_default_profile,
             export_profile_json,
             import_profile_json,
             rename_group,

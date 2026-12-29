@@ -794,6 +794,8 @@ impl Default for WindowBounds {
 #[serde(default)]
 pub struct ProfileStore {
     pub active_profile: String,
+    /// Profil, das beim Programmstart geladen wird; leer = zuletzt aktives
+    pub default_profile: String,
     pub profiles: Vec<Profile>,
     pub device_order: Vec<String>,
     pub device_names: BTreeMap<String, String>,
@@ -909,6 +911,7 @@ impl Default for ProfileStore {
         };
         Self {
             active_profile: "Standard".into(),
+            default_profile: String::new(),
             profiles: vec![std_profile, gaming, work, stealth],
             device_order: Vec::new(),
             device_names: BTreeMap::new(),
@@ -1031,6 +1034,14 @@ impl ProfileStore {
             self.activate_profile(name);
         }
     }
+
+    /// Wechselt beim Programmstart auf das Standardprofil, sofern eines gewählt ist
+    pub fn apply_default_profile(&mut self) {
+        if self.profiles.iter().any(|p| p.name == self.default_profile) {
+            let name = self.default_profile.clone();
+            self.switch_profile(&name);
+        }
+    }
 }
 
 pub fn profiles_path() -> PathBuf {
@@ -1054,6 +1065,7 @@ pub fn load_store() -> ProfileStore {
         migrate_device_anchors(&mut store, &load_card_specs());
         let _ = save_store(&store);
     }
+    store.apply_default_profile();
     store
 }
 
@@ -1147,6 +1159,12 @@ mod tests {
         assert!(!store.smarthome.wleds[0].enabled);
         assert!(!store.active().devices["ram"].enabled);
         assert_eq!(store.smarthome.wleds[0].sample_pos, [0.9, 0.9]);
+
+        // Programmstart lädt das Standardprofil samt Anordnung
+        store.default_profile = "Standard".into();
+        store.apply_default_profile();
+        assert_eq!(store.active_profile, "Standard");
+        assert!(store.smarthome.wleds[0].enabled);
     }
 
     #[test]

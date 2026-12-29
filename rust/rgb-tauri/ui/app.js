@@ -440,10 +440,12 @@ function renderHeader() {
   for (const p of store.profiles) {
     const opt = document.createElement("option");
     opt.value = p.name;
-    opt.textContent = p.name;
+    opt.textContent = p.name === store.default_profile ? `★ ${p.name}` : p.name;
     if (p.name === store.active_profile) opt.selected = true;
     sel.appendChild(opt);
   }
+  document.getElementById("act-prof-default").textContent =
+    store.active_profile === store.default_profile ? "Standardprofil aufheben" : "Als Standardprofil festlegen";
   updateUndoButtons();
 }
 
@@ -4730,6 +4732,18 @@ document.getElementById("btn-profile-menu").onclick = (e) => {
   popover.classList.toggle("hidden");
 };
 window.addEventListener("click", () => popover.classList.add("hidden"));
+
+document.getElementById("act-prof-default").onclick = async () => {
+  const cur = store.active_profile;
+  const name = store.default_profile === cur ? "" : cur;
+  try {
+    store = await invoke("set_default_profile", { name });
+    renderAll();
+    toast(name ? `"${name}" wird beim Start geladen` : "Beim Start wird das zuletzt aktive Profil geladen");
+  } catch (err) {
+    toast(String(err), "err");
+  }
+};
 
 document.getElementById("act-prof-dup").onclick = async () => {
   const cur = store.active_profile;
