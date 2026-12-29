@@ -2,7 +2,9 @@ use rgb_core::config::{self, Config};
 use rgb_core::{parse_color, HardwareLighting, HardwareMode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -1048,25 +1050,77 @@ pub fn profiles_path() -> PathBuf {
     config::config_path().with_file_name("rgb_profiles.json")
 }
 
-pub fn load_store() -> ProfileStore {
-    let path = profiles_path();
-    let mut store = match std::fs::read_to_string(&path) {
-        Ok(s) => serde_json::from_str::<ProfileStore>(&s).unwrap_or_default(),
+fn read_store(path: &Path) -> anyhow::Result<ProfileStore> {
+    let text = std::fs::read_to_string(path)?;
+    // Manche Editoren stellen ein BOM voran
+    let store: ProfileStore = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
+    anyhow::ensure!(!store.profiles.is_empty(), "keine Profile enthalten");
+    Ok(store)
+}
+
+/// Schreibt die Profildatei und behält den vorherigen Stand als `.json.bak`.
+fn write_store(path: &Path, store: &ProfileStore) -> anyhow::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    let mut file = std::fs::File::create(&tmp)?;
+    file.write_all(serde_json::to_string_pretty(store)?.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    // Eine unlesbare Datei darf die letzte gute Sicherung nicht verdrängen
+    if read_store(path).is_ok() {
+        std::fs::rename(path, path.with_extension("json.bak"))?;
+    }
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Liest die Profildatei. Ist sie unbrauchbar, wird sie aufgehoben und die Sicherung verwendet; der
+/// zweite Wert ist dann ein Hinweis für den Benutzer.
+fn read_or_recover(path: &Path) -> (ProfileStore, Option<String>) {
+    let error = match read_store(path) {
+        Ok(store) => return (store, None),
+        Err(e) => e,
+    };
+    let bak = path.with_extension("json.bak");
+    let damaged = path.exists();
+    if !damaged && !bak.exists() {
+        return (ProfileStore::default(), None);
+    }
+    let mut notice = if damaged {
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let kept = path.with_extension(format!("json.defekt-{secs}"));
+        let _ = std::fs::rename(path, &kept).or_else(|_| std::fs::copy(path, &kept).map(|_| ()));
+        let name = kept.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        format!("Die Profildatei war nicht lesbar ({error}). Sie wurde als {name} aufgehoben. ")
+    } else {
+        "Die Profildatei fehlte. ".to_string()
+    };
+    let store = match read_store(&bak) {
+        Ok(store) => {
+            notice += "Die letzte Sicherung wurde wiederhergestellt.";
+            store
+        }
         Err(_) => {
-            let st = ProfileStore::default();
-            let _ = save_store(&st);
-            st
+            notice += "Es gibt keine brauchbare Sicherung, Lumen startet mit Standardwerten.";
+            ProfileStore::default()
         }
     };
-    if store.profiles.is_empty() {
-        store = ProfileStore::default();
-    }
+    (store, Some(notice))
+}
+
+/// Liefert die Profile und, falls sie wiederhergestellt werden mussten, einen Hinweis dazu.
+pub fn load_store() -> (ProfileStore, Option<String>) {
+    let path = profiles_path();
+    let (mut store, notice) = read_or_recover(&path);
+    let mut save = notice.is_some() || !path.exists();
     if store.layout_version < 1 {
         migrate_device_anchors(&mut store, &load_card_specs());
+        save = true;
+    }
+    if save {
         let _ = save_store(&store);
     }
     store.apply_default_profile();
-    store
+    (store, notice)
 }
 
 /// Früher lagen Geräte in einer festen Fläche (x 8–92 %, y 6–90 %), unabhängig vom Gehäuse-Rahmen.
@@ -1109,10 +1163,10 @@ fn migrate_device_anchors(store: &mut ProfileStore, specs: &[HardwareCardSpec]) 
 }
 
 pub fn save_store(store: &ProfileStore) -> anyhow::Result<()> {
-    let path = profiles_path();
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(store)?)?;
-    std::fs::rename(&tmp, &path)?;
+    // Mehrere Threads speichern; ohne Sperre teilen sie sich dieselbe temporäre Datei
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    write_store(&profiles_path(), store)?;
 
     // Kompatibilität mit rgb_config.json wahren
     let active = store.active();
@@ -1132,6 +1186,36 @@ pub fn save_store(store: &ProfileStore) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damaged_profile_file_is_kept_and_backup_restored() {
+        let dir = std::env::temp_dir().join(format!("lumen-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("rgb_profiles.json");
+        assert!(read_or_recover(&path).1.is_none());
+
+        let mut store = ProfileStore { active_profile: "Gaming".into(), ..Default::default() };
+        write_store(&path, &store).unwrap();
+        store.active_profile = "Standard".into();
+        write_store(&path, &store).unwrap();
+
+        std::fs::write(&path, "{ kaputt").unwrap();
+        // Speichern über eine defekte Datei lässt die Sicherung in Ruhe
+        let backup = std::fs::read(path.with_extension("json.bak")).unwrap();
+        let (restored, notice) = read_or_recover(&path);
+        assert_eq!(restored.active_profile, "Gaming");
+        assert!(notice.is_some());
+        assert_eq!(std::fs::read(path.with_extension("json.bak")).unwrap(), backup);
+        let kept = std::fs::read_dir(&dir).unwrap().flatten().find(|f| f.file_name().to_string_lossy().contains(".defekt-"));
+        assert_eq!(std::fs::read_to_string(kept.unwrap().path()).unwrap(), "{ kaputt");
+
+        write_store(&path, &restored).unwrap();
+        let with_bom = format!("\u{feff}{}", std::fs::read_to_string(&path).unwrap());
+        std::fs::write(&path, with_bom).unwrap();
+        assert!(read_store(&path).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn profile_switch_keeps_layout_per_profile() {

@@ -348,6 +348,7 @@ Lumen sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die über
 | Datei | Inhalt |
 | :--- | :--- |
 | `rgb_profiles.json` | Hauptspeicher: Profile, Gruppen, Geräte-Overrides, Kalibrierung, Offline-Beleuchtung, Automatisierung, Module, Smart Home, Cooling, Nanoleaf, Fensterposition. |
+| `rgb_profiles.json.bak` | Vorheriger Stand. Ist die Hauptdatei beschädigt oder fehlt sie, stellt Lumen ihn wieder her, zeigt einen Hinweis und hebt die defekte Datei als `rgb_profiles.json.defekt-…` auf. Zum Zurücksetzen beide Dateien löschen. |
 | `rgb_config.json` | Kompatibilitätsdatei für CLI-Daemon / Python-Referenzskripte (`legacy-python/`) (wird beim Speichern automatisch synchronisiert). |
 | `hardware.json` | Optionaler Export der Canvas-Karten und LED-Offsets (wird beim Start bevorzugt geladen, falls vorhanden). |
 | `Lumen.log` | Rotierendes Diagnose-Protokoll (max. 512 KB + `.log.1`, auch im Diagnose-Modal einsehbar). |

@@ -368,6 +368,8 @@ pub struct Engine {
     test_cond: Condvar,
     pub aio_telemetry: RwLock<Option<AioTelemetry>>,
     pub board_fans: RwLock<Option<rgb_core::superio::SuperIoSnapshot>>,
+    /// Hinweis, falls die Profildatei beim Start wiederhergestellt werden musste.
+    pub load_notice: Option<String>,
     cooling_seq: AtomicU64,
     cooling_result: Mutex<(u64, Result<(), String>)>,
     cooling_cond: Condvar,
@@ -376,7 +378,10 @@ pub struct Engine {
 
 impl Engine {
     pub fn start() -> Arc<Self> {
-        let store = load_store();
+        let (store, load_notice) = load_store();
+        if let Some(notice) = &load_notice {
+            logger::warn(notice);
+        }
         let fans_leds = store.hardware.fans_leds.clamp(1, 204);
         let card_specs = load_card_specs();
         let sys_state = SystemState::new();
@@ -534,6 +539,7 @@ impl Engine {
             test_cond: Condvar::new(),
             aio_telemetry: RwLock::new(None),
             board_fans: RwLock::new(None),
+            load_notice,
             cooling_seq: AtomicU64::new(0),
             cooling_result: Mutex::new((0, Ok(()))),
             cooling_cond: Condvar::new(),

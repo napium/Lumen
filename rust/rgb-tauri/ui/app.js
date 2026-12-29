@@ -6105,6 +6105,18 @@ async function init() {
   }
 
   requestAnimationFrame(drawCanvas);
+  showLoadNotice();
+}
+
+async function showLoadNotice() {
+  const text = await invoke("get_load_notice").catch(() => null);
+  if (!text) return;
+  const closed = confirmModal("Hinweis zu deinen Einstellungen", text);
+  const no = document.getElementById("confirm-no");
+  no.style.display = "none";
+  document.getElementById("confirm-yes").textContent = "Verstanden";
+  await closed;
+  no.style.display = "";
 }
 
 // --- In-App Update-Check ---

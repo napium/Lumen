@@ -818,6 +818,11 @@ async fn check_for_update() -> Result<UpdateCheckInfo, String> {
 }
 
 #[tauri::command]
+fn get_load_notice(state: State<'_, AppHandleState>) -> Option<String> {
+    state.engine.load_notice.clone()
+}
+
+#[tauri::command]
 fn get_app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
@@ -1766,6 +1771,7 @@ fn main() {
             set_fans_leds,
             set_ram_order,
             get_app_version,
+            get_load_notice,
             get_autostart,
             set_autostart,
             start_preview_stream,
