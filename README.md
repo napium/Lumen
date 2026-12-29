@@ -65,7 +65,7 @@ Lade dir unter **[Releases](https://github.com/napium/Lumen/releases)** das pass
 - **RAM-Steuerung (SMBus):** Erfordert [PawnIO](https://pawnio.eu) (`winget install namazso.PawnIO`), das Modul `pawnio\SmbusPIIX4.bin` (AMD FCH) sowie **Administratorrechte**.
 - **GPU-Steuerung:** Benötigt den installierten AMD-Treiber (`atiadlxx.dll`).
 - **Autostart:** Kann im Einstellungs-Menü (`⚙ → Allgemein`) aktiviert werden (Windows: Aufgabenplanung-Aufgabe `RGB Daemon` mit `--minimized`; Linux: `.desktop`-Datei; macOS: LaunchAgent).
-- **Einstellungen:** `rgb_profiles.json`, `rgb_config.json` und `Lumen.log` liegen im Ordner der `.exe` bzw. in einem übergeordneten Ordner, in dem sie bereits existieren.
+- **Einstellungen:** Unter Windows installiert Lumen nach `C:\Program Files\Lumen`; `rgb_profiles.json`, `rgb_config.json` und `Lumen.log` liegen dann in `%APPDATA%\Lumen`. Portabel oder selbst gebaut liegen sie im Ordner der `.exe` bzw. in einem übergeordneten Ordner, in dem sie bereits existieren.
 - **Konkurrierende RGB-Software** (iCUE, RGB Fusion usw.) sollte deaktiviert sein, da sie sonst auf dieselben HID-Endpunkte schreibt.
 
 *(Hinweis: Das vorkompilierte Release ist auf das Referenz-Setup zugeschnitten. Wie du Lumen für **deinen eigenen PC oder Freunde** anpasst, steht im nächsten Abschnitt.)*

@@ -27,6 +27,9 @@
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": ["nsis", "appimage", "dmg", "app"],
+    "windows": {
+      "nsis": { "installMode": "perMachine" }
+    },
     "icon": [
       "icons/icon.ico",
       "icons/icon.icns",

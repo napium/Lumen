@@ -11,6 +11,8 @@ mod minihttp;
 mod nanoleaf;
 mod openrgb;
 mod plugins;
+#[cfg(windows)]
+mod relocate;
 mod remote;
 mod smarthome;
 mod state;
@@ -1202,9 +1204,10 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
     if enabled {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let exe_str = exe.display().to_string().replace('\'', "''");
+        // Installiert darf der Admin-Prozess nicht in einem beschreibbaren Ordner arbeiten
         let work_dir = rgb_core::config::config_path()
             .parent()
-            .filter(|p| !p.as_os_str().is_empty())
+            .filter(|p| !p.as_os_str().is_empty() && rgb_core::config::installed_data_dir().is_none())
             .map(|p| p.to_path_buf())
             .or_else(|| exe.parent().map(|p| p.to_path_buf()))
             .unwrap_or_default();
@@ -1568,6 +1571,8 @@ fn ensure_single_instance(start_minimized: bool) -> Option<TcpListener> {
 }
 
 fn main() {
+    #[cfg(windows)]
+    relocate::run();
     logger::init();
     let start_minimized = std::env::args().any(|a| a == "--minimized");
     let listener = match ensure_single_instance(start_minimized) {

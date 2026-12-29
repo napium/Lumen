@@ -340,8 +340,10 @@ Hilfswerkzeug, um eine maßgeschneiderte Lumen-Version für einen anderen PC bau
 
 ## 9. Konfigurationsdateien, Logs & Fehlerbehebung
 
-### Wichtige Dateien (neben der `.exe`)
-Lumen sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die übergeordneten Ordner; die übrigen Dateien liegen im selben Ordner. Unter Windows wird nichts in `%AppData%` abgelegt – zum Umziehen reicht es, die Dateien mitzunehmen.
+### Wichtige Dateien
+**Windows, installiert:** Lumen liegt unter `C:\Program Files\Lumen`, alle Dateien unten liegen in `%APPDATA%\Lumen`. Die Trennung ist Absicht: Lumen läuft mit Adminrechten und darf nicht aus einem Ordner starten, in den jedes Programm schreiben kann. Beim Update von 0.7.5 oder älter (`%LOCALAPPDATA%\Lumen`) übernimmt Lumen die Einstellungen beim ersten Start, stellt Autostart und Verknüpfungen um und entfernt die alte `.exe`; die alten Einstellungsdateien bleiben als Sicherung liegen.
+
+**Windows, portabel:** Außerhalb von `C:\Program Files` sucht Lumen `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die übergeordneten Ordner; die übrigen Dateien liegen im selben Ordner.
 
 **macOS / Linux:** Findet Lumen keine bestehende Konfiguration, legt es alle Dateien in einem beschreibbaren Nutzerordner an (macOS: `~/Library/Application Support/Lumen/`, Linux: `~/.config/Lumen/`), da App-Bundles, DMG und AppImage schreibgeschützt sind.
 
