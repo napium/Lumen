@@ -3152,7 +3152,7 @@ dependencies = [
  "screencapturekit",
  "serde",
  "serde_json",
- "windows 0.54.0",
+ "windows 0.62.2",
 ]
 
 [[package]]
