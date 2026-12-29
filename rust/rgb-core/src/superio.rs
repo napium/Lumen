@@ -49,6 +49,7 @@ mod tests {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use crate::bus::{retry_while_busy, BusMutex};
     use libloading::{Library, Symbol};
     use std::ffi::c_void;
     use std::path::PathBuf;
@@ -83,13 +84,6 @@ mod imp {
     /// Untergrenze, damit weder Pumpe noch Lüfter versehentlich stehen bleiben.
     pub const MIN_DUTY_PCT: u8 = 20;
 
-    extern "system" {
-        fn CreateMutexW(attrs: *mut c_void, initial: i32, name: *const u16) -> *mut c_void;
-        fn WaitForSingleObject(h: *mut c_void, ms: u32) -> u32;
-        fn ReleaseMutex(h: *mut c_void) -> i32;
-        fn CloseHandle(h: *mut c_void) -> i32;
-    }
-
     type OpenFn = unsafe extern "system" fn(*mut *mut c_void) -> i32;
     type LoadFn = unsafe extern "system" fn(*mut c_void, *const u8, usize) -> i32;
     type ExecFn = unsafe extern "system" fn(*mut c_void, *const u8, *const u64, usize, *mut u64, usize, *mut usize) -> i32;
@@ -117,7 +111,7 @@ mod imp {
     struct Pio {
         lib: Library,
         handle: *mut c_void,
-        mutex: *mut c_void,
+        mutex: BusMutex,
     }
 
     unsafe impl Send for Pio {}
@@ -140,8 +134,7 @@ mod imp {
                     }
                     return Err(anyhow!("pawnio_load (LpcIO): 0x{:08X}", hr as u32));
                 }
-                let name: Vec<u16> = MUTEX_NAME.encode_utf16().chain(Some(0)).collect();
-                let mutex = CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr());
+                let mutex = BusMutex::new(MUTEX_NAME)?;
                 Ok(Self { lib, handle, mutex })
             }
         }
@@ -152,17 +145,15 @@ mod imp {
             cname.push(0);
             let mut out = [0u64; 2];
             let mut ret = 0usize;
-            unsafe {
+            let hr = unsafe {
                 let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
-                let r = WaitForSingleObject(self.mutex, 2000);
-                let locked = r == 0 || r == 0x80;
-                let hr = exec(self.handle, cname.as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), out_len, &mut ret);
-                if locked {
-                    ReleaseMutex(self.mutex);
-                }
-                if hr < 0 {
-                    return Err(anyhow!("{name}: 0x{:08X}", hr as u32));
-                }
+                retry_while_busy(|| {
+                    let _bus = self.mutex.lock()?;
+                    Ok(exec(self.handle, cname.as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), out_len, &mut ret))
+                })?
+            };
+            if hr < 0 {
+                return Err(anyhow!("{name}: 0x{:08X}", hr as u32));
             }
             Ok(out[0])
         }
@@ -173,9 +164,6 @@ mod imp {
             unsafe {
                 if let Ok(close) = self.lib.get::<CloseFn>(b"pawnio_close") {
                     close(self.handle);
-                }
-                if !self.mutex.is_null() {
-                    CloseHandle(self.mutex);
                 }
             }
         }
@@ -235,11 +223,18 @@ mod imp {
             let mut recovered = 0;
             if let Some(stored) = stored {
                 for (i, original) in stored.fans.into_iter().enumerate().take(self.fan_count) {
-                    let (Some(original), Ok(current)) = (original, self.rd(FAN_PWM_CTRL[i])) else { continue };
-                    if let Some(original) = leftover_original(original, current) {
-                        self.saved[i] = Some(original);
-                        self.restore(i);
-                        recovered += 1;
+                    let Some(original) = original else { continue };
+                    match self.rd(FAN_PWM_CTRL[i]) {
+                        Ok(current) => {
+                            if let Some(original) = leftover_original(original, current) {
+                                self.saved[i] = Some(original);
+                                if self.restore(i) {
+                                    recovered += 1;
+                                }
+                            }
+                        }
+                        // Bus belegt: Eintrag behalten, sonst ginge der Originalzustand verloren
+                        Err(_) => self.saved[i] = Some(original),
                     }
                 }
             }
@@ -284,12 +279,15 @@ mod imp {
             self.pio.call("ioctl_superio_outb", &[reg, val], 0).map(|_| ())
         }
 
+        // Register wählen und lesen/schreiben gehören zusammen, sonst trifft der Wert das falsche Register
         fn rd(&self, reg: u64) -> Result<u8> {
+            let _bus = self.pio.mutex.lock()?;
             self.pio.call("ioctl_pio_outb", &[self.base + ADDR_OFFSET, reg], 0)?;
             Ok((self.pio.call("ioctl_pio_inb", &[self.base + DATA_OFFSET], 1)? & 0xFF) as u8)
         }
 
         fn wr(&self, reg: u64, val: u8) -> Result<()> {
+            let _bus = self.pio.mutex.lock()?;
             self.pio.call("ioctl_pio_outb", &[self.base + ADDR_OFFSET, reg], 0)?;
             self.pio.call("ioctl_pio_outb", &[self.base + DATA_OFFSET, val as u64], 0)?;
             Ok(())
@@ -315,8 +313,9 @@ mod imp {
         }
 
         fn detect(&mut self) -> Result<()> {
+            let _bus = self.pio.mutex.lock()?;
             self.enter()?;
-            let result = (|| -> Result<()> {
+            let result = (|| -> Result<(u64, u64)> {
                 let id = (self.sio_in(CHIP_ID_REG)? << 8) | self.sio_in(CHIP_ID_REG + 1)?;
                 if chip_name(id).is_none() {
                     return Err(anyhow!("Chip 0x{id:04X} auf Port 0x{:02X} nicht unterstützt", self.reg_port));
@@ -330,12 +329,10 @@ mod imp {
                 if base == 0 || base == 0xFFFF {
                     return Err(anyhow!("Ungültige Basisadresse 0x{base:04X}"));
                 }
-                self.chip_id = id;
-                self.base = base;
-                Ok(())
+                Ok((id, base))
             })();
             self.leave();
-            result?;
+            (self.chip_id, self.base) = result?;
             if self.rd(ITE_VENDOR_REG)? as u64 != ITE_VENDOR_ID {
                 return Err(anyhow!("ITE-Vendor-ID stimmt nicht (Basis 0x{:04X})", self.base));
             }
@@ -357,6 +354,7 @@ mod imp {
                 return Err(anyhow!("Lüfterkanal {} nicht steuerbar", i + 1));
             }
             let pct = pct.clamp(MIN_DUTY_PCT, 100) as u32;
+            let _bus = self.pio.mutex.lock()?;
             if self.saved[i].is_none() {
                 self.saved[i] = Some((self.rd(FAN_PWM_CTRL[i])?, self.rd(FAN_PWM_DUTY[i])?));
                 self.store_originals();
@@ -367,12 +365,18 @@ mod imp {
         }
 
         /// Gibt den Kanal an die BIOS-Automatik zurück.
-        pub fn restore(&mut self, i: usize) {
-            if let Some((ctrl, duty)) = self.saved.get_mut(i).and_then(|s| s.take()) {
-                let _ = self.wr(FAN_PWM_CTRL[i], ctrl);
-                let _ = self.wr(FAN_PWM_DUTY[i], duty);
+        pub fn restore(&mut self, i: usize) -> bool {
+            let Some((ctrl, duty)) = self.saved.get(i).copied().flatten() else { return true };
+            let written = self.pio.mutex.lock().and_then(|_bus| {
+                self.wr(FAN_PWM_CTRL[i], ctrl)?;
+                self.wr(FAN_PWM_DUTY[i], duty)
+            });
+            // Bei belegtem Bus bleibt der Kanal vorgemerkt und wird erneut versucht
+            if written.is_ok() {
+                self.saved[i] = None;
                 self.store_originals();
             }
+            written.is_ok()
         }
 
         pub fn restore_all(&mut self) {
@@ -522,11 +526,12 @@ mod imp {
         }
 
         /// Gibt den Kanal an die BIOS-Automatik zurück.
-        pub fn restore(&mut self, i: usize) {
+        pub fn restore(&mut self, i: usize) -> bool {
             if let Some((en, duty)) = self.saved.get_mut(i).and_then(|s| s.take()) {
                 let _ = fs::write(self.path("pwm", i, ""), duty);
                 let _ = fs::write(self.path("pwm", i, "_enable"), en);
             }
+            true
         }
 
         pub fn restore_all(&mut self) {
@@ -600,7 +605,7 @@ mod imp {
         pub fn snapshot(&self) -> Result<SuperIoSnapshot> { Err(anyhow!("nicht unterstützt")) }
         pub fn dump(&self) -> String { String::new() }
         pub fn set_manual(&mut self, _: usize, _: u8) -> Result<()> { Err(anyhow!("nicht unterstützt")) }
-        pub fn restore(&mut self, _: usize) {}
+        pub fn restore(&mut self, _: usize) -> bool { true }
         pub fn restore_all(&mut self) {}
     }
 }

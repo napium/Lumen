@@ -11,6 +11,8 @@ pub mod dualsense;
 pub mod effects;
 pub mod metrics;
 #[cfg(windows)]
+mod bus;
+#[cfg(windows)]
 mod dxgi_capture;
 #[cfg(target_os = "macos")]
 mod mac_capture;

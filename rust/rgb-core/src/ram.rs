@@ -10,6 +10,7 @@ pub const LEDS: usize = 10;
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use crate::bus::{retry_while_busy, BusMutex};
     use anyhow::bail;
     use libloading::{Library, Symbol};
     use std::ffi::c_void;
@@ -36,13 +37,6 @@ mod imp {
     const ID_EFFECT_CONFIGURATION: u64 = 1;
     const ID_COLOR_DATA: u64 = 2;
     const X_RAM: (f32, f32) = (0.62, 0.78);
-
-    extern "system" {
-        fn CreateMutexW(attrs: *mut c_void, initial: i32, name: *const u16) -> *mut c_void;
-        fn WaitForSingleObject(h: *mut c_void, ms: u32) -> u32;
-        fn ReleaseMutex(h: *mut c_void) -> i32;
-        fn CloseHandle(h: *mut c_void) -> i32;
-    }
 
     type OpenFn = unsafe extern "system" fn(*mut *mut c_void) -> i32;
     type LoadFn = unsafe extern "system" fn(*mut c_void, *const u8, usize) -> i32;
@@ -83,7 +77,7 @@ mod imp {
     struct PawnIo {
         lib: Library,
         handle: *mut c_void,
-        mutex: *mut c_void,
+        mutex: BusMutex,
         module_name: String,
     }
 
@@ -108,68 +102,47 @@ mod imp {
                     }
                     bail!("pawnio_load ({module_name}): 0x{:08X}", hr as u32);
                 }
-                let name: Vec<u16> = MUTEX_NAME.encode_utf16().chain(Some(0)).collect();
-                let mutex = CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr());
+                let mutex = BusMutex::new(MUTEX_NAME)?;
                 Ok(Self { lib, handle, mutex, module_name })
             }
         }
 
-        fn lock_mutex(mutex: *mut c_void) -> bool {
-            let r = unsafe { WaitForSingleObject(mutex, 2000) };
-            r == 0 || r == 0x80 // WAIT_OBJECT_0 | WAIT_ABANDONED
+        /// Eine SMBus-Übertragung unter der Bus-Sperre; liefert HRESULT und Anzahl gelesener Werte.
+        fn xfer(&self, input: &[u64], out: &mut [u64; 1], out_len: usize) -> Result<(i32, usize)> {
+            let mut ret = 0usize;
+            let hr = unsafe {
+                let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
+                retry_while_busy(|| {
+                    let _bus = self.mutex.lock()?;
+                    Ok(exec(self.handle, b"ioctl_smbus_xfer\0".as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), out_len, &mut ret))
+                })?
+            };
+            Ok((hr, ret))
         }
 
         fn smbus_block_write(&self, addr: u64, reg: u64, cells: &[u64]) -> Result<()> {
             let mut input = vec![addr, I2C_WRITE, reg, PROTO_BLOCK_DATA];
             input.extend_from_slice(cells);
-            let mut out = [0u64; 1];
-            let mut ret = 0usize;
-            unsafe {
-                let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
-                let locked = Self::lock_mutex(self.mutex);
-                let hr = exec(self.handle, b"ioctl_smbus_xfer\0".as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), 0, &mut ret);
-                if locked {
-                    ReleaseMutex(self.mutex);
-                }
-                if hr < 0 {
-                    bail!("Direct-Write 0x{addr:02X}: 0x{:08X}", hr as u32);
-                }
+            let (hr, _) = self.xfer(&input, &mut [0], 0)?;
+            if hr < 0 {
+                bail!("Direct-Write 0x{addr:02X}: 0x{:08X}", hr as u32);
             }
             Ok(())
         }
 
         fn smbus_write_byte(&self, addr: u64, reg: u64, val: u64) -> Result<()> {
-            let input = [addr, I2C_WRITE, reg, PROTO_BYTE_DATA, val];
-            let mut out = [0u64; 1];
-            let mut ret = 0usize;
-            unsafe {
-                let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
-                let locked = Self::lock_mutex(self.mutex);
-                let hr = exec(self.handle, b"ioctl_smbus_xfer\0".as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), 0, &mut ret);
-                if locked {
-                    ReleaseMutex(self.mutex);
-                }
-                if hr < 0 {
-                    bail!("Byte-Write 0x{addr:02X} Reg 0x{reg:02X}: 0x{:08X}", hr as u32);
-                }
+            let (hr, _) = self.xfer(&[addr, I2C_WRITE, reg, PROTO_BYTE_DATA, val], &mut [0], 0)?;
+            if hr < 0 {
+                bail!("Byte-Write 0x{addr:02X} Reg 0x{reg:02X}: 0x{:08X}", hr as u32);
             }
             Ok(())
         }
 
         fn smbus_read_byte(&self, addr: u64, reg: u64) -> Result<u8> {
-            let input = [addr, I2C_READ, reg, PROTO_BYTE_DATA];
             let mut out = [0u64; 1];
-            let mut ret = 0usize;
-            unsafe {
-                let exec: Symbol<ExecFn> = self.lib.get(b"pawnio_execute")?;
-                let locked = Self::lock_mutex(self.mutex);
-                let hr = exec(self.handle, b"ioctl_smbus_xfer\0".as_ptr(), input.as_ptr(), input.len(), out.as_mut_ptr(), 1, &mut ret);
-                if locked {
-                    ReleaseMutex(self.mutex);
-                }
-                if hr < 0 || ret == 0 {
-                    bail!("Byte-Read 0x{addr:02X} Reg 0x{reg:02X}: 0x{:08X}", hr as u32);
-                }
+            let (hr, ret) = self.xfer(&[addr, I2C_READ, reg, PROTO_BYTE_DATA], &mut out, 1)?;
+            if hr < 0 || ret == 0 {
+                bail!("Byte-Read 0x{addr:02X} Reg 0x{reg:02X}: 0x{:08X}", hr as u32);
             }
             Ok((out[0] & 0xFF) as u8)
         }
@@ -180,9 +153,6 @@ mod imp {
             unsafe {
                 if let Ok(close) = self.lib.get::<CloseFn>(b"pawnio_close") {
                     close(self.handle);
-                }
-                if !self.mutex.is_null() {
-                    CloseHandle(self.mutex);
                 }
             }
         }
@@ -207,6 +177,10 @@ mod imp {
 
     impl Ram {
         fn probe_corsair_stick(io: &PawnIo, addr: u64) -> bool {
+            // Lesezeiger im Riegel: Die ganze Folge darf kein anderes Programm unterbrechen
+            let Ok(_bus) = io.mutex.lock() else {
+                return false;
+            };
             if io.smbus_read_byte(addr, REG_STATUS).is_err() {
                 return false;
             }
@@ -281,6 +255,7 @@ mod imp {
         }
 
         fn write_config_block(&self, addr: u64, config_id: u64, data: &[u8]) -> Result<()> {
+            let bus = self.io.mutex.lock()?;
             self.io.smbus_write_byte(addr, REG_RESET_BUFFER, 0x00)?;
             self.io.smbus_write_byte(addr, REG_BINARY_START, 0x00)?;
             for &b in data {
@@ -291,6 +266,7 @@ mod imp {
                 bail!("RAM 0x{addr:02X}: CRC-Abweichung bei Hardware-Konfiguration");
             }
             self.io.smbus_write_byte(addr, REG_WRITE_CONFIGURATION, config_id)?;
+            drop(bus);
             self.wait_ready(addr);
             Ok(())
         }

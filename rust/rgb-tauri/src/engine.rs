@@ -2398,15 +2398,19 @@ fn board_fan_worker(eng: Arc<Engine>) {
                                 }
                             }
                             None if applied[i].is_some() => {
-                                io.restore(i);
-                                applied[i] = None;
+                                if io.restore(i) {
+                                    applied[i] = None;
+                                }
                             }
                             None => {}
                         }
                     }
                 } else if applied.iter().any(Option::is_some) {
-                    io.restore_all();
-                    applied.iter_mut().for_each(|a| *a = None);
+                    for (i, a) in applied.iter_mut().enumerate() {
+                        if io.restore(i) {
+                            *a = None;
+                        }
+                    }
                 }
                 *eng.board_fans.write().unwrap() = io.snapshot().ok().or(Some(snap));
             }
