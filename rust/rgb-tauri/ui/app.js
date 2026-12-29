@@ -2824,7 +2824,7 @@ function renderSettingsModal() {
 
     const warn = document.createElement("div");
     warn.className = "hint-box";
-    warn.textContent = "Lumen steuert die Lüfter direkt über den Super-I/O-Chip (" + boardFans.chip + "). Mindestens 20 % Drehzahl werden immer gehalten. Beim Beenden von Lumen übernimmt wieder die BIOS-Automatik; bei einem Absturz bleibt die letzte Einstellung bis zum Neustart aktiv. Kanal 1 ist bei vielen Boards CPU_FAN bzw. der Pumpenanschluss – dort bitte vorsichtig sein. Nicht gleichzeitig mit FanControl o. Ä. nutzen.";
+    warn.textContent = "Lumen steuert die Lüfter direkt über den Super-I/O-Chip (" + boardFans.chip + "). Mindestens 20 % Drehzahl werden immer gehalten. Beim Beenden von Lumen übernimmt wieder die BIOS-Automatik; nach einem Absturz stellt Lumen sie beim nächsten Start wieder her. Kanal 1 ist bei vielen Boards CPU_FAN bzw. der Pumpenanschluss – dort bitte vorsichtig sein; bei einer AIO-Wasserkühlung zeigt er oft nur die Pumpendrehzahl und lässt sich nicht regeln. Nicht gleichzeitig mit FanControl o. Ä. nutzen.";
     body.appendChild(warn);
 
     const g0 = document.createElement("div");

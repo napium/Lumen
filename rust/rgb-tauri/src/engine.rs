@@ -2368,6 +2368,10 @@ fn board_fan_worker(eng: Arc<Engine>) {
     use rgb_core::superio::{SuperIo, MIN_DUTY_PCT};
     std::thread::sleep(Duration::from_secs(3));
     let Ok(mut io) = SuperIo::open() else { return };
+    let recovered = io.persist_originals_in(rgb_core::config::config_path().with_file_name("lumen_fans.json"));
+    if recovered > 0 {
+        crate::logger::warn(&format!("Lüfter: {recovered} Kanal/Kanäle nach unsauberem Ende wiederhergestellt"));
+    }
     let mut applied: Vec<Option<u8>> = vec![None; io.fan_count()];
     while !eng.stop.load(Ordering::Relaxed) {
         let cfg = eng.store.read().unwrap().board_fans.clone();

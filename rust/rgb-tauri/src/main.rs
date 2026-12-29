@@ -824,7 +824,19 @@ fn get_app_version() -> String {
 
 #[tauri::command]
 async fn install_update(app: AppHandle, state: State<'_, AppHandleState>) -> Result<String, String> {
-    let updater = app.updater().map_err(|e| e.to_string())?;
+    // Unter Windows beendet der Updater den Prozess selbst; vorher sauber herunterfahren (Lüfter!)
+    let stopped = Arc::new(AtomicBool::new(false));
+    let (engine, app_exit, stopped_hook) = (state.engine.clone(), app.clone(), stopped.clone());
+    let updater = app
+        .updater_builder()
+        .on_before_exit(move || {
+            stopped_hook.store(true, Ordering::Relaxed);
+            let _ = engine.persist();
+            engine.shutdown();
+            app_exit.cleanup_before_exit();
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
     let update = updater
         .check()
         .await
@@ -832,7 +844,7 @@ async fn install_update(app: AppHandle, state: State<'_, AppHandleState>) -> Res
         .ok_or_else(|| "Kein Update verfügbar".to_string())?;
     let mut downloaded: u64 = 0;
     let app_progress = app.clone();
-    update
+    let installed = update
         .download_and_install(
             move |chunk, total| {
                 downloaded += chunk as u64;
@@ -840,8 +852,14 @@ async fn install_update(app: AppHandle, state: State<'_, AppHandleState>) -> Res
             },
             || {},
         )
-        .await
-        .map_err(|e| format!("Update-Installation fehlgeschlagen: {e}"))?;
+        .await;
+    if let Err(e) = installed {
+        // Der Installer ließ sich erst nach dem Herunterfahren nicht starten
+        if stopped.load(Ordering::Relaxed) {
+            app.restart();
+        }
+        return Err(format!("Update-Installation fehlgeschlagen: {e}"));
+    }
     let _ = state.engine.persist();
     state.engine.shutdown();
     app.restart();

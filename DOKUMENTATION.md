@@ -351,6 +351,7 @@ Lumen sucht `rgb_config.json` ab dem Ordner der `.exe` aufwärts durch die über
 | `rgb_config.json` | Kompatibilitätsdatei für CLI-Daemon / Python-Referenzskripte (`legacy-python/`) (wird beim Speichern automatisch synchronisiert). |
 | `hardware.json` | Optionaler Export der Canvas-Karten und LED-Offsets (wird beim Start bevorzugt geladen, falls vorhanden). |
 | `Lumen.log` | Rotierendes Diagnose-Protokoll (max. 512 KB + `.log.1`, auch im Diagnose-Modal einsehbar). |
+| `lumen_fans.json` | Nur vorhanden, solange Lumen Mainboard-Lüfter steuert: Originalzustand der Kanäle, damit er nach einem Absturz beim nächsten Start wiederhergestellt wird (Windows). |
 | `plugins/` | Ordner für `.rgbplugin.json`- und `.wasm`-Dateien. |
 
 ### Automatische Updates

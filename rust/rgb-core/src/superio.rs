@@ -21,12 +21,43 @@ pub struct SuperIoSnapshot {
     pub temps: Vec<Option<f32>>,
 }
 
+/// Originalzustand (PWM_CTRL, DUTY), der nach einem Absturz zurückgeschrieben werden soll. `None`, wenn
+/// der Kanal nicht mehr so steht, wie Lumen ihn hinterlassen hat (z. B. nach einem Neustart des PCs).
+#[cfg(any(windows, test))]
+fn leftover_original(original: (u8, u8), current_ctrl: u8) -> Option<(u8, u8)> {
+    let (ctrl, duty) = original;
+    if current_ctrl != ctrl & 0x7F {
+        return None;
+    }
+    // Ohne BIOS-Automatik (Bit 7) darf eine veränderte Datei den Lüfter nicht unter das Minimum ziehen
+    let min = if ctrl & 0x80 == 0 { (MIN_DUTY_PCT as u16 * 255 / 100) as u8 } else { 0 };
+    Some((ctrl, duty.max(min)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::leftover_original;
+
+    #[test]
+    fn restores_only_what_lumen_left_behind() {
+        assert_eq!(leftover_original((0x80, 40), 0x00), Some((0x80, 40)));
+        assert_eq!(leftover_original((0x80, 40), 0x80), None);
+        assert_eq!(leftover_original((0x00, 0), 0x00), Some((0x00, 51)));
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
     use libloading::{Library, Symbol};
     use std::ffi::c_void;
     use std::path::PathBuf;
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Originals {
+        chip: u64,
+        fans: [Option<(u8, u8)>; 6],
+    }
 
     const DLL: &str = r"C:\Program Files\PawnIO\PawnIOLib.dll";
     const MUTEX_NAME: &str = "Global\\Access_ISABUS.HTP.Method";
@@ -188,9 +219,48 @@ mod imp {
         fan_count: usize,
         /// Originalzustand je Kanal (PWM_CTRL, DUTY), gesetzt sobald Lumen einen Kanal übernimmt.
         saved: [Option<(u8, u8)>; 6],
+        /// Sicherung von `saved` für den Fall, dass Lumen nicht aufräumen kann.
+        state_file: Option<PathBuf>,
     }
 
     impl SuperIo {
+        /// Sichert die Originalzustände ab jetzt in `path` und stellt Kanäle wieder her, die ein
+        /// abgebrochener Lauf übernommen hinterlassen hat. Liefert deren Anzahl.
+        pub fn persist_originals_in(&mut self, path: PathBuf) -> usize {
+            let stored = std::fs::read(&path)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Originals>(&b).ok())
+                .filter(|o| o.chip == self.chip_id);
+            self.state_file = Some(path);
+            let mut recovered = 0;
+            if let Some(stored) = stored {
+                for (i, original) in stored.fans.into_iter().enumerate().take(self.fan_count) {
+                    let (Some(original), Ok(current)) = (original, self.rd(FAN_PWM_CTRL[i])) else { continue };
+                    if let Some(original) = leftover_original(original, current) {
+                        self.saved[i] = Some(original);
+                        self.restore(i);
+                        recovered += 1;
+                    }
+                }
+            }
+            self.store_originals();
+            recovered
+        }
+
+        fn store_originals(&self) {
+            let Some(path) = &self.state_file else { return };
+            if self.saved.iter().all(Option::is_none) {
+                let _ = std::fs::remove_file(path);
+                return;
+            }
+            let tmp = path.with_extension("json.tmp");
+            if let Ok(json) = serde_json::to_vec(&Originals { chip: self.chip_id, fans: self.saved }) {
+                if std::fs::write(&tmp, json).is_ok() {
+                    let _ = std::fs::rename(&tmp, path);
+                }
+            }
+        }
+
         fn enter(&self) -> Result<()> {
             let p = self.reg_port;
             let last = if p == 0x4E { 0xAA } else { 0x55 };
@@ -235,7 +305,7 @@ mod imp {
                     last_err = e;
                     continue;
                 }
-                let mut me = Self { pio, reg_port: port, chip_id: 0, base: 0, fan_count: 0, saved: [None; 6] };
+                let mut me = Self { pio, reg_port: port, chip_id: 0, base: 0, fan_count: 0, saved: [None; 6], state_file: None };
                 match me.detect() {
                     Ok(()) => return Ok(me),
                     Err(e) => last_err = e,
@@ -289,6 +359,7 @@ mod imp {
             let pct = pct.clamp(MIN_DUTY_PCT, 100) as u32;
             if self.saved[i].is_none() {
                 self.saved[i] = Some((self.rd(FAN_PWM_CTRL[i])?, self.rd(FAN_PWM_DUTY[i])?));
+                self.store_originals();
             }
             let (ctrl, _) = self.saved[i].unwrap_or((0, 0));
             self.wr(FAN_PWM_DUTY[i], ((pct * 255 + 50) / 100).min(255) as u8)?;
@@ -300,6 +371,7 @@ mod imp {
             if let Some((ctrl, duty)) = self.saved.get_mut(i).and_then(|s| s.take()) {
                 let _ = self.wr(FAN_PWM_CTRL[i], ctrl);
                 let _ = self.wr(FAN_PWM_DUTY[i], duty);
+                self.store_originals();
             }
         }
 
@@ -422,6 +494,11 @@ mod imp {
             self.name.clone()
         }
 
+        /// Unter Linux ohne Sicherung auf der Festplatte.
+        pub fn persist_originals_in(&mut self, _: PathBuf) -> usize {
+            0
+        }
+
         pub fn fan_count(&self) -> usize {
             self.fan_count
         }
@@ -518,6 +595,7 @@ mod imp {
             Err(anyhow!("Super-I/O-Zugriff über PawnIO wird nur unter Windows unterstützt"))
         }
         pub fn chip(&self) -> String { String::new() }
+        pub fn persist_originals_in(&mut self, _: std::path::PathBuf) -> usize { 0 }
         pub fn fan_count(&self) -> usize { 0 }
         pub fn snapshot(&self) -> Result<SuperIoSnapshot> { Err(anyhow!("nicht unterstützt")) }
         pub fn dump(&self) -> String { String::new() }
