@@ -22,43 +22,101 @@ let uiLang = localStorage.getItem("lumen.lang") || "de";
 const I18N = {
   en: {
     profile: "Profile",
-    saveAs: "Save as…",
-    hwZones: "Hardware & Zones",
+    saveAs: "Save as new profile…",
     global: "Global",
     offline: "Offline",
-    groups: "Zones / Groups",
+    groups: "Groups",
     addGroup: "+ Group",
     devices: "Devices",
-    scan: "↻ Scan",
+    scan: "Scan",
     move: "Move",
     selectLeds: "Select LEDs",
     chassis: "Chassis",
-    snap: "Snap",
-    hoverTest: "Hover Test",
-    hint: "Drag cards · Space + drag to pan · Scroll to zoom · Right-click for menu · Click LED for color",
+    snap: "Grid",
+    hoverTest: "Flash test",
+    hintMove: ["Drag cards to place them", "<kbd>Space</kbd> + drag to pan", "Scroll to zoom", "Right-click for menu"],
+    hintSelect: ["Click an LED to pick its color", "Drag to select several", "<kbd>Ctrl</kbd> <kbd>A</kbd> all LEDs", "<kbd>Del</kbd> back to effect"],
+    noGroups: "No groups yet. Devices in a group share one effect. Create one and drag devices onto it.",
+    noDevices: "No devices found yet. Use “Scan” to look for RGB hardware.",
+    oneDevice: "1 device",
+    ownEffect: "Own effect",
+    disconnected: "Disconnected",
+    brightness: "Brightness",
+    brightnessTip: "Brightness (double-click: 100%)",
+    roomLights: "Smart home & room lights",
+    allDevices: "All devices",
+    group: "Group",
+    device: "Device",
+    selection: "Selection",
+    withoutLumen: "Without Lumen",
+    offlineTitle: "Offline light",
+    fxTitle: "Effect",
+    catColor: "Basic",
+    catMotion: "Motion",
+    catReactive: "Reactive",
+    catSensors: "Sensors",
+    catAudio: "Audio",
+    direction: "Direction",
+    dirForward: "Left to right",
+    dirBackward: "Right to left",
+    dirVertical: "Bottom to top",
+    speed: "Speed",
+    source: "Effect source",
+    inheritFrom: "From",
+    editSource: "Edit effect of",
+    calibration: "Color calibration",
     settingsTitle: "Settings & Modules",
     close: "Close",
-    scenes: "Scenes (1-Click)",
+    scenes: "Scenes",
   },
   de: {
     profile: "Profil",
-    saveAs: "Speichern als…",
-    hwZones: "Hardware & Zonen",
+    saveAs: "Als neues Profil speichern…",
     global: "Global",
     offline: "Offline",
-    groups: "Zonen / Gruppen",
+    groups: "Gruppen",
     addGroup: "+ Gruppe",
     devices: "Geräte",
-    scan: "↻ Erkennen",
+    scan: "Erkennen",
     move: "Verschieben",
-    selectLeds: "LEDs auswählen",
+    selectLeds: "LEDs wählen",
     chassis: "Gehäuse",
-    snap: "Snap",
-    hoverTest: "Hover-Test",
-    hint: "Karten ziehen · Leertaste + Ziehen verschiebt · Mausrad zoomt · Rechtsklick für Menü · Klick auf LED wählt Farbe",
+    snap: "Raster",
+    hoverTest: "Blitz-Test",
+    hintMove: ["Karten ziehen zum Platzieren", "<kbd>Leertaste</kbd> + Ziehen verschiebt", "Mausrad zoomt", "Rechtsklick öffnet das Menü"],
+    hintSelect: ["Klick auf eine LED wählt ihre Farbe", "Ziehen wählt mehrere", "<kbd>Strg</kbd> <kbd>A</kbd> alle LEDs", "<kbd>Entf</kbd> zurück auf Effekt"],
+    noGroups: "Noch keine Gruppen. Geräte einer Gruppe teilen sich einen Effekt: Gruppe anlegen und Geräte daraufziehen.",
+    noDevices: "Noch keine Geräte gefunden. Über „Erkennen“ nach RGB-Hardware suchen.",
+    oneDevice: "1 Gerät",
+    ownEffect: "Eigener Effekt",
+    disconnected: "Getrennt",
+    brightness: "Helligkeit",
+    brightnessTip: "Helligkeit (Doppelklick: 100 %)",
+    roomLights: "Smart Home & Raumlicht",
+    allDevices: "Alle Geräte",
+    group: "Gruppe",
+    device: "Gerät",
+    selection: "Auswahl",
+    withoutLumen: "Wenn Lumen nicht läuft",
+    offlineTitle: "Offline-Licht",
+    fxTitle: "Effekt",
+    catColor: "Basis",
+    catMotion: "Bewegung",
+    catReactive: "Reaktiv",
+    catSensors: "Sensoren",
+    catAudio: "Audio",
+    direction: "Richtung",
+    dirForward: "Von links nach rechts",
+    dirBackward: "Von rechts nach links",
+    dirVertical: "Von unten nach oben",
+    speed: "Geschwindigkeit",
+    source: "Effekt-Quelle",
+    inheritFrom: "Von",
+    editSource: "Effekt bearbeiten:",
+    calibration: "Farbkalibrierung",
     settingsTitle: "Einstellungen & Module",
     close: "Schließen",
-    scenes: "Szenen (1-Klick)",
+    scenes: "Szenen",
   },
 };
 const tr = (k) => (I18N[uiLang] && I18N[uiLang][k]) || I18N.de[k] || k;
@@ -69,20 +127,22 @@ function applyLanguage() {
     if (el) el.textContent = txt;
   };
   setTxt(".toolbar-lbl", tr("profile"));
-  setTxt("#btn-save-profile", tr("saveAs"));
-  setTxt(".sidebar-left .panel-header span", tr("hwZones"));
+  const save = document.getElementById("btn-save-profile");
+  save.title = tr("saveAs");
+  save.setAttribute("aria-label", tr("saveAs"));
+  setTxt("#lbl-groups", tr("groups"));
+  setTxt("#lbl-devices", tr("devices"));
   setTxt("#btn-global-scope", tr("global"));
   setTxt("#btn-hardware-scope", tr("offline"));
   setTxt("#btn-add-group", tr("addGroup"));
-  setTxt("#btn-scan-hardware", tr("scan"));
-  setTxt("#mode-move", tr("move"));
-  setTxt("#mode-select", tr("selectLeds"));
+  setTxt("#btn-scan-hardware span", tr("scan"));
+  setTxt("#mode-move span", tr("move"));
+  setTxt("#mode-select span", tr("selectLeds"));
   setTxt("#btn-toggle-chassis", tr("chassis"));
   setTxt("#btn-toggle-snap", tr("snap"));
   setTxt("#btn-toggle-test", tr("hoverTest"));
-  setTxt("#viewport-hint", tr("hint"));
   setTxt("#settings-modal-title", tr("settingsTitle"));
-  setTxt("#settings-close", tr("close"));
+  showHint();
 }
 
 // Screen-Sync (Ambilight) ist unter Linux nicht verfügbar und wird dort ausgeblendet
@@ -141,6 +201,15 @@ const DEV_ICONS = {
   smarthome: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.2 1.4 1.3 2.4h5c.1-1 .6-1.8 1.3-2.4A6 6 0 0 0 12 3z"/></svg>`,
 };
 
+// Reihenfolge und Gruppierung der Effekt-Kacheln
+const FX_CATEGORIES = [
+  ["catColor", ["static", "gradient", "breathe", "off"]],
+  ["catMotion", ["rainbow", "comet", "fire", "aurora", "tetris", "tetris_fans"]],
+  ["catReactive", ["ambilight", "reactive"]],
+  ["catSensors", ["system", "temp", "cpu", "gpu", "ram"]],
+  ["catAudio", ["audio", "audio_pulse", "audio_vu"]],
+];
+
 let devices = [];
 let store = null;
 let latestPreview = null;
@@ -187,18 +256,180 @@ let deviceRects = [];
 let roomNodeRects = [];
 let dragState = null;
 
+// --- UI-Bausteine ---
+
+const icon = (d, size = 16) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  pen: '<path d="M4 20l1-4L16.5 4.5l3 3L8 19z"/><path d="M14 7l3 3"/>',
+  trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.7L16 9.5"/>',
+  alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.2"/>',
+  right: '<path d="M4 12h16M14 6l6 6-6 6"/>',
+  left: '<path d="M20 12H4M10 6l-6 6 6 6"/>',
+  up: '<path d="M12 20V4M6 10l6-6 6 6"/>',
+  general: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  modules: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M16.5 13.5v6M13.5 16.5h6"/>',
+  automation: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
+  smarthome: '<path d="M4 11 12 4l8 7v9H4z"/><path d="M12 11.5v5M9.5 14h5"/>',
+  nanoleaf: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><path d="M12 12v9M12 12l7.8-4.5M12 12 4.2 7.5"/>',
+  plugins: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
+  about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.2"/>',
+  cooling: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/><path d="M9 14.500a3 3 0 0 0 3 3"/>',
+  boardfans: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M12 10c0-3 2-5 4-4.500M14 12c3 0 5 2 4.500 4M12 14c0 3-2 5-4 4.500M10 12c-3 0-5-2-4.500-4"/>',
+};
+
+const fxMeta = (id) => EFFECTS.find((e) => e.id === id) || EFFECTS[0];
+
+// Vorschau eines Effekts mit den tatsächlich eingestellten Farben
+function effectCss(eff) {
+  const c = `#${(eff.color || "00E5FF").replace("#", "")}`;
+  switch (eff.effect) {
+    case "static": return c;
+    case "gradient": {
+      const stops = (eff.gradient_stops || []).map((s) => `#${String(s).replace("#", "")}`);
+      return stops.length > 1 ? `linear-gradient(90deg, ${stops.join(", ")})` : c;
+    }
+    case "breathe":
+    case "reactive":
+    case "audio_pulse": return `radial-gradient(circle, ${c}, #12151f 85%)`;
+    case "comet": return `linear-gradient(90deg, #12151f 15%, ${c} 82%, #ffffff)`;
+    default: return fxMeta(eff.effect).grad;
+  }
+}
+
+// Segmentierte Auswahl: options = [[wert, html, tooltip]]
+function buildSegmented(options, value, onChange) {
+  const el = document.createElement("div");
+  el.className = "segmented";
+  for (const [val, inner, tip] of options) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.innerHTML = inner;
+    if (tip) { b.title = tip; b.setAttribute("aria-label", tip); }
+    b.classList.toggle("active", val === value);
+    b.setAttribute("aria-pressed", String(val === value));
+    b.onclick = () => {
+      if (b.classList.contains("active")) return;
+      for (const o of el.children) {
+        o.classList.toggle("active", o === b);
+        o.setAttribute("aria-pressed", String(o === b));
+      }
+      onChange(val);
+    };
+    el.appendChild(b);
+  }
+  return el;
+}
+
+// Gefüllter Anteil der Schieberegler (--p in %)
+function syncRange(r) {
+  const min = Number(r.min || 0), max = Number(r.max || 100);
+  r.style.setProperty("--p", max > min ? (((Number(r.value) - min) / (max - min)) * 100).toFixed(1) : "0");
+}
+
+function initRangeFill() {
+  const all = (root) => root.querySelectorAll('input[type="range"]').forEach(syncRange);
+  document.addEventListener("input", (e) => { if (e.target.type === "range") syncRange(e.target); }, true);
+  document.addEventListener("dblclick", (e) => { if (e.target.type === "range") setTimeout(() => syncRange(e.target), 0); }, true);
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) all(n);
+  }).observe(document.body, { childList: true, subtree: true });
+  all(document);
+}
+
+// Karten per Tastatur bedienbar machen (Enter; die Leertaste verschiebt die 2D-Ansicht)
+function makeCardFocusable(card) {
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target === card) card.click();
+  });
+}
+
+// Aktuelle Gerätefarbe als "r, g, b"; dunkle Farben werden angehoben, damit das Symbol lesbar bleibt
+const liveColors = new Map();
+
+function liveRgb(r, g, b) {
+  if (r + g + b <= 18) return "";
+  const k = Math.max(1, 200 / Math.max(r, g, b));
+  return [r, g, b].map((v) => Math.min(255, Math.round(v * k * 0.84 + 41))).join(", ");
+}
+
+function applyLive(chip, key) {
+  const card = chip.closest(".dev-card");
+  const rgb = liveColors.get(key) || "";
+  if (!card || card.dataset.liveRgb === rgb) return;
+  card.dataset.liveRgb = rgb;
+  card.classList.toggle("lit", rgb !== "");
+  if (rgb) card.style.setProperty("--live", rgb);
+}
+
+// Farbstreifen im Inspector: LEDs der aktuellen Auswahl von links nach rechts
+function updateFxLive() {
+  const el = document.getElementById("fx-live");
+  const buf = latestPreview?.rgb;
+  if (!el || !buf) return;
+  const prof = activeProfile();
+  const inScope = (id) => {
+    const cfg = deviceConfig(id);
+    if (scope.kind === "global") return !cfg.group && !cfg.override_effect;
+    if (scope.kind === "group") return cfg.group === scope.name && !cfg.override_effect;
+    return id === scope.id;
+  };
+  const leds = [];
+  for (const rect of deviceRects) {
+    const dev = devices.find((d) => d.id === rect.id);
+    if (!dev?.connected || dev.slot_index == null || !inScope(dev.id) || prof.devices[dev.id]?.enabled === false) continue;
+    for (const l of rect.leds) {
+      const o = (dev.rgb_base || 0) + l.idx * 3;
+      if (o + 2 < buf.length) leds.push([l.cx, buf[o], buf[o + 1], buf[o + 2]]);
+    }
+  }
+  let css = "";
+  if (leds.length) {
+    leds.sort((a, b) => a[0] - b[0]);
+    const n = Math.min(20, leds.length);
+    const cols = [];
+    for (let i = 0; i < n; i++) {
+      const part = leds.slice(Math.floor((i * leds.length) / n), Math.floor(((i + 1) * leds.length) / n));
+      const avg = (k) => Math.round(part.reduce((s, p) => s + p[k], 0) / part.length);
+      cols.push(`rgb(${avg(1)},${avg(2)},${avg(3)})`);
+    }
+    css = cols.length > 1 ? `linear-gradient(90deg, ${cols.join(", ")})` : cols[0];
+  }
+  css = css || el.dataset.fallback;
+  if (el.dataset.css !== css) {
+    el.dataset.css = css;
+    el.style.background = css;
+  }
+}
+
+// Bedienhilfe der 2D-Ansicht: passt zum Modus und blendet sich nach einer Weile aus
+let hintTimer = null;
+
+function showHint(ms = 9000) {
+  const el = document.getElementById("viewport-hint");
+  if (!el) return;
+  el.innerHTML = tr(interactionMode === "select" ? "hintSelect" : "hintMove").map((t) => `<span>${t}</span>`).join("");
+  el.classList.remove("away");
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => el.classList.add("away"), ms);
+}
+
 function toast(text, kind = "ok") {
   const host = document.getElementById("toast-container");
   if (!host) return;
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
-  el.textContent = text;
+  el.setAttribute("role", kind === "err" ? "alert" : "status");
+  el.innerHTML = `${icon(kind === "err" ? ICONS.alert : ICONS.check, 18)}<span>${escHtml(text)}</span>`;
   host.appendChild(el);
   setTimeout(() => {
     el.style.opacity = "0";
     el.style.transition = "opacity 0.2s ease";
     setTimeout(() => el.remove(), 220);
-  }, 2600);
+  }, kind === "err" ? 5200 : 2600);
 }
 
 function updateUndoButtons() {
@@ -453,15 +684,16 @@ function renderSidebarLeft() {
   const prof = activeProfile();
   document.getElementById("btn-global-scope").classList.toggle("active", scope.kind === "global");
   document.getElementById("btn-hardware-scope").classList.toggle("active", scope.kind === "hardware");
+  const focused = document.activeElement?.closest?.(".sidebar-left") ? { ...document.activeElement.dataset } : {};
+  const ledTxt = (n) => `${n} LED${n === 1 ? "" : "s"}`;
 
   const groupList = document.getElementById("group-list");
   groupList.innerHTML = "";
   const groupNames = Object.keys(prof.groups);
   if (groupNames.length === 0) {
     const empty = document.createElement("div");
-    empty.style.color = "var(--dim)";
-    empty.style.fontSize = "11.5px";
-    empty.textContent = "Keine Gruppen angelegt";
+    empty.className = "empty-note";
+    empty.textContent = tr("noGroups");
     groupList.appendChild(empty);
   } else {
     const allRoomNodes = getRoomNodes();
@@ -469,20 +701,29 @@ function renderSidebarLeft() {
       const card = document.createElement("div");
       card.className = "group-card" + (scope.kind === "group" && scope.name === gname ? " selected" : "");
       card.dataset.groupName = gname;
+      makeCardFocusable(card);
       const hwMembers = devices.filter((d) => (prof.devices[d.id]?.group || "") === gname).length;
       const roomMembers = allRoomNodes.filter((n) => (n.group || "") === gname).length;
       const members = hwMembers + roomMembers;
       const audioExcl = (prof.audio_excluded_groups || []).includes(gname);
+      const geff = prof.groups[gname];
 
-      const left = document.createElement("div");
-      left.innerHTML = `<div style="font-weight:500">${escHtml(gname)}</div><div style="color:var(--dim);font-size:10.5px">${members} Geräte${audioExcl ? " · Audio aus" : ""}</div>`;
+      const swatch = document.createElement("span");
+      swatch.className = "group-swatch";
+      swatch.style.background = effectCss(geff).replace("90deg", "180deg");
+
+      const info = document.createElement("div");
+      info.className = "dev-info";
+      const count = members === 1 ? tr("oneDevice") : `${members} ${tr("devices")}`;
+      info.innerHTML = `<div class="dev-name">${escHtml(gname)}</div><div class="dev-meta"><span>${escHtml(count)} · ${escHtml(fxMeta(geff.effect).label)}${audioExcl ? " · Audio aus" : ""}</span></div>`;
 
       const acts = document.createElement("div");
       acts.className = "group-actions";
       const btnRen = document.createElement("button");
       btnRen.className = "btn btn-icon btn-ghost";
       btnRen.title = "Gruppe umbenennen";
-      btnRen.textContent = "✎";
+      btnRen.setAttribute("aria-label", btnRen.title);
+      btnRen.innerHTML = icon(ICONS.pen, 14);
       btnRen.onclick = async (e) => {
         e.stopPropagation();
         const next = await openModal("Gruppe umbenennen", gname);
@@ -498,18 +739,20 @@ function renderSidebarLeft() {
         }
       };
       const btnDel = document.createElement("button");
-      btnDel.className = "btn btn-icon btn-ghost";
+      btnDel.className = "btn btn-icon btn-ghost btn-del";
       btnDel.title = "Gruppe löschen";
-      btnDel.textContent = "✕";
+      btnDel.setAttribute("aria-label", btnDel.title);
+      btnDel.innerHTML = icon(ICONS.trash, 14);
       btnDel.onclick = async (e) => {
         e.stopPropagation();
+        if (!(await confirmModal("Gruppe löschen?", `„${gname}“ wird gelöscht. Die Geräte darin folgen danach wieder dem globalen Effekt.`, "Löschen"))) return;
         store = await invoke("delete_group", { name: gname });
         if (scope.kind === "group" && scope.name === gname) scope = { kind: "global" };
         renderAll();
         toast(`Gruppe "${gname}" gelöscht`);
       };
       acts.append(btnRen, btnDel);
-      card.append(left, acts);
+      card.append(swatch, info, acts);
       card.onclick = () => {
         selectedDeviceIds.clear();
         scope = { kind: "group", name: gname };
@@ -519,48 +762,70 @@ function renderSidebarLeft() {
     }
   }
 
+  // Gemeinsamer Kartenkopf: leuchtendes Symbol (zugleich Ziehgriff), Name, Metazeile, Schalter
+  const buildCard = ({ key, group, iconSvg, label, meta, selected, enabled, missing, dotAttr, swTitle, onToggle }) => {
+    const card = document.createElement("div");
+    card.className = `dev-card${selected ? " selected" : ""}${enabled ? "" : " off"}${missing ? " missing" : ""}`;
+    card.dataset.orderGroup = group;
+    card.dataset.orderKey = key;
+    makeCardFocusable(card);
+
+    const row = document.createElement("div");
+    row.className = "dev-row";
+    row.innerHTML =
+      `<span class="dev-chip" ${dotAttr}="${escHtml(key)}">${iconSvg}<span class="drag-handle" title="Ziehen zum Sortieren">${DRAG_GRIP_SVG}</span></span>` +
+      `<div class="dev-info"><div class="dev-name" title="${escHtml(label)}">${escHtml(label)}</div><div class="dev-meta">${meta}</div></div>`;
+
+    const sw = document.createElement("label");
+    sw.className = "switch";
+    sw.title = swTitle;
+    sw.dataset.swKey = key;
+    sw.onclick = (e) => e.stopPropagation();
+    const toggle = document.createElement("input");
+    toggle.type = "checkbox";
+    toggle.checked = enabled;
+    toggle.setAttribute("aria-label", `${label}: ${swTitle}`);
+    toggle.onchange = () => onToggle(toggle.checked);
+    const track = document.createElement("span");
+    track.className = "switch-track";
+    sw.append(toggle, track);
+    row.append(sw);
+    card.append(row);
+    applyLive(row.querySelector(".dev-chip"), key);
+    return card;
+  };
+
   const devList = document.getElementById("device-list");
   devList.innerHTML = "";
+  if (!devices.length) {
+    const empty = document.createElement("div");
+    empty.className = "empty-note";
+    empty.textContent = tr("noDevices");
+    devList.appendChild(empty);
+  }
   for (const dev of getOrderedDevices()) {
     const cfg = deviceConfig(dev.id);
     const isSel =
       selectedDeviceIds.has(dev.id) ||
       ((scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id);
-    const card = document.createElement("div");
-    card.className = "dev-card" + (isSel ? " selected" : "");
-    card.dataset.orderGroup = "hardware";
-    card.dataset.orderKey = dev.id;
-
-    const row = document.createElement("div");
-    row.className = "dev-row";
-    const title = document.createElement("div");
-    title.className = "dev-title";
-    const iconSvg = DEV_ICONS[dev.hw_id] || DEV_ICONS.board;
-    title.innerHTML = `<span class="drag-handle" title="Ziehen zum Sortieren">${DRAG_GRIP_SVG}</span><span class="dev-icon">${iconSvg}</span><span class="status-dot ${dev.connected ? "online" : ""}" data-hw-dot="${escHtml(dev.id)}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(dev.label)}</span>`;
-
-    const sw = document.createElement("label");
-    sw.className = "switch";
-    sw.title = "Gerät an/aus";
-    sw.dataset.swKey = dev.id;
-    sw.onclick = (e) => e.stopPropagation();
-    const toggle = document.createElement("input");
-    toggle.type = "checkbox";
-    toggle.checked = cfg.enabled;
-    toggle.onchange = async () => {
-      pushUndoSnapshot(activeProfile());
-      store = await invoke("set_device_settings", { deviceId: dev.id, enabled: toggle.checked });
-      renderSidebarLeft();
-    };
-    const track = document.createElement("span");
-    track.className = "switch-track";
-    sw.append(toggle, track);
-    row.append(title, sw);
-
-    const meta = document.createElement("div");
-    meta.className = "dev-meta";
-    const statusTxt = dev.connected ? "Verbunden" : "Getrennt";
-    const grpLabel = cfg.group ? `Gruppe: ${cfg.group}` : cfg.override_effect ? "Eigener Effekt" : "Global";
-    meta.innerHTML = `<span>${statusTxt} · ${dev.led_count} LEDs</span><span>${escHtml(grpLabel)}</span>`;
+    const source = cfg.override_effect ? tr("ownEffect") : cfg.group || "Global";
+    const card = buildCard({
+      key: dev.id,
+      group: "hardware",
+      iconSvg: DEV_ICONS[dev.hw_id] || DEV_ICONS.board,
+      label: dev.label,
+      meta: (dev.connected ? `<span>${ledTxt(dev.led_count)}</span>` : `<span class="warn">${escHtml(tr("disconnected"))}</span>`) + `<span>· ${escHtml(source)}</span>`,
+      selected: isSel,
+      enabled: cfg.enabled,
+      missing: !dev.connected,
+      dotAttr: "data-hw-dot",
+      swTitle: "Gerät an/aus",
+      onToggle: async (on) => {
+        pushUndoSnapshot(activeProfile());
+        store = await invoke("set_device_settings", { deviceId: dev.id, enabled: on });
+        renderSidebarLeft();
+      },
+    });
 
     const ctrl = document.createElement("div");
     ctrl.className = "dev-controls";
@@ -569,6 +834,8 @@ function renderSidebarLeft() {
     slider.min = 0;
     slider.max = 255;
     slider.value = cfg.brightness;
+    slider.title = tr("brightnessTip");
+    slider.setAttribute("aria-label", `${dev.label}: ${tr("brightness")}`);
     slider.onclick = (e) => e.stopPropagation();
     slider.ondblclick = async (e) => {
       e.stopPropagation();
@@ -579,10 +846,6 @@ function renderSidebarLeft() {
     };
     const valLbl = document.createElement("span");
     valLbl.className = "mono";
-    valLbl.style.fontSize = "11px";
-    valLbl.style.color = "var(--muted)";
-    valLbl.style.width = "34px";
-    valLbl.style.textAlign = "right";
     valLbl.textContent = `${Math.round((cfg.brightness / 255) * 100)}%`;
     slider.oninput = () => {
       scheduleUndoSnapshot();
@@ -590,8 +853,8 @@ function renderSidebarLeft() {
       invoke("set_device_settings", { deviceId: dev.id, brightness: Number(slider.value) }).then((s) => (store = s));
     };
     ctrl.append(slider, valLbl);
+    card.append(ctrl);
 
-    card.append(row, meta, ctrl);
     card.onclick = (e) => {
       if (e.shiftKey && lastClickedDeviceId) {
         const ordered = getOrderedDevices().map((d) => d.id);
@@ -629,52 +892,34 @@ function renderSidebarLeft() {
   if (roomNodes.length > 0) {
     const shHead = document.createElement("div");
     shHead.className = "section-head";
-    shHead.style.marginTop = "6px";
-    shHead.innerHTML = `<span>Smart Home &amp; Raumlicht</span>`;
+    shHead.style.marginTop = "8px";
+    shHead.innerHTML = `<span>${escHtml(tr("roomLights"))}</span>`;
     devList.appendChild(shHead);
 
     for (const node of roomNodes) {
-      const isSel = scope.kind === "smarthome" && scope.nodeType === node.nodeType && scope.index === node.index;
-      const card = document.createElement("div");
-      card.className = "dev-card" + (isSel ? " selected" : "");
-      card.dataset.orderGroup = "room";
-      card.dataset.orderKey = node.previewKey;
-
-      const row = document.createElement("div");
-      row.className = "dev-row";
-      const title = document.createElement("div");
-      title.className = "dev-title";
-      title.innerHTML = `<span class="drag-handle" title="Ziehen zum Sortieren">${DRAG_GRIP_SVG}</span><span class="dev-icon">${DEV_ICONS.smarthome}</span><span class="status-dot ${node.enabled ? "online" : ""}" data-room-dot="${escHtml(node.previewKey)}"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(node.label)}</span>`;
-
-      const sw = document.createElement("label");
-      sw.className = "switch";
-      sw.title = "Leuchte an/aus";
-      sw.dataset.swKey = node.previewKey;
-      sw.onclick = (e) => e.stopPropagation();
-      const toggle = document.createElement("input");
-      toggle.type = "checkbox";
-      toggle.checked = node.enabled;
-      toggle.onchange = async () => {
-        node.raw.enabled = toggle.checked;
-        await saveRoomTarget(node.nodeType);
-        renderSidebarLeft();
-        if (scope.kind === "smarthome" && scope.nodeType === node.nodeType && scope.index === node.index) {
-          renderInspector();
-        }
-      };
-      const track = document.createElement("span");
-      track.className = "switch-track";
-      sw.append(toggle, track);
-      row.append(title, sw);
-
-      const meta = document.createElement("div");
-      meta.className = "dev-meta";
       const px = Math.round(node.sample_pos[0] * 100);
       const py = Math.round(node.sample_pos[1] * 100);
-      const rightTxt = node.group ? `Gruppe: ${escHtml(node.group)}` : `${px}% · ${py}%`;
-      meta.innerHTML = `<span>${escHtml(node.badge)}</span><span class="mono" data-room-pos="${escHtml(node.previewKey)}">${rightTxt}</span>`;
-
-      card.append(row, meta);
+      const rightTxt = node.group ? escHtml(node.group) : `${px}% · ${py}%`;
+      const card = buildCard({
+        key: node.previewKey,
+        group: "room",
+        iconSvg: DEV_ICONS.smarthome,
+        label: node.label,
+        meta: `<span>${escHtml(node.badge)} ·</span><span data-room-pos="${escHtml(node.previewKey)}">${rightTxt}</span>`,
+        selected: scope.kind === "smarthome" && scope.nodeType === node.nodeType && scope.index === node.index,
+        enabled: Boolean(node.enabled),
+        missing: false,
+        dotAttr: "data-room-dot",
+        swTitle: "Leuchte an/aus",
+        onToggle: async (on) => {
+          node.raw.enabled = on;
+          await saveRoomTarget(node.nodeType);
+          renderSidebarLeft();
+          if (scope.kind === "smarthome" && scope.nodeType === node.nodeType && scope.index === node.index) {
+            renderInspector();
+          }
+        },
+      });
       card.onclick = () => {
         scope = { kind: "smarthome", nodeType: node.nodeType, index: node.index };
         renderAll();
@@ -682,6 +927,12 @@ function renderSidebarLeft() {
       devList.appendChild(card);
     }
   }
+
+  // Tastaturfokus nach dem Neuaufbau zurückgeben
+  const back = focused.orderKey
+    ? `[data-order-key="${CSS.escape(focused.orderKey)}"]`
+    : focused.groupName ? `[data-group-name="${CSS.escape(focused.groupName)}"]` : null;
+  if (back) document.querySelector(`.sidebar-left ${back}`)?.focus({ preventScroll: true });
 }
 
 function buildHardwareEditor(cfg, swatches, supportsAnim, onChange) {
@@ -753,8 +1004,8 @@ function buildHardwareEditor(cfg, swatches, supportsAnim, onChange) {
   return wrapEl;
 }
 
-function renderHardwareInspector(title, body, prof) {
-  title.textContent = "Inspector · Ohne Programm (Offline)";
+function renderHardwareInspector(body, prof) {
+  setInspHead(tr("withoutLumen"), tr("offlineTitle"));
   const hw = structuredClone(store.hardware || {
     apply_on_exit: true,
     global: { mode: "static", color: "006EFF", speed: 1, brightness: 120 },
@@ -831,9 +1082,7 @@ function renderHardwareInspector(title, body, prof) {
 
   const ovHead = document.createElement("div");
   ovHead.className = "section-head";
-  ovHead.style.borderTop = "1px solid var(--border)";
-  ovHead.style.paddingTop = "10px";
-  ovHead.textContent = "Geräte-Ausnahmen (optional)";
+  ovHead.textContent = "Ausnahmen je Gerät";
   body.appendChild(ovHead);
 
   for (const devInfo of HW_DEVICES) {
@@ -854,8 +1103,8 @@ function renderHardwareInspector(title, body, prof) {
 
     const chkLbl = document.createElement("label");
     chkLbl.className = "toggle-chip";
-    chkLbl.style.padding = "2px 7px";
-    chkLbl.style.fontSize = "11px";
+    chkLbl.style.padding = "3px 8px";
+    chkLbl.style.fontSize = "12px";
     const chk = document.createElement("input");
     chk.type = "checkbox";
     chk.checked = hasOv;
@@ -887,18 +1136,18 @@ function renderHardwareInspector(title, body, prof) {
   }
 }
 
-function renderRoomNodeInspector(title, body) {
+function renderRoomNodeInspector(body) {
   const node = getRoomNodes().find((n) => n.nodeType === scope.nodeType && n.index === scope.index);
   if (!node) {
     scope = { kind: "global" };
     renderInspector();
     return;
   }
-  title.textContent = `Inspector · ${node.label}`;
+  setInspHead(node.badge, node.label);
 
   const info = document.createElement("div");
   info.className = "hint-box";
-  info.innerHTML = `<b>${escHtml(node.badge)}</b> · <span class="mono">${escHtml(node.sub)}</span>`;
+  info.innerHTML = `<span class="mono">${escHtml(node.sub)}</span>`;
   body.appendChild(info);
 
   const enToggle = document.createElement("label");
@@ -958,7 +1207,7 @@ function renderRoomNodeInspector(title, body) {
   const nodeAnchorCur = getNodeAnchor(node);
   const posGroup = document.createElement("div");
   posGroup.className = "settings-group";
-  posGroup.innerHTML = `<div class="settings-group-title">Position in der 2D-Ansicht (Sample-Punkt)</div>`;
+  posGroup.innerHTML = `<div class="settings-group-title">Position in der 2D-Ansicht</div>`;
   const anchorField = document.createElement("div");
   anchorField.className = "field";
   anchorField.innerHTML = `<label><span>Verankert an (wandert mit)</span></label>`;
@@ -1056,26 +1305,89 @@ function renderRoomNodeInspector(title, body) {
   body.appendChild(btnBack);
 }
 
+let lastInspKey = "";
+
+function setInspHead(kicker, name) {
+  document.getElementById("inspector-kicker").textContent = kicker;
+  const t = document.getElementById("inspector-title");
+  t.textContent = name;
+  t.title = name;
+}
+
+// Neu zeichnen, ohne die Scrollposition zu verlieren, solange dieselbe Auswahl offen ist
 function renderInspector() {
-  const title = document.getElementById("inspector-title");
+  const body = document.getElementById("inspector-body");
+  const key = [scope.kind, scope.name, scope.id, scope.nodeType, scope.index].join("|");
+  const same = key === lastInspKey;
+  const top = same ? body.scrollTop : 0;
+  const openFolds = same ? new Set([...body.querySelectorAll("details[open]")].map((d) => d.dataset.fold)) : new Set();
+  lastInspKey = key;
+  renderInspectorContent();
+  for (const d of body.querySelectorAll("details")) d.open = openFolds.has(d.dataset.fold);
+  body.scrollTop = top;
+  body.classList.remove("enter");
+  if (!same) {
+    void body.offsetWidth;
+    body.classList.add("enter");
+    if (scope.kind === "device") document.querySelector(".dev-card.selected")?.scrollIntoView({ block: "nearest" });
+  }
+  updateFxLive();
+}
+
+// Bühne oben im Inspector: Live-Farben, Effektname und (optional) Helligkeit
+function buildHero(eff, sub, extra) {
+  const meta = fxMeta(eff.effect);
+  const el = document.createElement("div");
+  el.className = "fx-hero";
+  const live = document.createElement("div");
+  live.className = "fx-live";
+  live.id = "fx-live";
+  live.dataset.fallback = effectCss(eff);
+  live.style.background = live.dataset.fallback;
+  const inner = document.createElement("div");
+  inner.className = "fx-hero-body";
+  inner.innerHTML = `<div><div class="fx-hero-name">${escHtml(meta.label)}</div><div class="fx-hero-sub">${escHtml(sub || meta.sub)}</div></div>`;
+  if (extra) inner.appendChild(extra);
+  el.append(live, inner);
+  return el;
+}
+
+function buildGroupSelect(current, onPick, firstOptions) {
+  const field = document.createElement("div");
+  field.className = "field";
+  field.innerHTML = `<label><span>${escHtml(tr("group"))}</span></label>`;
+  const sel = document.createElement("select");
+  for (const [val, lbl] of [...firstOptions, ...Object.keys(activeProfile().groups).map((g) => [g, g])]) {
+    const o = document.createElement("option");
+    o.value = val;
+    o.textContent = lbl;
+    if (val === current) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.onchange = () => onPick(sel.value);
+  field.appendChild(sel);
+  return field;
+}
+
+function renderInspectorContent() {
   const body = document.getElementById("inspector-body");
   body.innerHTML = "";
   const prof = activeProfile();
 
   if (scope.kind === "hardware") {
-    renderHardwareInspector(title, body, prof);
+    renderHardwareInspector(body, prof);
     return;
   }
 
   if (scope.kind === "smarthome") {
-    renderRoomNodeInspector(title, body);
+    renderRoomNodeInspector(body);
     return;
   }
 
   if (scope.kind === "leds") {
     const dev = devices.find((d) => d.id === scope.id);
     const indices = Array.from(scope.indices).sort((a, b) => a - b);
-    title.textContent = `Inspector · ${indices.length} LEDs`;
+    setInspHead(dev.label, indices.length === 1 ? "1 LED" : `${indices.length} LEDs`);
 
     const info = document.createElement("div");
     info.className = "hint-box";
@@ -1154,11 +1466,11 @@ function renderInspector() {
       renderInspector();
       return;
     }
-    title.textContent = `Inspector · ${ids.length} Geräte`;
+    setInspHead(tr("selection"), `${ids.length} ${tr("devices")}`);
     const names = ids.map((id) => devices.find((d) => d.id === id)?.label || id);
     const info = document.createElement("div");
     info.className = "hint-box";
-    info.innerHTML = `<b>${ids.length} Geräte markiert:</b><br>${names.map(escHtml).join(" · ")}`;
+    info.innerHTML = names.map(escHtml).join(" · ");
     body.appendChild(info);
 
     const enRow = document.createElement("div");
@@ -1241,15 +1553,16 @@ function renderInspector() {
 
   let eff;
   let onSaveEffect;
+  const tail = [];
 
   if (scope.kind === "global") {
-    title.textContent = "Inspector · Global";
+    setInspHead(tr("allDevices"), "Global");
     eff = { ...prof.global };
     onSaveEffect = async (next) => {
       store = await invoke("set_global_effect", { effect: next });
     };
   } else if (scope.kind === "group") {
-    title.textContent = `Inspector · Gruppe "${scope.name}"`;
+    setInspHead(tr("group"), scope.name);
     eff = { ...(prof.groups[scope.name] || prof.global) };
     onSaveEffect = async (next) => {
       store = await invoke("set_group_effect", { group: scope.name, effect: next });
@@ -1265,71 +1578,61 @@ function renderInspector() {
       renderSidebarLeft();
     };
     audioExclToggle.append(audioExclChk, document.createTextNode("Vom Audio-Visualizer ausklammern"));
-    body.appendChild(audioExclToggle);
+    tail.push(audioExclToggle);
   } else {
     const dev = devices.find((d) => d.id === scope.id);
     const dcfg = deviceConfig(dev.id);
-    title.textContent = `Inspector · ${dev.label}`;
+    setInspHead(tr("device"), dev.label);
 
-    // Gruppe zuweisen
-    const grpField = document.createElement("div");
-    grpField.className = "field";
-    grpField.innerHTML = `<label><span>Gruppe / Zone</span></label>`;
-    const grpSel = document.createElement("select");
-    const optNone = document.createElement("option");
-    optNone.value = "";
-    optNone.textContent = "Keine (Global)";
-    grpSel.appendChild(optNone);
-    for (const g of Object.keys(prof.groups)) {
-      const opt = document.createElement("option");
-      opt.value = g;
-      opt.textContent = g;
-      if (dcfg.group === g) opt.selected = true;
-      grpSel.appendChild(opt);
-    }
-    grpSel.onchange = async () => {
-      pushUndoSnapshot(activeProfile());
-      store = await invoke("set_device_settings", { deviceId: dev.id, group: grpSel.value });
-      renderSidebarLeft();
-    };
-    grpField.appendChild(grpSel);
-    body.appendChild(grpField);
+    const srcName = dcfg.group && prof.groups[dcfg.group] ? dcfg.group : "Global";
+    const inherited = srcName === "Global" ? prof.global : prof.groups[srcName];
 
-    // Override Toggle
-    const ovToggle = document.createElement("label");
-    ovToggle.className = "toggle-chip";
-    const ovChk = document.createElement("input");
-    ovChk.type = "checkbox";
-    ovChk.checked = dcfg.override_effect !== null;
-    ovChk.onchange = async () => {
-      pushUndoSnapshot(activeProfile());
-      const ov = ovChk.checked ? { ...prof.global } : null;
-      store = await invoke("set_device_settings", {
-        deviceId: dev.id,
-        overrideEffect: ov,
-        clearOverride: ov === null,
-      });
-      renderAll();
-    };
-    ovToggle.append(ovChk, document.createTextNode("Eigener Geräte-Effekt (Override)"));
-    body.appendChild(ovToggle);
+    const srcCard = document.createElement("div");
+    srcCard.className = "field";
+    srcCard.innerHTML = `<span class="field-label">${escHtml(tr("source"))}</span>`;
+    srcCard.appendChild(
+      buildSegmented(
+        [
+          ["inherit", `<span style="overflow:hidden;text-overflow:ellipsis">${escHtml(`${tr("inheritFrom")} „${srcName}“`)}</span>`],
+          ["own", escHtml(tr("ownEffect"))],
+        ],
+        dcfg.override_effect ? "own" : "inherit",
+        async (val) => {
+          pushUndoSnapshot(activeProfile());
+          const ov = val === "own" ? structuredClone(inherited) : null;
+          store = await invoke("set_device_settings", { deviceId: dev.id, overrideEffect: ov, clearOverride: ov === null });
+          renderAll();
+        }
+      )
+    );
+    body.appendChild(srcCard);
+
+    body.appendChild(
+      buildGroupSelect(dcfg.group || "", async (g) => {
+        pushUndoSnapshot(activeProfile());
+        store = await invoke("set_device_settings", { deviceId: dev.id, group: g });
+        renderAll();
+      }, [["", "Keine (Global)"]])
+    );
 
     const devQuick = document.createElement("div");
     devQuick.className = "action-row";
-    const btnSelAll = document.createElement("button");
-    btnSelAll.className = "btn btn-sm";
-    btnSelAll.textContent = `Alle ${dev.led_count} LEDs wählen`;
-    btnSelAll.onclick = () => {
-      scope = { kind: "leds", id: dev.id, indices: new Set(Array.from({ length: dev.led_count }, (_, i) => i)) };
-      renderAll();
-    };
-    devQuick.appendChild(btnSelAll);
+    if (dev.led_count > 1) {
+      const btnSelAll = document.createElement("button");
+      btnSelAll.className = "btn btn-sm";
+      btnSelAll.textContent = `Alle ${dev.led_count} LEDs wählen`;
+      btnSelAll.onclick = () => {
+        scope = { kind: "leds", id: dev.id, indices: new Set(Array.from({ length: dev.led_count }, (_, i) => i)) };
+        renderAll();
+      };
+      devQuick.appendChild(btnSelAll);
+    }
 
     const ovKeys = Object.keys(dcfg.led_overrides || {});
     if (ovKeys.length > 0) {
       const clearLeds = document.createElement("button");
       clearLeds.className = "btn btn-sm";
-      clearLeds.textContent = `${ovKeys.length} Overrides löschen`;
+      clearLeds.textContent = ovKeys.length === 1 ? "1 LED-Farbe zurücksetzen" : `${ovKeys.length} LED-Farben zurücksetzen`;
       clearLeds.onclick = async () => {
         pushUndoSnapshot(activeProfile());
         store = await invoke("clear_all_led_overrides", { deviceId: dev.id });
@@ -1337,12 +1640,15 @@ function renderInspector() {
       };
       devQuick.appendChild(clearLeds);
     }
-    body.appendChild(devQuick);
 
-    // Geräte-Farbkalibrierung (Gamma + Weißabgleich)
+    // Farbkalibrierung (Gamma + Weißabgleich): selten gebraucht, daher eingeklappt
+    const fold = document.createElement("details");
+    fold.className = "fold";
+    fold.dataset.fold = "calibration";
+    fold.innerHTML = `<summary>${escHtml(tr("calibration"))}</summary>`;
     const calGroup = document.createElement("div");
-    calGroup.className = "settings-group";
-    calGroup.innerHTML = `<div class="settings-group-title">Farbkalibrierung</div>`;
+    calGroup.className = "fold-body";
+    fold.appendChild(calGroup);
     calGroup.appendChild(
       buildSlider("Gamma", dcfg.gamma ?? 1.0, 0.5, 2.6, 0.05, (v) => v.toFixed(2), async (v) => {
         scheduleUndoSnapshot();
@@ -1352,7 +1658,7 @@ function renderInspector() {
     const wb = dcfg.white_balance || [255, 255, 255];
     const wbField = document.createElement("div");
     wbField.className = "field";
-    wbField.innerHTML = `<label><span>Weißabgleich (R / G / B)</span><button class="btn btn-xs" id="wb-reset">Reset</button></label>`;
+    wbField.innerHTML = `<label><span>Weißabgleich (R / G / B)</span><button class="btn btn-xs" id="wb-reset">Zurücksetzen</button></label>`;
     const wbRow = document.createElement("div");
     wbRow.className = "action-row";
     [0, 1, 2].forEach((ch) => {
@@ -1361,7 +1667,9 @@ function renderInspector() {
       inp.min = 80;
       inp.max = 255;
       inp.value = wb[ch];
-      inp.style.flex = "1";
+      inp.style.flex = "1 1 60px";
+      inp.style.width = "60px";
+      inp.className = ["wb-r", "wb-g", "wb-b"][ch];
       inp.title = ["Rot", "Grün", "Blau"][ch];
       inp.oninput = () => {
         wb[ch] = Number(inp.value);
@@ -1377,17 +1685,23 @@ function renderInspector() {
       renderInspector();
     };
     calGroup.appendChild(wbField);
-    body.appendChild(calGroup);
 
     if (!dcfg.override_effect) {
-      const hint = document.createElement("div");
-      hint.className = "hint-box";
-      hint.textContent = dcfg.group
-        ? `Erbt Effekt von Gruppe "${dcfg.group}". Aktiviere den Override für gerätespezifische Effekte.`
-        : "Erbt Effekt von Global. Aktiviere den Override für gerätespezifische Effekte.";
-      body.appendChild(hint);
+      const btnSrc = document.createElement("button");
+      btnSrc.className = "btn btn-sm";
+      btnSrc.textContent = `${tr("editSource")} ${srcName}`;
+      btnSrc.onclick = () => {
+        selectedDeviceIds.clear();
+        scope = srcName === "Global" ? { kind: "global" } : { kind: "group", name: srcName };
+        renderAll();
+      };
+      body.appendChild(buildHero(inherited, `${tr("inheritFrom")} „${srcName}“`, btnSrc));
+      if (devQuick.children.length) body.appendChild(devQuick);
+      body.appendChild(fold);
       return;
     }
+    if (devQuick.children.length) tail.push(devQuick);
+    tail.push(fold);
 
     eff = { ...dcfg.override_effect };
     onSaveEffect = async (next) => {
@@ -1395,54 +1709,16 @@ function renderInspector() {
     };
   }
 
-  // 1-Klick Szenen-Galerie (für Global & Gruppen)
-  if (scope.kind === "global" || scope.kind === "group") {
-    const scField = document.createElement("div");
-    scField.className = "field";
-    scField.innerHTML = `<label><span>${escHtml(tr("scenes"))}</span></label>`;
-    const scGrid = document.createElement("div");
-    scGrid.className = "scene-grid";
-    for (const sc of SCENES) {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "scene-card";
-      card.innerHTML = `<span class="scene-swatch" style="background:${sc.grad}"></span><span class="scene-name">${escHtml(sc.label)}</span>`;
-      card.onclick = async () => {
-        pushUndoSnapshot(activeProfile());
-        Object.assign(eff, structuredClone(sc.cfg));
-        await onSaveEffect(eff);
-        renderInspector();
-        toast(`Szene "${sc.label}" aktiviert`);
-      };
-      scGrid.appendChild(card);
-    }
-    scField.appendChild(scGrid);
-    body.appendChild(scField);
-  }
+  const effMeta = fxMeta(eff.effect);
 
-  // Effekt-Karten Grid
-  const effMeta = EFFECTS.find((e) => e.id === eff.effect) || EFFECTS[0];
-  const effField = document.createElement("div");
-  effField.className = "field";
-  effField.innerHTML = `<label><span>Effekt</span><span style="color:var(--dim);font-size:10.5px">${effMeta.label}</span></label>`;
-  const effGrid = document.createElement("div");
-  effGrid.className = "effect-grid";
-  for (const e of EFFECTS) {
-    const tile = document.createElement("button");
-    tile.type = "button";
-    tile.className = "effect-tile" + (e.id === eff.effect ? " selected" : "");
-    tile.innerHTML = `<span class="effect-mini" style="background:${e.grad}"></span><span class="effect-tile-txt"><span class="effect-tile-name">${e.label}</span><span class="effect-tile-sub">${e.sub}</span></span>`;
-    tile.onclick = async () => {
-      if (eff.effect === e.id) return;
-      pushUndoSnapshot(activeProfile());
-      eff.effect = e.id;
+  // Helligkeit steht direkt unter dem laufenden Effekt
+  body.appendChild(
+    buildHero(eff, null, eff.effect === "off" ? null : buildSlider(tr("brightness"), eff.brightness, 0, 255, 1, (v) => `${Math.round((v / 255) * 100)}%`, async (v) => {
+      scheduleUndoSnapshot();
+      eff.brightness = Math.round(v);
       await onSaveEffect(eff);
-      renderInspector();
-    };
-    effGrid.appendChild(tile);
-  }
-  effField.appendChild(effGrid);
-  body.appendChild(effField);
+    }))
+  );
 
   if (eff.effect === "gradient") {
     body.appendChild(
@@ -1464,7 +1740,7 @@ function renderInspector() {
 
   if (effMeta.speed) {
     body.appendChild(
-      buildSlider("Geschwindigkeit", eff.speed, 0.05, 1.5, 0.05, (v) => `${v.toFixed(2)}×`, async (v) => {
+      buildSlider(tr("speed"), eff.speed, 0.05, 1.5, 0.05, (v) => `${v.toFixed(2)}×`, async (v) => {
         scheduleUndoSnapshot();
         eff.speed = v;
         await onSaveEffect(eff);
@@ -1472,32 +1748,101 @@ function renderInspector() {
     );
   }
 
-  // Richtung
-  const dirField = document.createElement("div");
-  dirField.className = "field";
-  dirField.innerHTML = `<label><span>Richtung</span></label>`;
-  const dirSel = document.createElement("select");
-  for (const [val, lbl] of [["forward", "Links -> Rechts"], ["backward", "Rechts -> Links"], ["vertical", "Vertikal (Unten -> Oben)"]]) {
-    const opt = document.createElement("option");
-    opt.value = val;
-    opt.textContent = lbl;
-    if (eff.direction === val) opt.selected = true;
-    dirSel.appendChild(opt);
+  // Richtung: bei einfarbig/aus ohne Wirkung
+  if (eff.effect !== "static" && eff.effect !== "off") {
+    const dirField = document.createElement("div");
+    dirField.className = "field";
+    dirField.innerHTML = `<span class="field-label">${escHtml(tr("direction"))}</span>`;
+    dirField.appendChild(
+      buildSegmented(
+        [
+          ["forward", icon(ICONS.right), tr("dirForward")],
+          ["backward", icon(ICONS.left), tr("dirBackward")],
+          ["vertical", icon(ICONS.up), tr("dirVertical")],
+        ],
+        eff.direction || "forward",
+        async (val) => {
+          scheduleUndoSnapshot();
+          eff.direction = val;
+          await onSaveEffect(eff);
+        }
+      )
+    );
+    body.appendChild(dirField);
   }
-  dirSel.onchange = async () => {
-    eff.direction = dirSel.value;
-    await onSaveEffect(eff);
-  };
-  dirField.appendChild(dirSel);
-  body.appendChild(dirField);
 
-  // Helligkeit
-  body.appendChild(
-    buildSlider("Helligkeit", eff.brightness, 0, 255, 1, (v) => `${Math.round((v / 255) * 100)}%`, async (v) => {
-      eff.brightness = Math.round(v);
-      await onSaveEffect(eff);
-    })
-  );
+  // Szenen (für Global & Gruppen)
+  if (scope.kind === "global" || scope.kind === "group") {
+    const scField = document.createElement("div");
+    scField.className = "field";
+    scField.innerHTML = `<span class="field-label">${escHtml(tr("scenes"))}</span>`;
+    const scGrid = document.createElement("div");
+    scGrid.className = "scene-grid";
+    const stopsKey = (s) => (s || []).join().toUpperCase();
+    for (const sc of SCENES) {
+      const on = sc.cfg.effect === eff.effect &&
+        (sc.cfg.effect === "off" || (sc.cfg.color === (eff.color || "").toUpperCase() && stopsKey(sc.cfg.gradient_stops) === stopsKey(eff.gradient_stops)));
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "scene-card" + (on ? " selected" : "");
+      card.innerHTML = `<span class="scene-swatch" style="background:${sc.grad}"></span><span class="scene-name">${escHtml(sc.label)}</span>`;
+      card.onclick = async () => {
+        pushUndoSnapshot(activeProfile());
+        Object.assign(eff, structuredClone(sc.cfg));
+        await onSaveEffect(eff);
+        renderSidebarLeft();
+        renderInspector();
+        toast(`Szene "${sc.label}" aktiviert`);
+      };
+      scGrid.appendChild(card);
+    }
+    scField.appendChild(scGrid);
+    body.appendChild(scField);
+  }
+
+  // Effekte nach Kategorie
+  const cats = document.createElement("div");
+  cats.className = "fx-cats";
+  for (const [catKey, ids] of FX_CATEGORIES) {
+    const list = ids.map((id) => EFFECTS.find((e) => e.id === id)).filter(Boolean);
+    if (!list.length) continue;
+    const field = document.createElement("div");
+    field.className = "field";
+    field.innerHTML = `<span class="field-label">${escHtml(tr(catKey))}</span>`;
+    const grid = document.createElement("div");
+    grid.className = "effect-grid";
+    if (list.length === 2 || list.length === 4) grid.style.gridTemplateColumns = `repeat(${list.length}, 1fr)`;
+    for (const e of list) {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "effect-tile" + (e.id === eff.effect ? " selected" : "") +
+        (/^(breathe|reactive|audio_pulse)$/.test(e.id) ? " pulses" : /^(static|off)$/.test(e.id) ? "" : " moves");
+      tile.dataset.fx = e.id;
+      tile.title = `${e.label} · ${e.sub}`;
+      tile.setAttribute("aria-pressed", String(e.id === eff.effect));
+      const css = e.id === eff.effect ? effectCss(eff) : e.grad;
+      tile.innerHTML = `<span class="effect-mini" style="background-image:${css.startsWith("#") ? `linear-gradient(${css},${css})` : css}"></span><span class="effect-tile-name">${escHtml(e.label)}</span>`;
+      tile.onclick = async () => {
+        if (eff.effect === e.id) return;
+        const y = tile.getBoundingClientRect().top;
+        pushUndoSnapshot(activeProfile());
+        eff.effect = e.id;
+        await onSaveEffect(eff);
+        renderSidebarLeft();
+        renderInspector();
+        // Die Regler darüber ändern sich je Effekt: Kachel unter dem Mauszeiger halten
+        const next = body.querySelector(`[data-fx="${e.id}"]`);
+        if (next) {
+          body.scrollTop += next.getBoundingClientRect().top - y;
+          next.focus({ preventScroll: true });
+        }
+      };
+      grid.appendChild(tile);
+    }
+    field.appendChild(grid);
+    cats.appendChild(field);
+  }
+  body.appendChild(cats);
 
   // Compositor Overlay-Ebene
   const ov = eff.overlay || { enabled: false, effect: "comet", color: "FFFFFF", speed: 0.35, direction: "forward", blend_mode: "add", opacity: 0.6 };
@@ -1505,7 +1850,7 @@ function renderInspector() {
   ovCard.className = "settings-group";
   const ovHead = document.createElement("label");
   ovHead.className = "settings-row";
-  ovHead.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Overlay-Ebene (Compositor)</span><span class="settings-row-desc">Zweiter Effekt über Basis-Effekt mischen</span></div>`;
+  ovHead.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Zweite Ebene</span><span class="settings-row-desc">Mischt einen weiteren Effekt darüber</span></div>`;
   const ovChk = document.createElement("input");
   ovChk.type = "checkbox";
   ovChk.checked = !!ov.enabled;
@@ -1558,14 +1903,14 @@ function renderInspector() {
       })
     );
     ovCard.appendChild(
-      buildSlider("Overlay-Deckkraft", ov.opacity ?? 0.6, 0.05, 1.0, 0.05, (v) => `${Math.round(v * 100)}%`, async (v) => {
+      buildSlider("Deckkraft der zweiten Ebene", ov.opacity ?? 0.6, 0.05, 1.0, 0.05, (v) => `${Math.round(v * 100)}%`, async (v) => {
         ov.opacity = v;
         eff.overlay = ov;
         await onSaveEffect(eff);
       }, 0.6)
     );
     ovCard.appendChild(
-      buildSlider("Overlay-Tempo", ov.speed ?? 0.35, 0.05, 1.5, 0.05, (v) => `${v.toFixed(2)}×`, async (v) => {
+      buildSlider("Tempo der zweiten Ebene", ov.speed ?? 0.35, 0.05, 1.5, 0.05, (v) => `${v.toFixed(2)}×`, async (v) => {
         ov.speed = v;
         eff.overlay = ov;
         await onSaveEffect(eff);
@@ -1573,6 +1918,7 @@ function renderInspector() {
     );
   }
   body.appendChild(ovCard);
+  body.append(...tail);
 }
 
 function buildColorField(initialHex, swatches, onChange) {
@@ -1612,7 +1958,9 @@ function buildColorField(initialHex, swatches, onChange) {
   const swGrid = document.createElement("div");
   swGrid.className = "swatches";
   for (const sw of swatches) {
-    const b = document.createElement("div");
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", `Farbe #${sw}`);
     b.className = "swatch" + (sw.toUpperCase() === hexClean ? " active" : "");
     b.style.background = "#" + sw;
     b.title = "#" + sw;
@@ -1637,10 +1985,10 @@ function buildGradientEditor(initialStops, onChange) {
   el.className = "field";
 
   const head = document.createElement("label");
-  head.innerHTML = `<span>Farbverlauf (${stops.length} Stopps)</span>`;
+  head.innerHTML = `<span>Farbverlauf</span>`;
   const addBtn = document.createElement("button");
   addBtn.className = "btn btn-xs";
-  addBtn.textContent = "+ Stopp";
+  addBtn.textContent = "+ Farbe";
   head.appendChild(addBtn);
 
   const bar = document.createElement("div");
@@ -1650,7 +1998,6 @@ function buildGradientEditor(initialStops, onChange) {
 
   const sync = (commit) => {
     bar.style.background = `linear-gradient(90deg, ${stops.map((s) => "#" + s).join(", ")})`;
-    head.firstChild.textContent = `Farbverlauf (${stops.length} Stopps)`;
     row.innerHTML = "";
     stops.forEach((hex, idx) => {
       const chip = document.createElement("div");
@@ -1668,6 +2015,7 @@ function buildGradientEditor(initialStops, onChange) {
         const del = document.createElement("button");
         del.className = "grad-stop-del";
         del.textContent = "×";
+        del.setAttribute("aria-label", "Farbstopp entfernen");
         del.onclick = () => {
           stops.splice(idx, 1);
           sync(true);
@@ -1822,7 +2170,7 @@ function renderSettingsModal() {
   for (const [id, label] of availTabs) {
     const btn = document.createElement("button");
     btn.className = "tab-btn" + (settingsTab === id ? " active" : "");
-    btn.textContent = label;
+    btn.innerHTML = `${ICONS[id] ? icon(ICONS[id]) : ""}<span>${escHtml(label)}</span>`;
     btn.onclick = async () => {
       if (fm) fanTab = id; else settingsTab = id;
       if (id === "cooling") {
@@ -1996,8 +2344,7 @@ function renderSettingsModal() {
     );
     const langWrap = document.createElement("label");
     langWrap.className = "field-inline";
-    langWrap.style.marginTop = "6px";
-    langWrap.innerHTML = `<span style="font-size:12px;color:var(--muted)">Sprache / Language</span>`;
+        langWrap.innerHTML = `<span class="settings-row-title">Sprache / Language</span>`;
     const langSel = document.createElement("select");
     for (const [lv, ll] of [["de", "Deutsch"], ["en", "English"]]) {
       const o = document.createElement("option");
@@ -2009,7 +2356,7 @@ function renderSettingsModal() {
       uiLang = langSel.value;
       localStorage.setItem("lumen.lang", uiLang);
       applyLanguage();
-      renderSettingsModal();
+      renderAll();
     };
     langWrap.appendChild(langSel);
     viewGroup.append(actions, langWrap);
@@ -2354,18 +2701,20 @@ function renderSettingsModal() {
         const fromX = (px) => Math.round(Math.max(15, Math.min(60, 15 + ((px - padL) / cw) * 45)));
         const fromY = (py) => Math.round(Math.max(0, Math.min(100, (1 - (py - padT) / ch) * 100)));
 
+        const gradId = `curve-grad-${document.querySelectorAll(".curve-svg").length}-${Math.random().toString(36).slice(2, 7)}`;
         const drawSvg = () => {
-          svg.innerHTML = "";
+          svg.innerHTML =
+            `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${padL}" x2="${420 - padR}" y1="0" y2="0"><stop offset="0" stop-color="#21c8ff"/><stop offset=".4" stop-color="#7a5cff"/><stop offset=".72" stop-color="#e04cf0"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient></defs>`;
           for (const d of [0, 25, 50, 75, 100]) {
             const y = toY(d);
             const ln = document.createElementNS(svgNS, "line");
             ln.setAttribute("x1", padL); ln.setAttribute("x2", 420 - padR);
             ln.setAttribute("y1", y); ln.setAttribute("y2", y);
-            ln.setAttribute("stroke", "#232732"); ln.setAttribute("stroke-width", "1");
+            ln.setAttribute("stroke", "#1d2231"); ln.setAttribute("stroke-width", "1");
             svg.appendChild(ln);
             const tx = document.createElementNS(svgNS, "text");
             tx.setAttribute("x", 4); tx.setAttribute("y", y + 3);
-            tx.setAttribute("fill", "#6c7382"); tx.setAttribute("font-size", "9");
+            tx.setAttribute("fill", "#8089a1"); tx.setAttribute("font-size", "8");
             tx.textContent = `${d}%`;
             svg.appendChild(tx);
           }
@@ -2374,11 +2723,11 @@ function renderSettingsModal() {
             const ln = document.createElementNS(svgNS, "line");
             ln.setAttribute("x1", x); ln.setAttribute("x2", x);
             ln.setAttribute("y1", padT); ln.setAttribute("y2", 140 - padB);
-            ln.setAttribute("stroke", "#1e222b"); ln.setAttribute("stroke-width", "1");
+            ln.setAttribute("stroke", "#171b27"); ln.setAttribute("stroke-width", "1");
             svg.appendChild(ln);
             const tx = document.createElementNS(svgNS, "text");
             tx.setAttribute("x", x - 9); tx.setAttribute("y", 135);
-            tx.setAttribute("fill", "#6c7382"); tx.setAttribute("font-size", "9");
+            tx.setAttribute("fill", "#8089a1"); tx.setAttribute("font-size", "8");
             tx.textContent = `${tVal}°`;
             svg.appendChild(tx);
           }
@@ -2388,7 +2737,7 @@ function renderSettingsModal() {
           const wLn = document.createElementNS(svgNS, "line");
           wLn.setAttribute("x1", wx); wLn.setAttribute("x2", wx);
           wLn.setAttribute("y1", padT); wLn.setAttribute("y2", 140 - padB);
-          wLn.setAttribute("stroke", "#38bdf8"); wLn.setAttribute("stroke-dasharray", "3 3");
+          wLn.setAttribute("stroke", "#7fdcff"); wLn.setAttribute("stroke-dasharray", "3 3");
           wLn.setAttribute("stroke-width", "1.2");
           svg.appendChild(wLn);
 
@@ -2397,13 +2746,15 @@ function renderSettingsModal() {
           const areaD = `${pathD} L${toX(sorted[sorted.length - 1][0]).toFixed(1)},${toY(0)} L${toX(sorted[0][0]).toFixed(1)},${toY(0)} Z`;
           const area = document.createElementNS(svgNS, "path");
           area.setAttribute("d", areaD);
-          area.setAttribute("fill", "rgba(56, 189, 248, 0.12)");
+          area.setAttribute("fill", `url(#${gradId})`);
+          area.setAttribute("opacity", "0.16");
           svg.appendChild(area);
 
           const line = document.createElementNS(svgNS, "path");
           line.setAttribute("d", pathD);
           line.setAttribute("fill", "none");
-          line.setAttribute("stroke", "#38bdf8");
+          line.setAttribute("stroke", `url(#${gradId})`);
+          line.setAttribute("stroke-linejoin", "round");
           line.setAttribute("stroke-width", "2");
           svg.appendChild(line);
 
@@ -2412,8 +2763,8 @@ function renderSettingsModal() {
             c.setAttribute("cx", toX(pt[0]));
             c.setAttribute("cy", toY(pt[1]));
             c.setAttribute("r", "5");
-            c.setAttribute("fill", "#e2e8f0");
-            c.setAttribute("stroke", "#0ea5e9");
+            c.setAttribute("fill", "#0c0e14");
+            c.setAttribute("stroke", "#ffffff");
             c.setAttribute("stroke-width", "2");
             c.classList.add("curve-node");
             c.onmousedown = (ev) => {
@@ -2635,7 +2986,7 @@ function renderSettingsModal() {
       const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = ent.enabled;
       chk.onchange = () => { ent.enabled = chk.checked; saveSh(); };
       const lbl = document.createElement("span"); lbl.style.flex = "1"; lbl.textContent = `${ent.label || ent.entity_id} (${ent.entity_id})`;
-      const posLbl = document.createElement("span"); posLbl.className = "mono"; posLbl.style.fontSize = "11px"; posLbl.style.color = "var(--dim)";
+      const posLbl = document.createElement("span"); posLbl.className = "mono"; posLbl.style.fontSize = "12px"; posLbl.style.color = "var(--dim)";
       posLbl.textContent = `${Math.round(pos[0] * 100)}% / ${Math.round(pos[1] * 100)}%`;
       const focusBtn = document.createElement("button"); focusBtn.className = "btn btn-xs"; focusBtn.textContent = "2D";
       focusBtn.title = "In 2D-Ansicht auswählen & positionieren";
@@ -2679,7 +3030,7 @@ function renderSettingsModal() {
       const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = y.enabled !== false;
       chk.onchange = () => { y.enabled = chk.checked; saveSh(); };
       const lbl = document.createElement("span"); lbl.className = "mono"; lbl.style.flex = "1"; lbl.textContent = `Yeelight: ${y.ip}`;
-      const posLbl = document.createElement("span"); posLbl.className = "mono"; posLbl.style.fontSize = "11px"; posLbl.style.color = "var(--dim)";
+      const posLbl = document.createElement("span"); posLbl.className = "mono"; posLbl.style.fontSize = "12px"; posLbl.style.color = "var(--dim)";
       posLbl.textContent = `${Math.round(pos[0] * 100)}% / ${Math.round(pos[1] * 100)}%`;
       const focusBtn = document.createElement("button"); focusBtn.className = "btn btn-xs"; focusBtn.textContent = "2D";
       focusBtn.onclick = () => { scope = { kind: "smarthome", nodeType: "yeelight", index: idx }; closeSettingsModal(); renderAll(); };
@@ -2698,7 +3049,7 @@ function renderSettingsModal() {
       const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = w.enabled !== false;
       chk.onchange = () => { w.enabled = chk.checked; saveSh(); };
       const lbl = document.createElement("span"); lbl.className = "mono"; lbl.style.flex = "1"; lbl.textContent = `WLED DDP: ${w.host} (${Number(w.led_count)} LEDs)`;
-      const posLbl = document.createElement("span"); posLbl.className = "mono"; posLbl.style.fontSize = "11px"; posLbl.style.color = "var(--dim)";
+      const posLbl = document.createElement("span"); posLbl.className = "mono"; posLbl.style.fontSize = "12px"; posLbl.style.color = "var(--dim)";
       posLbl.textContent = `${Math.round(pos[0] * 100)}% / ${Math.round(pos[1] * 100)}%`;
       const focusBtn = document.createElement("button"); focusBtn.className = "btn btn-xs"; focusBtn.textContent = "2D";
       focusBtn.onclick = () => { scope = { kind: "smarthome", nodeType: "wled", index: idx }; closeSettingsModal(); renderAll(); };
@@ -2945,19 +3296,150 @@ function renderAll() {
 function resizeCanvas() {
   const rect = wrap.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-  canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+  const w = Math.max(1, Math.floor(rect.width * dpr));
+  const h = Math.max(1, Math.floor(rect.height * dpr));
+  if (canvas.width === w && canvas.height === h) return;
+  canvas.width = w;
+  canvas.height = h;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  lastDrawTs = 0;
 }
 
-function drawSilhouette(dev, bx, by, bw, bh, isSel, sc = 1) {
+// --- Licht: vorgerenderte, additive Leucht-Sprites statt teurem shadowBlur ---
+
+const glowSprites = new Map();
+
+function glowSprite(r, g, b) {
+  // Farbton auf volle Helligkeit normieren und grob rastern, die Intensität steckt im Alpha
+  const k = 15 / Math.max(r, g, b, 1);
+  const q = [r, g, b].map((v) => Math.round(v * k) * 17);
+  const key = (q[0] << 16) | (q[1] << 8) | q[2];
+  let c = glowSprites.get(key);
+  if (!c) {
+    if (glowSprites.size > 600) glowSprites.clear();
+    c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g2 = c.getContext("2d");
+    const grad = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+    const rgb = q.join(",");
+    grad.addColorStop(0, `rgba(${rgb},0.62)`);
+    grad.addColorStop(0.3, `rgba(${rgb},0.26)`);
+    grad.addColorStop(0.62, `rgba(${rgb},0.07)`);
+    grad.addColorStop(1, `rgba(${rgb},0)`);
+    g2.fillStyle = grad;
+    g2.fillRect(0, 0, 64, 64);
+    glowSprites.set(key, c);
+  }
+  return c;
+}
+
+function drawGlow(x, y, radius, r, g, b, strength = 1) {
+  const peak = Math.max(r, g, b);
+  if (peak < 8) return;
+  ctx.globalAlpha = Math.min(1, Math.pow(peak / 255, 0.65) * strength);
+  ctx.drawImage(glowSprite(r, g, b), x - radius, y - radius, radius * 2, radius * 2);
+}
+
+// Lichtschein hinter einer Karte; points = [x, y, r, g, b]
+function drawAmbient(points) {
+  if (!points.length) return;
+  const step = Math.max(1, Math.ceil(points.length / 14));
+  const strength = Math.min(0.85, 1.9 / Math.sqrt(Math.ceil(points.length / step)));
   ctx.save();
-  ctx.fillStyle = "#10131a";
-  ctx.strokeStyle = isSel ? "#8e7dff" : "#232838";
-  ctx.lineWidth = isSel ? 1.5 : 1;
-  roundRect(ctx, bx, by, bw, bh, Math.max(5, 9 * sc));
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < points.length; i += step) {
+    const [x, y, r, g, b] = points[i];
+    drawGlow(x, y, 88, r, g, b, strength);
+  }
+  ctx.restore();
+}
+
+function deviceLedColors(dev, rgbBuf) {
+  const base = dev.slot_index !== null && dev.slot_index !== undefined ? dev.rgb_base : -1;
+  if (!dev.connected || !rgbBuf || base < 0) return null;
+  const n = dev.local_leds.length;
+  return base + n * 3 <= rgbBuf.length ? rgbBuf.slice(base, base + n * 3) : null;
+}
+
+// Mittlere Farbe der LEDs in einem Teilbereich der Karte (normierte Koordinaten)
+function tintIn(dev, cols, x0, x1, y0, y1) {
+  if (!cols) return null;
+  let r = 0, g = 0, b = 0, n = 0;
+  dev.local_leds.forEach(([x, y], i) => {
+    if (x < x0 || x > x1 || y < y0 || y > y1) return;
+    r += cols[i * 3];
+    g += cols[i * 3 + 1];
+    b += cols[i * 3 + 2];
+    n++;
+  });
+  if (!n || r + g + b < 12 * n) return null;
+  return `${Math.round(r / n)},${Math.round(g / n)},${Math.round(b / n)}`;
+}
+
+function drawCardBase(bx, by, bw, bh, radius, isSel, dim = false) {
+  if (isSel) {
+    ctx.strokeStyle = "rgba(142, 125, 255, 0.22)";
+    ctx.lineWidth = 7;
+    roundRect(ctx, bx, by, bw, bh, radius);
+    ctx.stroke();
+  }
+  const fill = ctx.createLinearGradient(0, by, 0, by + bh);
+  fill.addColorStop(0, dim ? "rgba(20, 23, 34, 0.9)" : "rgba(25, 29, 43, 0.95)");
+  fill.addColorStop(1, dim ? "rgba(11, 13, 19, 0.9)" : "rgba(12, 14, 21, 0.93)");
+  ctx.fillStyle = fill;
+  roundRect(ctx, bx, by, bw, bh, radius);
+  ctx.fill();
+  ctx.strokeStyle = isSel ? "#a394ff" : "rgba(190, 202, 255, 0.13)";
+  ctx.lineWidth = isSel ? 1.6 : 1;
+  ctx.stroke();
+}
+
+function drawFan(cx, cy, r, spin, tint, frame) {
+  const line = "rgba(190, 202, 255, 0.14)";
+  if (frame) {
+    ctx.fillStyle = "rgba(6, 8, 13, 0.75)";
+    ctx.strokeStyle = line;
+    roundRect(ctx, cx - frame, cy - frame, frame * 2, frame * 2, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "rgba(190, 202, 255, 0.2)";
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      ctx.beginPath();
+      ctx.arc(cx + sx * (frame - 5), cy + sy * (frame - 5), 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = "#090b11";
+  ctx.strokeStyle = line;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  // Geschwungene Blätter, vom Licht der LEDs eingefärbt
+  const tip = frame ? r * 0.6 : r * 0.88;
+  const hub = frame ? r * 0.22 : r * 0.3;
+  ctx.fillStyle = tint ? `rgba(${tint},0.26)` : "rgba(150, 162, 200, 0.12)";
+  for (let b = 0; b < 7; b++) {
+    const a = spin + (b * Math.PI * 2) / 7;
+    const at = (d, rad) => [cx + Math.cos(a + d) * rad, cy + Math.sin(a + d) * rad];
+    ctx.beginPath();
+    ctx.moveTo(...at(0, hub));
+    ctx.quadraticCurveTo(...at(0.1, tip * 0.7), ...at(0.5, tip));
+    ctx.arc(cx, cy, tip, a + 0.5, a + 1.02);
+    ctx.quadraticCurveTo(...at(0.72, tip * 0.62), ...at(0.62, hub));
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = "#1a1e2b";
+  ctx.beginPath();
+  ctx.arc(cx, cy, hub, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+
+function drawSilhouette(dev, bx, by, bw, bh, isSel, sc = 1, cols = null) {
+  ctx.save();
+  drawCardBase(bx, by, bw, bh, Math.max(5, 10 * sc), isSel, !dev.connected);
 
   const padX = Math.round(10 * sc);
   const padTop = Math.round(26 * sc);
@@ -2967,89 +3449,173 @@ function drawSilhouette(dev, bx, by, bw, bh, isSel, sc = 1) {
   const ax = bx + padX;
   const ay = by + padTop;
 
-  ctx.strokeStyle = "#1c2130";
-  ctx.fillStyle = "#0b0d12";
+  const LINE = "rgba(190, 202, 255, 0.16)";
+  const FAINT = "rgba(190, 202, 255, 0.08)";
+  const BODY = "rgba(6, 8, 13, 0.78)";
+  const PART = "rgba(150, 165, 215, 0.1)";
+  const spin = dev.connected ? (performance.now() / 1400) % (Math.PI * 2) : 0;
+  ctx.strokeStyle = LINE;
+  ctx.fillStyle = BODY;
   ctx.lineWidth = 1;
 
+  const box = (x, y, w, h, r, fill = null, stroke = null) => {
+    roundRect(ctx, x, y, w, h, Math.min(r, w / 2, h / 2));
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.stroke();
+    }
+  };
+
   if (dev.id === "fans_rear" || dev.id === "fans_top" || dev.id === "fans_front") {
-    const count = dev.id === "fans_rear" ? 1 : dev.id === "fans_top" ? 2 : 3;
-    const spin = (performance.now() / 1800) % (Math.PI * 2);
-    const r = 33 * sc;
-    for (let f = 0; f < count; f++) {
-      let cx, cy;
-      if (dev.id === "fans_rear") {
-        cx = ax + areaW * 0.5;
-        cy = ay + areaH * 0.5;
-      } else if (dev.id === "fans_top") {
-        cx = ax + areaW * (f === 0 ? 0.256 : 0.744);
-        cy = ay + areaH * 0.5;
-      } else {
-        cx = ax + areaW * 0.5;
-        cy = ay + areaH * (f === 0 ? 0.1694 : f === 1 ? 0.5 : 0.8306);
-      }
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      for (let b = 0; b < 5; b++) {
-        const a = spin + (b * Math.PI * 2) / 5;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + Math.cos(a) * (r * 0.72), cy + Math.sin(a) * (r * 0.72));
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * 0.24, 0, Math.PI * 2);
-      ctx.fillStyle = "#141822";
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#0b0d12";
+    const spots = dev.id === "fans_rear"
+      ? [[0.5, 0.5]]
+      : dev.id === "fans_top"
+        ? [[0.256, 0.5], [0.744, 0.5]]
+        : [[0.5, 0.1694], [0.5, 0.5], [0.5, 0.8306]];
+    for (const [fx, fy] of spots) {
+      const tint = dev.id === "fans_top"
+        ? tintIn(dev, cols, fx - 0.24, fx + 0.24, 0, 1)
+        : tintIn(dev, cols, 0, 1, dev.id === "fans_front" ? fy - 0.16 : 0, dev.id === "fans_front" ? fy + 0.16 : 1);
+      drawFan(ax + areaW * fx, ay + areaH * fy, 33 * sc, spin, tint, 38 * sc);
     }
   } else if (dev.id === "ram") {
     const sticks = Math.max(1, Math.round(dev.led_count / 10));
     const denom = Math.max(1, sticks - 1);
-    const sw = 18 * sc;
+    const sw = 17 * sc;
     for (let m = 0; m < sticks; m++) {
       const ratio = sticks === 1 ? 0.5 : 0.20 + (0.60 * m) / denom;
       const mx = ax + areaW * ratio - sw * 0.5;
-      roundRect(ctx, mx, ay + 4 * sc, sw, areaH - 8 * sc, 3 * sc);
-      ctx.fill();
+      const tint = tintIn(dev, cols, ratio - 0.06, ratio + 0.06, 0, 1);
+      box(mx, ay, sw, areaH, 4, BODY, LINE);
+      // Leuchtleiste und Kühlrippen
+      box(mx + sw / 2 - 4, ay + areaH * 0.12 - 6, 8, areaH * 0.76 + 12, 4, tint ? `rgba(${tint},0.24)` : PART);
+      ctx.strokeStyle = FAINT;
+      ctx.beginPath();
+      for (let y = ay + 9; y < ay + areaH - 6; y += 7) {
+        ctx.moveTo(mx + 1.5, y);
+        ctx.lineTo(mx + 3.5, y);
+        ctx.moveTo(mx + sw - 3.5, y);
+        ctx.lineTo(mx + sw - 1.5, y);
+      }
       ctx.stroke();
     }
   } else if (dev.id === "aio") {
     const cx = ax + areaW * 0.5;
     const cy = ay + areaH * 0.5;
     const r = Math.min(areaW, areaH) * 0.44;
+    const tint = tintIn(dev, cols, 0, 1, 0, 1);
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    // Glaskuppel mit Spiegelung
+    const dome = ctx.createRadialGradient(cx, cy + r * 0.25, 0, cx, cy, r * 0.58);
+    dome.addColorStop(0, tint ? `rgba(${tint},0.3)` : "rgba(150, 165, 215, 0.12)");
+    dome.addColorStop(1, "rgba(9, 11, 17, 0.95)");
+    ctx.fillStyle = dome;
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * 0.56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.44, Math.PI * 1.12, Math.PI * 1.5);
     ctx.stroke();
   } else if (dev.id === "gpu") {
-    roundRect(ctx, ax + 4 * sc, ay + 8 * sc, areaW - 8 * sc, areaH - 16 * sc, 5 * sc);
-    ctx.fill();
-    ctx.stroke();
+    const tint = tintIn(dev, cols, 0, 1, 0, 1);
+    // Slotblende, Kontakte, Gehäuse
+    box(ax - 3, ay - 2, 4, areaH + 6, 1.5, "rgba(190, 202, 255, 0.24)");
+    box(ax + 34, ay + areaH - 1, 74, 5, 1, "rgba(214, 178, 94, 0.4)");
+    box(ax + 3, ay - 1, areaW - 4, areaH, 6, BODY, LINE);
+    for (const fx of [0.14, 0.5, 0.86]) {
+      drawFan(ax + areaW * fx, ay + areaH * 0.5 - 1, 16.5 * sc, spin * 1.0, tint, 0);
+    }
   } else if (dev.id === "board") {
-    roundRect(ctx, ax + 14 * sc, ay + 2 * sc, areaW - 28 * sc, areaH - 4 * sc, 4 * sc);
-    ctx.fill();
-    ctx.stroke();
-    ctx.strokeRect(ax + 22 * sc, ay + 8 * sc, 18 * sc, 18 * sc);
+    const X = (v) => ax + areaW * v;
+    const Y = (v) => ay + areaH * v;
+    box(ax, ay - 2, areaW, areaH + 6, 5, BODY, LINE);
+    box(X(0.03), Y(0.06), areaW * 0.1, areaH * 0.62, 2.5, PART);
+    box(X(0.41), Y(0.3), 16, 15, 2.5, PART, LINE);
+    for (let i = 0; i < 4; i++) box(X(0.8) + i * 5, Y(0.04), 2.5, areaH * 0.52, 1, PART);
+    box(X(0.16), Y(0.72), areaW * 0.42, 2.5, 1, PART);
+    box(X(0.16), Y(1), areaW * 0.3, 2.5, 1, PART);
+    box(X(0.84), Y(0.72), 13, 11, 2.5, PART);
   } else if (dev.id === "pad") {
-    roundRect(ctx, ax + 18 * sc, ay + 4 * sc, areaW - 36 * sc, areaH - 10 * sc, 12 * sc);
+    const X = (v) => ax + areaW * v;
+    const Y = (v) => ay + areaH * v;
+    ctx.beginPath();
+    ctx.moveTo(X(0.26), Y(0.02));
+    ctx.lineTo(X(0.74), Y(0.02));
+    ctx.bezierCurveTo(X(0.86), Y(0.02), X(0.9), Y(0.5), X(0.93), Y(0.88));
+    ctx.bezierCurveTo(X(0.94), Y(1.16), X(0.82), Y(1.14), X(0.77), Y(0.94));
+    ctx.quadraticCurveTo(X(0.73), Y(0.76), X(0.64), Y(0.76));
+    ctx.lineTo(X(0.36), Y(0.76));
+    ctx.quadraticCurveTo(X(0.27), Y(0.76), X(0.23), Y(0.94));
+    ctx.bezierCurveTo(X(0.18), Y(1.14), X(0.06), Y(1.16), X(0.07), Y(0.88));
+    ctx.bezierCurveTo(X(0.1), Y(0.5), X(0.14), Y(0.02), X(0.26), Y(0.02));
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Steuerkreuz, Tasten, Touchpad, Sticks
+    box(X(0.22) - 6, Y(0.32) - 2, 12, 4, 1, PART);
+    box(X(0.22) - 2, Y(0.32) - 6, 4, 12, 1, PART);
+    ctx.fillStyle = "rgba(150, 165, 215, 0.2)";
+    for (const [dx, dy] of [[0, -5], [5, 0], [0, 5], [-5, 0]]) {
+      ctx.beginPath();
+      ctx.arc(X(0.78) + dx, Y(0.32) + dy, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    box(X(0.36), Y(0.1), areaW * 0.28, areaH * 0.6, 4, PART, LINE);
+    for (const sx of [0.31, 0.69]) {
+      ctx.fillStyle = "#121621";
+      ctx.beginPath();
+      ctx.arc(X(sx), Y(0.66), 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   } else if (dev.id === "mouse") {
-    roundRect(ctx, ax + areaW * 0.2, ay + 2 * sc, areaW * 0.6, areaH - 4 * sc, areaW * 0.3);
+    const X = (v) => ax + areaW * v;
+    const Y = (v) => ay + areaH * v;
+    ctx.beginPath();
+    ctx.moveTo(X(0.5), Y(-0.02));
+    ctx.bezierCurveTo(X(0.72), Y(-0.02), X(0.77), Y(0.18), X(0.76), Y(0.42));
+    ctx.bezierCurveTo(X(0.82), Y(0.78), X(0.74), Y(1.02), X(0.5), Y(1.02));
+    ctx.bezierCurveTo(X(0.26), Y(1.02), X(0.18), Y(0.78), X(0.24), Y(0.42));
+    ctx.bezierCurveTo(X(0.23), Y(0.18), X(0.28), Y(-0.02), X(0.5), Y(-0.02));
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.strokeStyle = FAINT;
+    ctx.beginPath();
+    ctx.moveTo(X(0.5), Y(0));
+    ctx.lineTo(X(0.5), Y(0.38));
+    ctx.moveTo(X(0.24), Y(0.4));
+    ctx.quadraticCurveTo(X(0.5), Y(0.34), X(0.76), Y(0.4));
+    ctx.stroke();
+    box(X(0.5) - 2.5, Y(0.1), 5, 12, 2.5, "#1c2130", LINE);
   } else if (dev.id === "macropad") {
-    roundRect(ctx, ax + 4 * sc, ay + 2 * sc, areaW - 8 * sc, areaH - 4 * sc, 5 * sc);
+    box(ax, ay - 2, areaW, areaH + 6, 7, BODY, LINE);
+    for (const y of [0.28, 0.52, 0.74]) {
+      for (const x of [0.2, 0.5, 0.8]) {
+        if (x === 0.8 && y === 0.28) continue;
+        box(ax + areaW * x - 15, ay + areaH * y - 8, 30, 16, 4, PART, FAINT);
+      }
+    }
+    ctx.fillStyle = "#171b27";
+    ctx.strokeStyle = "rgba(190, 202, 255, 0.3)";
+    ctx.beginPath();
+    ctx.arc(ax + areaW * 0.8, ay + areaH * 0.26, 10, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(ax + areaW * 0.8, ay + areaH * 0.28, 9 * sc, 0, Math.PI * 2);
+    ctx.moveTo(ax + areaW * 0.8, ay + areaH * 0.26 - 4);
+    ctx.lineTo(ax + areaW * 0.8, ay + areaH * 0.26 - 8);
     ctx.stroke();
   }
   ctx.restore();
@@ -3201,7 +3767,7 @@ function drawNodeAnchorTag(node, bx, by, bw) {
   const info = ANCHOR_LABELS[getNodeAnchor(node)];
   if (!info.tag) return 0;
   ctx.save();
-  ctx.font = "700 8.5px 'Segoe UI', sans-serif";
+  ctx.font = "700 9px 'Segoe UI', sans-serif";
   const tagW = Math.round(ctx.measureText(info.tag).width) + 8;
   const tx = bx + bw - tagW - 8;
   ctx.globalAlpha = node.enabled ? 0.75 : 0.45;
@@ -3228,71 +3794,82 @@ async function setNodeAnchor(node, anchor) {
 }
 
 function drawPcCase(pc, hasRoom, active) {
-  const edge = active ? "#7a6cf0" : (hasRoom ? "#343b52" : "#2a3042");
+  const edge = active ? "#8e7dff" : (hasRoom ? "rgba(178, 192, 250, 0.27)" : "rgba(178, 192, 250, 0.2)");
+  const seam = "rgba(178, 192, 250, 0.1)";
   ctx.save();
   // Standfüße
-  ctx.fillStyle = "#11141b";
-  ctx.fillRect(pc.x + 22, pc.y + pc.h, 26, 5);
-  ctx.fillRect(pc.x + pc.w - 48, pc.y + pc.h, 26, 5);
+  ctx.fillStyle = "#1a1e2b";
+  roundRect(ctx, pc.x + 22, pc.y + pc.h - 2, 30, 8, 3);
+  ctx.fill();
+  roundRect(ctx, pc.x + pc.w - 52, pc.y + pc.h - 2, 30, 8, 3);
+  ctx.fill();
   // Gehäusekörper
-  ctx.fillStyle = "rgba(7, 8, 12, 0.8)";
+  const body = ctx.createLinearGradient(pc.x, pc.y, pc.x + pc.w * 0.4, pc.y + pc.h);
+  body.addColorStop(0, "rgba(20, 23, 34, 0.94)");
+  body.addColorStop(1, "rgba(7, 8, 13, 0.94)");
+  ctx.fillStyle = body;
   ctx.strokeStyle = edge;
-  ctx.lineWidth = 2;
-  roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 12);
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, pc.x, pc.y, pc.w, pc.h, 14);
   ctx.fill();
   ctx.stroke();
-  // Frontblende links mit Mesh-Streifen und Powerknopf
+  // Frontblende mit Mesh und Powerknopf
   const fw = Math.min(46, pc.w * 0.1);
-  ctx.fillStyle = "#0f1219";
-  ctx.fillRect(pc.x + pc.w - fw - 2, pc.y + 2, fw, pc.h - 4);
-  ctx.strokeStyle = "#1d2230";
+  const fx = pc.x + pc.w - fw;
+  ctx.strokeStyle = seam;
   ctx.lineWidth = 1;
-  for (let vy = pc.y + 44; vy < pc.y + pc.h - 22; vy += 7) {
-    ctx.beginPath();
-    ctx.moveTo(pc.x + pc.w - fw + 4, vy);
-    ctx.lineTo(pc.x + pc.w - 8, vy);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = "#3a4252";
   ctx.beginPath();
-  ctx.arc(pc.x + pc.w - 2 - fw / 2, pc.y + 24, 5, 0, Math.PI * 2);
+  ctx.moveTo(fx - 0.5, pc.y + 2);
+  ctx.lineTo(fx - 0.5, pc.y + pc.h - 2);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(178, 192, 250, 0.09)";
+  for (let vy = pc.y + 46, row = 0; vy < pc.y + pc.h - 26; vy += 7, row++) {
+    for (let vx = fx + 9 + (row % 2) * 3.5; vx < pc.x + pc.w - 8; vx += 7) ctx.fillRect(vx, vy, 2.2, 2.2);
+  }
+  ctx.strokeStyle = "rgba(178, 192, 250, 0.38)";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(fx + fw / 2, pc.y + 23, 5.5, 0, Math.PI * 2);
   ctx.stroke();
   // Netzteil-Abdeckung unten
   const psuH = Math.min(46, pc.h * 0.16);
-  ctx.fillStyle = "#0e1117";
-  ctx.fillRect(pc.x + 4, pc.y + pc.h - psuH - 3, pc.w - fw - 8, psuH);
-  ctx.strokeStyle = "#1d2230";
-  ctx.strokeRect(pc.x + 4.5, pc.y + pc.h - psuH - 2.5, pc.w - fw - 9, psuH - 1);
-  // Glasseite mit Glanzstreifen
+  const psuY = pc.y + pc.h - psuH - 4;
+  ctx.lineWidth = 1;
+  ctx.fillStyle = "rgba(178, 192, 250, 0.035)";
+  ctx.strokeStyle = seam;
+  roundRect(ctx, pc.x + 8, psuY, pc.w - fw - 16, psuH - 4, 6);
+  ctx.fill();
+  ctx.stroke();
+  // Glasseite mit Spiegelung
   const gx = pc.x + 8;
-  const gy = pc.y + 26;
+  const gy = pc.y + 28;
   const gw = pc.w - fw - 16;
-  const gh = pc.h - 26 - psuH - 10;
+  const gh = psuY - gy - 7;
   if (gw > 20 && gh > 20) {
-    ctx.strokeStyle = "#212737";
-    ctx.lineWidth = 1.2;
-    roundRect(ctx, gx, gy, gw, gh, 6);
-    ctx.stroke();
-    ctx.fillStyle = "rgba(255,255,255,0.025)";
-    ctx.beginPath();
-    ctx.moveTo(gx + gw * 0.12, gy + 1);
-    ctx.lineTo(gx + gw * 0.30, gy + 1);
-    ctx.lineTo(gx + gw * 0.12, gy + gh - 1);
-    ctx.lineTo(gx - 1 + 2, gy + gh - 1);
-    ctx.closePath();
+    ctx.fillStyle = "rgba(4, 5, 9, 0.5)";
+    roundRect(ctx, gx, gy, gw, gh, 8);
     ctx.fill();
-  }
-  // Lüftungsschlitze oben
-  ctx.strokeStyle = "#1d2230";
-  for (let vx = pc.x + 20; vx < pc.x + 90; vx += 8) {
-    ctx.beginPath();
-    ctx.moveTo(vx, pc.y + 8);
-    ctx.lineTo(vx, pc.y + 16);
     ctx.stroke();
+    ctx.save();
+    ctx.clip();
+    const shine = ctx.createLinearGradient(gx, gy, gx + gw * 0.5, gy + gh);
+    shine.addColorStop(0, "rgba(200, 212, 255, 0.07)");
+    shine.addColorStop(1, "rgba(200, 212, 255, 0)");
+    ctx.fillStyle = shine;
+    for (const [a, b] of [[0.06, 0.26], [0.3, 0.35]]) {
+      ctx.beginPath();
+      ctx.moveTo(gx + gw * a + gh * 0.3, gy);
+      ctx.lineTo(gx + gw * b + gh * 0.3, gy);
+      ctx.lineTo(gx + gw * b - gh * 0.2, gy + gh);
+      ctx.lineTo(gx + gw * a - gh * 0.2, gy + gh);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
   }
-  ctx.fillStyle = "#4a5366";
-  ctx.font = "600 10px 'Segoe UI', sans-serif";
-  ctx.fillText(uiLang === "en" ? "⋮⋮ PC CASE" : "⋮⋮ PC-GEHÄUSE", pc.x + 12, pc.y + 17);
+  ctx.fillStyle = "#98a2bd";
+  ctx.font = "600 11px 'Segoe UI', sans-serif";
+  ctx.fillText(uiLang === "en" ? "⋮⋮ PC case" : "⋮⋮ PC-Gehäuse", pc.x + 12, pc.y + 18);
   ctx.restore();
 }
 
@@ -3309,18 +3886,46 @@ let lastDomTs = 0;
 let gridCache = null;
 const DRAW_INTERVAL_MS = 50;
 
-// Weiches Leuchten ohne teures shadowBlur
+// Einzelne LED: weicher Schein, exakte Farbe im Kern, kleiner Glanzpunkt
 function glowFill(x, y, r, red, green, blue, lum, enabled = true) {
+  const lit = enabled && lum > 8;
   if (enabled && lum > 18) {
-    ctx.fillStyle = `rgba(${red},${green},${blue},0.28)`;
-    ctx.beginPath();
-    ctx.arc(x, y, r + 3.5, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    drawGlow(x, y, r * 3.6, red, green, blue, 0.9);
+    ctx.restore();
   }
-  ctx.fillStyle = enabled && lum > 8 ? `rgb(${red},${green},${blue})` : "#1c2029";
+  ctx.fillStyle = lit ? `rgb(${red},${green},${blue})` : "#232838";
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
+  if (lit) {
+    ctx.fillStyle = "rgba(255, 255, 255, 0.32)";
+    ctx.beginPath();
+    ctx.arc(x - r * 0.28, y - r * 0.3, r * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+let screenGridCanvas = null;
+
+// 8×4-Bildschirmraster weich hochskaliert
+function getScreenPicture(sg) {
+  if (!screenGridCanvas) {
+    screenGridCanvas = document.createElement("canvas");
+    screenGridCanvas.width = 8;
+    screenGridCanvas.height = 4;
+  }
+  const g = screenGridCanvas.getContext("2d");
+  const img = g.createImageData(8, 4);
+  for (let i = 0; i < 32; i++) {
+    img.data[i * 4] = sg[i * 3];
+    img.data[i * 4 + 1] = sg[i * 3 + 1];
+    img.data[i * 4 + 2] = sg[i * 3 + 2];
+    img.data[i * 4 + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return screenGridCanvas;
 }
 
 function getGridCanvas(W, H) {
@@ -3329,7 +3934,7 @@ function getGridCanvas(W, H) {
   c.width = Math.max(1, Math.ceil(W));
   c.height = Math.max(1, Math.ceil(H));
   const g = c.getContext("2d");
-  g.fillStyle = "#12151c";
+  g.fillStyle = "#1b2030";
   for (let gx = 24; gx < W; gx += 28) {
     for (let gy = 24; gy < H; gy += 28) g.fillRect(gx, gy, 1.5, 1.5);
   }
@@ -3369,17 +3974,17 @@ function drawCanvas(ts) {
   // Kleiner Raum um das PC-Chassis (bei SmartHome, Nanoleaf oder externer Peripherie)
   if (hasRoom) {
     ctx.save();
-    ctx.fillStyle = "rgba(22, 26, 34, 0.42)";
-    ctx.strokeStyle = dockTargetNow === "room" ? "#6b7590" : "#272d3f";
+    ctx.fillStyle = "rgba(150, 165, 220, 0.025)";
+    ctx.strokeStyle = dockTargetNow === "room" ? "#8a93b8" : "rgba(178, 192, 250, 0.15)";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([7, 5]);
     roundRect(ctx, 10, 10, W - 20, H - 20, 16);
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = "#485164";
-    ctx.font = "600 10px 'Segoe UI', sans-serif";
-    ctx.fillText(uiLang === "en" ? "ROOM & DESK · PERIPHERALS & SMARTHOME" : "RAUM & SCHREIBTISCH · PERIPHERIE & SMARTHOME", 22, 26);
+    ctx.fillStyle = "#828ca8";
+    ctx.font = "600 11px 'Segoe UI', sans-serif";
+    ctx.fillText(uiLang === "en" ? "Room & desk" : "Raum & Schreibtisch", 22, 26);
     ctx.restore();
   }
 
@@ -3419,43 +4024,53 @@ function drawCanvas(ts) {
     ctx.fill();
     ctx.stroke();
 
+    // Lichthof des Bildschirminhalts
+    const sg = latestPreview?.screen_grid;
+    const ambOn = hasAmbilightActive();
+    const picture = ambOn && Array.isArray(sg) && sg.length >= 8 * 4 * 3;
+    if (picture) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const spread = Math.max(sb.w / 8, sb.h / 4) * 1.9;
+      for (let i = 0; i < 32; i++) {
+        const c = i % 8;
+        const row = i >> 3;
+        if (c > 0 && c < 7 && row > 0 && row < 3) continue;
+        drawGlow(sb.x + ((c + 0.5) / 8) * sb.w, sb.y + ((row + 0.5) / 4) * sb.h, spread, sg[i * 3], sg[i * 3 + 1], sg[i * 3 + 2], 0.45);
+      }
+      ctx.restore();
+    }
+
     // Monitor-Panel
-    ctx.fillStyle = "rgba(12, 15, 22, 0.84)";
-    ctx.strokeStyle = dragState?.type === "screenMove" || dragState?.type === "screenResize" || dockTargetNow === "screen" ? "#38bdf8" : "#343c52";
+    ctx.fillStyle = "rgba(12, 14, 22, 0.92)";
+    ctx.strokeStyle = dragState?.type === "screenMove" || dragState?.type === "screenResize" || dockTargetNow === "screen" ? "#38bdf8" : "rgba(178, 192, 250, 0.27)";
     ctx.lineWidth = 1.6;
     roundRect(ctx, sb.x, sb.y, sb.w, sb.h, 8);
     ctx.fill();
     ctx.stroke();
 
     // Live 8x4 Ambilight-Vorschau im Monitor (wenn Screen-Sync aktiv ist)
-    const sg = latestPreview?.screen_grid;
-    const ambOn = hasAmbilightActive();
-    if (ambOn && Array.isArray(sg) && sg.length >= 8 * 4 * 3) {
-      const ix = sb.x + 6;
-      const iy = sb.y + 22;
-      const iw = sb.w - 12;
-      const ih = sb.h - 28;
-      const cw = iw / 8;
-      const ch = ih / 4;
+    if (picture) {
       ctx.save();
-      ctx.globalAlpha = 0.65;
-      for (let r = 0; r < 4; r++) {
-        for (let c = 0; c < 8; c++) {
-          const idx = (r * 8 + c) * 3;
-          ctx.fillStyle = `rgb(${sg[idx]},${sg[idx + 1]},${sg[idx + 2]})`;
-          ctx.fillRect(ix + c * cw, iy + r * ch, cw + 0.6, ch + 0.6);
-        }
-      }
+      roundRect(ctx, sb.x + 6, sb.y + 22, sb.w - 12, sb.h - 28, 5);
+      ctx.clip();
+      ctx.globalAlpha = 0.88;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(getScreenPicture(sg), sb.x + 6, sb.y + 22, sb.w - 12, sb.h - 28);
       ctx.restore();
     } else {
-      ctx.strokeStyle = "#1d2232";
+      ctx.fillStyle = "rgba(4, 5, 9, 0.6)";
+      ctx.strokeStyle = "rgba(178, 192, 250, 0.1)";
       ctx.lineWidth = 1;
-      ctx.strokeRect(sb.x + 6, sb.y + 22, sb.w - 12, sb.h - 28);
+      roundRect(ctx, sb.x + 6, sb.y + 22, sb.w - 12, sb.h - 28, 5);
+      ctx.fill();
+      ctx.stroke();
     }
 
-    ctx.fillStyle = ambOn ? "#7dd3fc" : "#7a6cf0";
-    ctx.font = "600 10px 'Segoe UI', sans-serif";
-    ctx.fillText(uiLang === "en" ? "⋮⋮ MONITOR · SCREEN-SYNC" : "⋮⋮ MONITOR · SCREEN-SYNC", sb.x + 9, sb.y + 15);
+    ctx.fillStyle = ambOn ? "#9be0ff" : "#98a2bd";
+    ctx.font = "600 11px 'Segoe UI', sans-serif";
+    ctx.fillText("⋮⋮ Monitor", sb.x + 9, sb.y + 15);
 
     // Resize-Anfasser unten rechts am Monitor
     const shx = sb.x + sb.w - 4;
@@ -3480,7 +4095,7 @@ function drawCanvas(ts) {
   if (snapGuides.x !== null) {
     const sx = snapGuides.px ? snapGuides.x : snapGuides.x * W;
     ctx.save();
-    ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
+    ctx.strokeStyle = "rgba(142, 125, 255, 0.7)";
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
     ctx.moveTo(sx, 0);
@@ -3491,7 +4106,7 @@ function drawCanvas(ts) {
   if (snapGuides.y !== null) {
     const sy = snapGuides.px ? snapGuides.y : snapGuides.y * H;
     ctx.save();
-    ctx.strokeStyle = "rgba(200, 210, 230, 0.25)";
+    ctx.strokeStyle = "rgba(142, 125, 255, 0.7)";
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
     ctx.moveTo(0, sy);
@@ -3501,30 +4116,59 @@ function drawCanvas(ts) {
   }
 
   const rgbBuf = latestPreview ? latestPreview.rgb : null;
+  const roomColors = latestPreview?.room_colors || {};
   const prof = activeProfile();
   deviceRects = [];
 
-  for (const dev of devices) {
+  const placed = devices.map((dev) => {
     const [rawW, rawH] = getBoxSize(dev);
     const pos = getCanvasPos(dev);
     const anchor = getDeviceAnchor(dev);
     const ar = anchorRect(anchor, W, H);
-    const sc = 1;
     const bw = Math.round(rawW);
     const bh = Math.round(rawH);
-    const cxTarget = ar.x + pos[0] * ar.w;
-    const cyTarget = ar.y + pos[1] * ar.h;
-    const minX = 14;
-    const maxX = W - bw - 14;
     const minY = hasRoom ? 28 : 12;
-    const maxY = H - bh - 14;
-    const bx = Math.round(Math.max(minX, Math.min(maxX, cxTarget - bw / 2)));
-    const by = Math.round(Math.max(minY, Math.min(maxY, cyTarget - bh / 2)));
-    const isSel =
-      selectedDeviceIds.has(dev.id) ||
-      ((scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id);
+    return {
+      dev, anchor, bw, bh,
+      bx: Math.round(Math.max(14, Math.min(W - bw - 14, ar.x + pos[0] * ar.w - bw / 2))),
+      by: Math.round(Math.max(minY, Math.min(H - bh - 14, ar.y + pos[1] * ar.h - bh / 2))),
+      cols: deviceLedColors(dev, rgbBuf),
+    };
+  });
 
-    drawSilhouette(dev, bx, by, bw, bh, isSel, sc);
+  // Ausgewählte Geräte liegen obenauf; Klicktests laufen über dieselbe Reihenfolge
+  const isPicked = ({ dev }) => selectedDeviceIds.has(dev.id) || ((scope.kind === "device" || scope.kind === "leds") && scope.id === dev.id);
+  placed.sort((a, b) => isPicked(a) - isPicked(b));
+
+  // Erst das Licht aller Geräte, dann die Karten darüber
+  for (const { dev, bx, by, bw, bh, cols } of placed) {
+    if (!cols) continue;
+    drawAmbient(dev.local_leds.map(([lx, ly], i) => [
+      bx + 10 + lx * (bw - 20), by + 26 + ly * (bh - 36), cols[i * 3], cols[i * 3 + 1], cols[i * 3 + 2],
+    ]));
+  }
+  for (const node of roomNodes) {
+    const cols = roomColors[node.previewKey] || [];
+    if (!node.enabled || !cols.length) continue;
+    const leaf = node.nodeType === "nanoleaf";
+    const strip = node.nodeType === "wled" || node.nodeType === "openrgb";
+    const [bw, bh] = leaf ? [134, 104] : strip ? [156, 58] : [148, 54];
+    const { x, y } = roomNodeBox(node, bw, bh, W, H);
+    if (leaf) {
+      drawAmbient((node.raw.panels || []).slice(0, cols.length).map((p, i) => [x + 14 + p.x * (bw - 28), y + 26 + p.y * (bh - 36), ...cols[i]]));
+    } else if (strip) {
+      const n = Math.min(8, cols.length);
+      drawAmbient(Array.from({ length: n }, (_, i) => [x + bw * ((i + 0.5) / n), y + 44, ...cols[Math.floor((i / n) * cols.length)]]));
+    } else {
+      drawAmbient([[x + 20, y + bh / 2, ...cols[0]]]);
+    }
+  }
+
+  for (const { dev, anchor, bx, by, bw, bh, cols } of placed) {
+    const sc = 1;
+    const isSel = isPicked({ dev });
+
+    drawSilhouette(dev, bx, by, bw, bh, isSel, sc, cols);
 
     const padX = Math.round(10 * sc);
     const padTop = Math.round(26 * sc);
@@ -3534,7 +4178,7 @@ function drawCanvas(ts) {
     const anchorTag = ANCHOR_LABELS[anchor].tag;
     let tagW = 0;
     if (anchorTag) {
-      ctx.font = "700 8.5px 'Segoe UI', sans-serif";
+      ctx.font = "700 9px 'Segoe UI', sans-serif";
       tagW = Math.round(ctx.measureText(anchorTag).width) + 8;
       const tx = bx + bw - padX - tagW + 2;
       ctx.fillStyle = "rgba(255,255,255,0.04)";
@@ -3550,8 +4194,8 @@ function drawCanvas(ts) {
     }
 
     // Kopfzeile
-    ctx.fillStyle = dev.connected ? "#d8dde7" : "#676e7b";
-    ctx.font = `600 ${sc < 1 ? 9.5 : 11}px 'Segoe UI', sans-serif`;
+    ctx.fillStyle = dev.connected ? "#eef1fa" : "#8089a1";
+    ctx.font = "600 11.5px 'Segoe UI', sans-serif";
     let lblTxt = dev.label;
     const maxLblW = bw - padX * 2 - (tagW ? tagW + 2 : 0);
     if (ctx.measureText(lblTxt).width > maxLblW) {
@@ -3562,15 +4206,14 @@ function drawCanvas(ts) {
     }
     ctx.fillText(lblTxt, bx + padX, by + Math.round(16 * sc) + (sc < 1 ? 1 : 1));
     if (!dev.connected) {
-      ctx.fillStyle = "#676e7b";
-      ctx.font = `${sc < 1 ? 8.5 : 10}px 'Segoe UI', sans-serif`;
-      ctx.fillText("Getrennt", bx + padX, by + bh - Math.max(4, Math.round(7 * sc)));
+      ctx.fillStyle = "#98a2bd";
+      ctx.font = "11px 'Segoe UI', sans-serif";
+      ctx.fillText(tr("disconnected"), bx + padX, by + bh - Math.max(4, Math.round(7 * sc)));
     }
 
     const areaW = bw - padX * 2;
     const areaH = bh - padTop - padBot;
     const leds = [];
-    const baseOff = dev.slot_index !== null && dev.slot_index !== undefined ? dev.rgb_base : -1;
     const ledOv = prof.devices[dev.id]?.led_overrides || {};
 
     for (let i = 0; i < dev.local_leds.length; i++) {
@@ -3580,10 +4223,10 @@ function drawCanvas(ts) {
       const radius = 4.6 * sc;
 
       let r = 38, g = 42, b = 50;
-      if (dev.connected && rgbBuf && baseOff >= 0 && baseOff + i * 3 + 2 < rgbBuf.length) {
-        r = rgbBuf[baseOff + i * 3];
-        g = rgbBuf[baseOff + i * 3 + 1];
-        b = rgbBuf[baseOff + i * 3 + 2];
+      if (cols) {
+        r = cols[i * 3];
+        g = cols[i * 3 + 1];
+        b = cols[i * 3 + 2];
       }
 
       const lum = r + g + b;
@@ -3611,7 +4254,6 @@ function drawCanvas(ts) {
   }
 
   // Nanoleaf-Wandlayout & Smart-Home Raum-Nodes auf dem Canvas darstellen (wenn Module aktiv)
-  const roomColors = latestPreview?.room_colors || {};
   roomNodeRects = [];
   const fitText = (text, maxW) => {
     const str = String(text || "");
@@ -3625,7 +4267,7 @@ function drawCanvas(ts) {
     return str.slice(0, lo) + "…";
   };
 
-  for (const node of getRoomNodes()) {
+  for (const node of roomNodes) {
     const pos = node.sample_pos;
     const isSel = scope.kind === "smarthome" && scope.nodeType === node.nodeType && scope.index === node.index;
     const cols = roomColors[node.previewKey] || [];
@@ -3634,15 +4276,10 @@ function drawCanvas(ts) {
       const bw = 134, bh = 104;
       const { x: bx, y: by } = roomNodeBox(node, bw, bh, W, H);
       ctx.save();
-      ctx.fillStyle = node.enabled ? "rgba(13, 15, 21, 0.92)" : "rgba(13, 15, 21, 0.65)";
-      ctx.strokeStyle = isSel ? "#8e7dff" : "#272c3b";
-      ctx.lineWidth = isSel ? 1.5 : 1;
-      roundRect(ctx, bx, by, bw, bh, 8);
-      ctx.fill();
-      ctx.stroke();
+      drawCardBase(bx, by, bw, bh, 10, isSel, !node.enabled);
       const tagW = drawNodeAnchorTag(node, bx, by, bw);
-      ctx.fillStyle = node.enabled ? "#d8dde7" : "#676e7b";
-      ctx.font = "600 10.5px 'Segoe UI', sans-serif";
+      ctx.fillStyle = node.enabled ? "#eef1fa" : "#8089a1";
+      ctx.font = "600 11.5px 'Segoe UI', sans-serif";
       ctx.fillText(fitText(`Nanoleaf: ${node.label}`, bw - 16 - tagW), bx + 8, by + 16);
       const panels = node.raw.panels || [];
       for (let pi = 0; pi < panels.length; pi++) {
@@ -3662,19 +4299,14 @@ function drawCanvas(ts) {
       const bw = 156, bh = 58;
       const { x: bx, y: by } = roomNodeBox(node, bw, bh, W, H);
       ctx.save();
-      ctx.fillStyle = node.enabled ? "rgba(13, 15, 21, 0.92)" : "rgba(13, 15, 21, 0.65)";
-      ctx.strokeStyle = isSel ? "#8e7dff" : "#272c3b";
-      ctx.lineWidth = isSel ? 1.5 : 1;
-      roundRect(ctx, bx, by, bw, bh, 8);
-      ctx.fill();
-      ctx.stroke();
+      drawCardBase(bx, by, bw, bh, 10, isSel, !node.enabled);
       const tagW = drawNodeAnchorTag(node, bx, by, bw);
 
-      ctx.fillStyle = node.enabled ? "#d8dde7" : "#676e7b";
-      ctx.font = "600 11px 'Segoe UI', sans-serif";
+      ctx.fillStyle = node.enabled ? "#eef1fa" : "#8089a1";
+      ctx.font = "600 11.5px 'Segoe UI', sans-serif";
       ctx.fillText(fitText(node.label, bw - 20 - tagW), bx + 10, by + 17);
-      ctx.fillStyle = "#7f8796";
-      ctx.font = "10px 'Segoe UI', sans-serif";
+      ctx.fillStyle = "#98a2bd";
+      ctx.font = "11px 'Segoe UI', sans-serif";
       const kindLabel = node.nodeType === "wled" ? "WLED" : "OpenRGB";
       const subTxt = node.enabled
         ? `${kindLabel} · ${node.raw.led_count || 60} LEDs · ${Math.round(pos[0] * 100)}%/${Math.round(pos[1] * 100)}%`
@@ -3705,12 +4337,7 @@ function drawCanvas(ts) {
       const lum = r + g + b;
 
       ctx.save();
-      ctx.fillStyle = node.enabled ? "rgba(13, 15, 21, 0.92)" : "rgba(13, 15, 21, 0.65)";
-      ctx.strokeStyle = isSel ? "#8e7dff" : "#272c3b";
-      ctx.lineWidth = isSel ? 1.5 : 1;
-      roundRect(ctx, bx, by, bw, bh, 8);
-      ctx.fill();
-      ctx.stroke();
+      drawCardBase(bx, by, bw, bh, 10, isSel, !node.enabled);
       const tagW = drawNodeAnchorTag(node, bx, by, bw);
 
       // Glühender Leuchten-Punkt
@@ -3718,17 +4345,19 @@ function drawCanvas(ts) {
       const ly = by + bh / 2;
       ctx.save();
       glowFill(lx, ly, 8.5, r, g, b, lum, node.enabled);
+      ctx.beginPath();
+      ctx.arc(lx, ly, 8.5, 0, Math.PI * 2);
       ctx.strokeStyle = node.enabled ? "rgba(255,255,255,0.28)" : "#363c50";
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.restore();
 
-      ctx.fillStyle = node.enabled ? "#d8dde7" : "#676e7b";
-      ctx.font = "600 11px 'Segoe UI', sans-serif";
+      ctx.fillStyle = node.enabled ? "#eef1fa" : "#8089a1";
+      ctx.font = "600 11.5px 'Segoe UI', sans-serif";
       ctx.fillText(fitText(node.label, bw - 44 - tagW), bx + 36, by + 23);
 
-      ctx.fillStyle = "#7f8796";
-      ctx.font = "10px 'Segoe UI', sans-serif";
+      ctx.fillStyle = "#98a2bd";
+      ctx.font = "11px 'Segoe UI', sans-serif";
       const prefix = node.nodeType === "ha" ? "HA" : "Yeelight";
       const subTxt = node.enabled
         ? `${prefix} · ${Math.round(pos[0] * 100)}% / ${Math.round(pos[1] * 100)}%`
@@ -4080,7 +4709,7 @@ canvas.addEventListener("contextmenu", (e) => {
     });
   }
   addItem("Gerät entfernen", async () => {
-    const ok = await confirmModal("Gerät entfernen?", `„${hit.label}“ wirklich löschen? Über „Hardware erkennen“ wieder hinzufügbar, sofern angeschlossen.`);
+    const ok = await confirmModal("Gerät entfernen?", `„${hit.label}“ wirklich löschen? Über „Hardware erkennen“ wieder hinzufügbar, sofern angeschlossen.`, "Entfernen");
     if (!ok) return;
     store = await invoke("set_device_hidden", { deviceId: hit.id, hidden: true });
     devices = await invoke("get_devices");
@@ -4685,13 +5314,16 @@ function openModal(titleText, placeholder = "", multiline = false, gameExe = nul
   });
 }
 
-function confirmModal(title, text) {
+function confirmModal(title, text, yesLabel = null) {
   return new Promise((resolve) => {
     const modal = document.getElementById("confirm-modal");
     document.getElementById("confirm-title").textContent = title;
     document.getElementById("confirm-text").textContent = text;
     modal.classList.remove("hidden");
     const yes = document.getElementById("confirm-yes");
+    yes.textContent = yesLabel || "Ja";
+    yes.classList.toggle("btn-danger", yesLabel !== null);
+    document.getElementById("confirm-no").textContent = yesLabel ? "Abbrechen" : "Nein";
     const close = (v) => {
       modal.classList.add("hidden");
       document.removeEventListener("keydown", onKey, true);
@@ -4797,6 +5429,7 @@ document.getElementById("act-prof-imp").onclick = async () => {
 
 document.getElementById("act-prof-del").onclick = async () => {
   const cur = store.active_profile;
+  if (!(await confirmModal("Profil löschen?", `„${cur}“ wird mit allen Effekten, Gruppen und der Anordnung gelöscht. Das lässt sich nicht rückgängig machen.`, "Löschen"))) return;
   try {
     store = await invoke("delete_profile", { name: cur });
     renderAll();
@@ -4851,14 +5484,14 @@ async function renderDiagnosticsModal() {
   const tb = document.createElement("tbody");
   for (const h of diag.hardware) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td class="mono">${escHtml(h.hw_id)}</td><td>${h.connected ? "Verbunden" : "Getrennt"}</td><td class="mono">${h.write_latency_ms.toFixed(1)} ms</td><td class="mono">${h.frames}</td><td class="mono">${h.reconnects}</td><td style="color:var(--err)">${escHtml(h.last_error || "–")}</td>`;
+    tr.innerHTML = `<td class="mono">${escHtml(h.hw_id)}</td><td style="color:var(${h.connected ? "--ok" : "--dim"})">${h.connected ? "Verbunden" : "Getrennt"}</td><td class="mono">${h.write_latency_ms.toFixed(1)} ms</td><td class="mono">${h.frames}</td><td class="mono">${h.reconnects}</td><td style="color:var(${h.last_error ? "--err" : "--dim"})">${escHtml(h.last_error || "–")}</td>`;
     tb.appendChild(tr);
   }
   tbl.appendChild(tb);
   body.appendChild(tbl);
 
   const pathLbl = document.createElement("div");
-  pathLbl.style.fontSize = "11px";
+  pathLbl.style.fontSize = "12px";
   pathLbl.style.color = "var(--dim)";
   pathLbl.textContent = `Logdatei: ${diag.log_path}`;
   body.appendChild(pathLbl);
@@ -4954,7 +5587,7 @@ function renderDiscoveryBody() {
 
     if (tInfo && !tInfo.ok && tInfo.error) {
       const errDiv = document.createElement("div");
-      errDiv.style.fontSize = "11px";
+      errDiv.style.fontSize = "12px";
       errDiv.style.color = "var(--err)";
       errDiv.textContent = tInfo.error;
       card.appendChild(errDiv);
@@ -4967,7 +5600,7 @@ function renderDiscoveryBody() {
       if (c.hw_id === "fans") {
         const presetWrap = document.createElement("label");
         presetWrap.className = "field-inline";
-        presetWrap.style.fontSize = "11px";
+        presetWrap.style.fontSize = "12px";
         presetWrap.innerHTML = `<span>Lüfter-LEDs</span>`;
         const sel = document.createElement("select");
         for (const [cnt, lbl] of [
@@ -5000,7 +5633,7 @@ function renderDiscoveryBody() {
           order = Array.from({ length: n }, (_, i) => i);
         }
         const wrap = document.createElement("div");
-        wrap.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11px";
+        wrap.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px";
         wrap.innerHTML = `<span>Reihenfolge (links → rechts):</span>`;
         order.forEach((mod, pos) => {
           const sel = document.createElement("select");
@@ -5121,7 +5754,7 @@ async function openDiscoveryModal() {
 document.getElementById("btn-scan-hardware").onclick = openDiscoveryModal;
 document.getElementById("disc-rescan").onclick = () => runHardwareScan(false, true);
 document.getElementById("disc-reset").onclick = async () => {
-  const ok = await confirmModal("Alle Geräte entfernen?", "Alle Geräte entfernen und neu suchen? Nur erkannte RGB-Hardware wird wieder aktiviert.");
+  const ok = await confirmModal("Alle Geräte entfernen?", "Alle Geräte entfernen und neu suchen? Nur erkannte RGB-Hardware wird wieder aktiviert.", "Entfernen & suchen");
   if (ok) await runHardwareScan(true);
 };
 document.getElementById("disc-test-all").onclick = async () => {
@@ -5228,7 +5861,6 @@ document.getElementById("btn-settings").onclick = () => {
     .catch(() => {});
 };
 
-document.getElementById("settings-close").onclick = closeSettingsModal;
 const closeFanModal = () => document.getElementById("fan-modal").classList.add("hidden");
 document.getElementById("btn-fans").onclick = async () => {
   aioTelemetry = await invoke("get_aio_telemetry").catch(() => null);
@@ -5236,7 +5868,6 @@ document.getElementById("btn-fans").onclick = async () => {
   renderFanModal();
   document.getElementById("fan-modal").classList.remove("hidden");
 };
-document.getElementById("fan-close").onclick = closeFanModal;
 document.getElementById("fan-close-x").onclick = closeFanModal;
 onBackdropClick("fan-modal", closeFanModal);
 document.getElementById("settings-close-x").onclick = closeSettingsModal;
@@ -5274,12 +5905,20 @@ document.getElementById("mode-move").onclick = () => {
   interactionMode = "move";
   document.getElementById("mode-move").classList.add("active");
   document.getElementById("mode-select").classList.remove("active");
+  showHint();
 };
 
 document.getElementById("mode-select").onclick = () => {
   interactionMode = "select";
   document.getElementById("mode-select").classList.add("active");
   document.getElementById("mode-move").classList.remove("active");
+  showHint();
+};
+
+document.getElementById("btn-hint").onclick = () => {
+  const el = document.getElementById("viewport-hint");
+  if (el.classList.contains("away")) showHint(20000);
+  else el.classList.add("away");
 };
 
 // --- Splashscreen ---
@@ -5335,6 +5974,8 @@ function initSwitchAnimator() {
 async function init() {
   resizeCanvas();
   window.addEventListener("resize", resizeCanvas);
+  new ResizeObserver(resizeCanvas).observe(wrap);
+  initRangeFill();
 
   devices = await invoke("get_devices");
   store = await invoke("get_store");
@@ -5401,54 +6042,36 @@ async function init() {
     document.getElementById("bar-ram").style.width = `${ramPct}%`;
     document.getElementById("val-water").textContent = pkt.liquid > 0 ? `${pkt.liquid.toFixed(1)} °C` : "–";
 
-    // Live-RGB-Farb-Dots in der linken Geräteliste aktualisieren
-    if (Array.isArray(pkt.rgb) && devices.length) {
+    // Live-Farben der Karten links
+    if (Array.isArray(pkt.rgb)) {
       for (const dev of devices) {
-        const dot = document.querySelector(`[data-hw-dot="${CSS.escape(dev.id)}"]`);
-        if (!dot) continue;
-        if (!dev.connected || dev.slot_index === null || dev.slot_index === undefined) {
-          dot.style.background = "";
-          dot.style.boxShadow = "";
-          continue;
-        }
         const base = dev.rgb_base || 0;
-        if (base + 2 < pkt.rgb.length) {
-          let sr = 0, sg = 0, sb = 0, cnt = Math.min(dev.led_count, 8);
-          const step = Math.max(1, Math.floor(dev.led_count / cnt));
-          let n = 0;
+        let live = "";
+        if (dev.connected && dev.slot_index !== null && dev.slot_index !== undefined && base + 2 < pkt.rgb.length) {
+          let sr = 0, sg = 0, sb = 0, n = 0;
+          const step = Math.max(1, Math.floor(dev.led_count / Math.min(dev.led_count, 8)));
           for (let li = 0; li < dev.led_count && base + li * 3 + 2 < pkt.rgb.length; li += step) {
             sr += pkt.rgb[base + li * 3];
             sg += pkt.rgb[base + li * 3 + 1];
             sb += pkt.rgb[base + li * 3 + 2];
             n++;
           }
-          if (n > 0) {
-            const r = Math.round(sr / n), g = Math.round(sg / n), b = Math.round(sb / n);
-            if (r + g + b > 18) {
-              dot.style.background = `rgb(${r},${g},${b})`;
-              dot.style.boxShadow = `0 0 6px rgb(${r},${g},${b})`;
-            } else {
-              dot.style.background = "";
-              dot.style.boxShadow = "";
-            }
-          }
+          if (n > 0) live = liveRgb(sr / n, sg / n, sb / n);
         }
+        liveColors.set(dev.id, live);
+        const chip = document.querySelector(`[data-hw-dot="${CSS.escape(dev.id)}"]`);
+        if (chip) applyLive(chip, dev.id);
       }
+      updateFxLive();
     }
 
     if (pkt.room_colors) {
       for (const node of getRoomNodes()) {
-        const dot = document.querySelector(`[data-room-dot="${CSS.escape(node.previewKey)}"]`);
-        if (!dot) continue;
         const cols = pkt.room_colors[node.previewKey];
         const rgb = node.enabled && Array.isArray(cols) && cols.length ? cols[0] : null;
-        if (rgb && rgb[0] + rgb[1] + rgb[2] > 18) {
-          dot.style.background = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
-          dot.style.boxShadow = `0 0 6px rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
-        } else {
-          dot.style.background = "";
-          dot.style.boxShadow = "";
-        }
+        liveColors.set(node.previewKey, rgb ? liveRgb(rgb[0], rgb[1], rgb[2]) : "");
+        const chip = document.querySelector(`[data-room-dot="${CSS.escape(node.previewKey)}"]`);
+        if (chip) applyLive(chip, node.previewKey);
       }
     }
 
@@ -5550,15 +6173,18 @@ async function installUpdate(info, badge) {
 // --- Erststart-Onboarding-Assistent ---
 const ONBOARD_STEPS = [
   {
-    title: "1/3 · Hardware direkt ohne Bloatware",
-    text: "Lumen erkennt Mainboard, GPU, Lüfter, AIO, RAM, Controller und Makropads automatisch. Oben links unter „↻ Erkennen“ kannst du neue Geräte jederzeit scannen und per RGBW-Test prüfen.",
+    icon: DEV_ICONS.board,
+    title: "Deine Hardware, direkt angesteuert",
+    text: "Lumen erkennt Mainboard, GPU, Lüfter, AIO, RAM, Controller und Makropads automatisch. Oben links über „Erkennen“ kannst du neue Geräte jederzeit scannen und per RGBW-Test prüfen.",
   },
   {
-    title: "2/3 · 2D-Studio-Canvas & 1-Klick-Szenen",
-    text: "Verschiebe deine Komponenten im 2D-Layout exakt wie in deinem PC. Sie docken an PC-Gehäuse oder Monitor an und wandern mit. Per Rechtsklick öffnest du das Geräte-Menü (u. a. „Verankern an“); rechts im Inspector warten 1-Klick-Szenen, Multi-Stop-Verläufe und Einzel-LED-Auswahl.",
+    icon: DEV_ICONS.fans,
+    title: "2D-Ansicht und Szenen",
+    text: "Verschiebe deine Komponenten im 2D-Layout exakt wie in deinem PC. Sie docken an PC-Gehäuse oder Monitor an und wandern mit. Per Rechtsklick öffnest du das Geräte-Menü (u. a. „Verankern an“); rechts wählst du Szenen, Effekte und eigene Verläufe.",
   },
   {
-    title: "3/3 · Modulare Power-Features",
+    icon: DEV_ICONS.smarthome,
+    title: "Module nach Bedarf",
     text: "Unter Einstellungen → Module aktivierst du nach Bedarf H150i-Lüfterkurven, Home Assistant / Yeelight / WLED, Nanoleaf, OpenRGB-Bridge, WASM-Plugins oder den Custom-Build-Generator.",
   },
 ];
@@ -5573,7 +6199,7 @@ function openOnboarding(idx = 0) {
 function renderOnboarding() {
   const step = ONBOARD_STEPS[onboardIdx];
   document.getElementById("onboard-body").innerHTML =
-    `<div class="onboard-step"><h3>${escHtml(step.title)}</h3><p>${escHtml(step.text)}</p>${onboardIdx === 0 ? '<button id="onboard-reset" class="btn btn-ghost">Zurücksetzen &amp; neu suchen</button>' : ""}</div>`;
+    `<div class="onboard-step"><div class="onboard-icon">${step.icon}</div><h3>${escHtml(step.title)}</h3><p>${escHtml(step.text)}</p>${onboardIdx === 0 ? '<button id="onboard-reset" class="btn btn-ghost">Zurücksetzen &amp; neu suchen</button>' : ""}</div>`;
   const resetBtn = document.getElementById("onboard-reset");
   if (resetBtn) {
     resetBtn.onclick = async () => {

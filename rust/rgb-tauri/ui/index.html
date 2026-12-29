@@ -25,11 +25,15 @@
       </div>
 
       <div class="toolbar">
-        <div class="profile-bar">
+        <button id="btn-update" class="btn btn-xs update-badge hidden" title="Neues Update verfügbar"></button>
+
+        <div class="cluster">
           <span class="toolbar-lbl">Profil</span>
           <select id="profile-select" title="Aktives Profil"></select>
-          <button id="btn-save-profile" class="btn btn-sm" title="Als neues Profil speichern">Speichern als…</button>
-          <button id="btn-profile-menu" class="btn btn-icon btn-sm" title="Profil verwalten">
+          <button id="btn-save-profile" class="btn btn-icon" title="Als neues Profil speichern">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4"/><path d="M8 20v-6h8v6"/></svg>
+          </button>
+          <button id="btn-profile-menu" class="btn btn-icon" title="Profil verwalten" aria-label="Profil verwalten">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
           </button>
           <div id="profile-popover" class="popover hidden">
@@ -43,20 +47,17 @@
           </div>
         </div>
 
-        <div class="divider"></div>
-
-        <button id="btn-undo" class="btn btn-icon btn-sm" title="Rückgängig (Strg+Z)" disabled>
+        <div class="cluster">
+        <button id="btn-undo" class="btn btn-icon" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" disabled>
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
         </button>
-        <button id="btn-redo" class="btn btn-icon btn-sm" title="Wiederholen (Strg+Y)" disabled>
+        <button id="btn-redo" class="btn btn-icon" title="Wiederholen (Strg+Y)" aria-label="Wiederholen" disabled>
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
         </button>
+        </div>
 
-        <div class="divider"></div>
-
-        <button id="btn-update" class="btn btn-xs update-badge hidden" title="Neues Update verfügbar"></button>
-
-        <button id="btn-fans" class="btn btn-icon btn-sm" title="Lüfter &amp; Pumpe" aria-label="Lüfter &amp; Pumpe">
+        <div class="cluster">
+        <button id="btn-fans" class="btn btn-icon" title="Lüfter &amp; Pumpe" aria-label="Lüfter &amp; Pumpe">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="1.6"></circle>
             <path d="M12 10.4C12 6 10.5 3 8 3c-1.7 0-2.6 1.6-2 3.4.7 2 3.4 3.4 6 4"></path>
@@ -66,33 +67,33 @@
           </svg>
         </button>
 
-        <button id="btn-settings" class="btn btn-icon btn-sm" title="Allgemeine Einstellungen" aria-label="Allgemeine Einstellungen">
+        <button id="btn-settings" class="btn btn-icon" title="Allgemeine Einstellungen" aria-label="Allgemeine Einstellungen">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
         </button>
+        </div>
       </div>
     </header>
 
     <main class="workspace">
       <aside class="sidebar sidebar-left">
-        <div class="panel-header">
-          <span>Hardware &amp; Zonen</span>
-        </div>
-
         <div class="section">
           <div class="section-head">
-            <span>Zonen / Gruppen</span>
-            <button id="btn-add-group" class="btn btn-xs">+ Gruppe</button>
+            <span id="lbl-groups">Gruppen</span>
+            <button id="btn-add-group" class="btn btn-xs btn-ghost">+ Gruppe</button>
           </div>
           <div id="group-list" class="list"></div>
         </div>
 
         <div class="section flex-fill">
           <div class="section-head">
-            <span>Geräte</span>
-            <button id="btn-scan-hardware" class="btn btn-xs" title="Neue Hardware suchen, testen &amp; aktivieren">↻ Erkennen</button>
+            <span id="lbl-devices">Geräte</span>
+            <button id="btn-scan-hardware" class="btn btn-xs btn-ghost" title="Neue Hardware suchen, testen &amp; aktivieren">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></svg>
+              <span>Erkennen</span>
+            </button>
           </div>
           <div id="device-list" class="list"></div>
         </div>
@@ -100,32 +101,40 @@
 
       <section class="viewport">
         <div class="viewport-bar">
-          <div class="mode-switch">
-            <button id="mode-move" class="btn btn-sm active">Verschieben</button>
-            <button id="mode-select" class="btn btn-sm">LEDs auswählen</button>
+          <div class="segmented mode-switch">
+            <button id="mode-move" class="active">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>
+              <span>Verschieben</span>
+            </button>
+            <button id="mode-select">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg>
+              <span>LEDs wählen</span>
+            </button>
           </div>
           <div class="viewport-tools">
-            <button id="btn-toggle-chassis" class="btn btn-xs active" title="PC-Gehäuse-Kontur ein-/ausblenden">Gehäuse</button>
-            <button id="btn-toggle-screen" class="btn btn-xs" title="Monitor-Bereich für Screen-Sync ein-/ausblenden">Monitor</button>
-            <button id="btn-toggle-snap" class="btn btn-xs active" title="Am Raster ausrichten">Snap</button>
-            <button id="btn-toggle-test" class="btn btn-xs" title="LED bei Maus-Hover kurz aufblitzen lassen">Hover-Test</button>
-            <button id="btn-zoom-reset" class="btn btn-xs btn-ghost" title="Zoom &amp; Ansicht zurücksetzen">100%</button>
+            <button id="btn-toggle-chassis" class="tool-toggle active" title="PC-Gehäuse-Kontur ein-/ausblenden">Gehäuse</button>
+            <button id="btn-toggle-screen" class="tool-toggle" title="Monitor-Bereich für Screen-Sync ein-/ausblenden">Monitor</button>
+            <button id="btn-toggle-snap" class="tool-toggle active" title="Karten beim Ziehen am Raster ausrichten">Raster</button>
+            <button id="btn-toggle-test" class="tool-toggle" title="LED blitzt kurz auf, wenn die Maus darüberfährt">Blitz-Test</button>
+            <button id="btn-zoom-reset" class="btn btn-xs btn-ghost zoom-btn" title="Zoom &amp; Ansicht zurücksetzen">100%</button>
           </div>
         </div>
         <div class="canvas-wrap" id="canvas-wrap">
           <canvas id="preview-canvas"></canvas>
-          <div class="canvas-overlay-hint" id="viewport-hint">
-            Karten ziehen · Leertaste + Ziehen verschiebt · Mausrad zoomt · Klick auf LED wählt Einzelfarbe
-          </div>
+          <div class="canvas-overlay-hint" id="viewport-hint"></div>
+          <button id="btn-hint" class="hint-toggle" title="Bedienhilfe ein-/ausblenden" aria-label="Bedienhilfe">?</button>
         </div>
       </section>
 
       <aside class="sidebar sidebar-right">
         <div class="panel-header">
-          <span id="inspector-title">Inspector · Global</span>
-          <div class="scope-pills">
-            <button id="btn-global-scope" class="btn btn-xs active">Global</button>
-            <button id="btn-hardware-scope" class="btn btn-xs" title="Beleuchtung sichern, wenn Lumen nicht läuft">Offline</button>
+          <div class="insp-head">
+            <span class="insp-kicker" id="inspector-kicker">Alle Geräte</span>
+            <span class="insp-title" id="inspector-title">Global</span>
+          </div>
+          <div class="segmented scope-pills">
+            <button id="btn-global-scope" class="active">Global</button>
+            <button id="btn-hardware-scope" title="Beleuchtung sichern, wenn Lumen nicht läuft">Offline</button>
           </div>
         </div>
         <div id="inspector-body" class="inspector-body"></div>
@@ -138,7 +147,7 @@
           <span class="status-dot online" id="stat-dot"></span>
           <span id="stat-devices">0 / 6 Geräte</span>
         </button>
-        <span class="sep">·</span>
+        <span class="sep"></span>
         <span id="stat-audio">Audio: Bereit</span>
         <canvas id="eq-canvas" width="96" height="16" class="eq-canvas hidden" title="Live Audio-Spektrum (16 Bänder)"></canvas>
       </div>
@@ -155,15 +164,15 @@
     <div class="modal-card">
       <div class="modal-title" id="modal-title">Eingabe</div>
       <input type="text" id="modal-input" class="input" />
-      <textarea id="modal-textarea" class="input hidden" rows="7" style="font-family:ui-monospace,Consolas,monospace;resize:vertical"></textarea>
-      <div id="modal-game-row" class="hidden" style="margin-top:10px">
-        <label for="modal-game" style="font-size:12px;opacity:.8">Automatisch starten bei (Spiel / Prozess, optional):</label>
+      <textarea id="modal-textarea" class="input hidden" rows="7"></textarea>
+      <div id="modal-game-row" class="hidden">
+        <label for="modal-game">Automatisch starten bei (Spiel / Prozess, optional):</label>
         <input type="text" id="modal-game" class="input" list="modal-game-list" placeholder="z. B. cs2.exe" />
         <datalist id="modal-game-list"></datalist>
       </div>
       <div class="modal-actions">
         <button id="modal-cancel" class="btn btn-ghost">Abbrechen</button>
-        <button id="modal-ok" class="btn">Übernehmen</button>
+        <button id="modal-ok" class="btn btn-primary">Übernehmen</button>
       </div>
     </div>
   </div>
@@ -174,7 +183,7 @@
       <p id="confirm-text"></p>
       <div class="modal-actions">
         <button id="confirm-no" class="btn btn-ghost">Nein</button>
-        <button id="confirm-yes" class="btn">Ja</button>
+        <button id="confirm-yes" class="btn btn-primary">Ja</button>
       </div>
     </div>
   </div>
@@ -185,36 +194,30 @@
       <p id="update-modal-text"></p>
       <div class="modal-actions">
         <button id="update-later" class="btn btn-ghost">Später</button>
-        <button id="update-now" class="btn">Jetzt aktualisieren</button>
+        <button id="update-now" class="btn btn-primary">Jetzt aktualisieren</button>
       </div>
     </div>
   </div>
 
   <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
-    <div class="modal-card modal-card-xl">
+    <div class="modal-card settings-shell">
       <div class="settings-header">
         <div class="modal-title" id="settings-modal-title">Einstellungen &amp; Module</div>
         <button id="settings-close-x" class="btn btn-icon btn-ghost btn-sm" aria-label="Schließen">✕</button>
       </div>
       <div id="settings-tabs" class="settings-tabs"></div>
       <div id="settings-body" class="settings-body"></div>
-      <div class="modal-actions">
-        <button id="settings-close" class="btn">Schließen</button>
-      </div>
     </div>
   </div>
 
   <div id="fan-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="fan-modal-title">
-    <div class="modal-card modal-card-xl">
+    <div class="modal-card modal-card-xl fan-shell">
       <div class="settings-header">
         <div class="modal-title" id="fan-modal-title">Lüfter &amp; Pumpe</div>
         <button id="fan-close-x" class="btn btn-icon btn-ghost btn-sm" aria-label="Schließen">✕</button>
       </div>
       <div id="fan-tabs" class="settings-tabs"></div>
       <div id="fan-body" class="settings-body"></div>
-      <div class="modal-actions">
-        <button id="fan-close" class="btn">Schließen</button>
-      </div>
     </div>
   </div>
 
@@ -258,7 +261,7 @@
         <button id="onboard-skip" class="btn btn-icon btn-ghost btn-sm" aria-label="Überspringen">✕</button>
       </div>
       <div id="onboard-body" class="onboard-body"></div>
-      <div class="modal-actions" style="justify-content:space-between;align-items:center">
+      <div class="modal-actions onboard-foot">
         <div id="onboard-dots" class="onboard-dots"></div>
         <div class="action-row">
           <button id="onboard-prev" class="btn btn-ghost">Zurück</button>
