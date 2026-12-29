@@ -282,10 +282,12 @@ Wenn das Modul **Lokale HTTP-API** und der Schalter **HTTP-API aktiv** eingescha
 | Methode & Pfad | Parameter | Wirkung |
 | :--- | :--- | :--- |
 | `GET /status` | – | Liefert JSON mit `active_profile`, `fps`, `connected_count`, `audio_active`, `stealth_active`, `temp_warning`, `cpu`, `gpu`, `ram`, `liquid_temp_c`. |
-| `GET` / `POST /profile` | `?name=Gaming` oder JSON `{"name":"Gaming"}` | Wechselt das aktive Profil und speichert die Auswahl. |
-| `GET` / `POST /brightness` | `?value=120` oder JSON `{"value":120}` | Setzt die globale Helligkeit (`0–255`). |
-| `GET` / `POST /notify` | `?color=FF0055&ms=700` oder JSON `{"color":"FF0055"}` | Löst einen weich ausblendenden Benachrichtigungs-Farbpuls auf allen Geräten aus. |
-| `GET` / `POST /off` | – | Schaltet den globalen Effekt auf `off`. |
+| `POST /profile` | `?name=Gaming` oder JSON `{"name":"Gaming"}` | Wechselt das aktive Profil und speichert die Auswahl. |
+| `POST /brightness` | `?value=120` oder JSON `{"value":120}` | Setzt die globale Helligkeit (`0–255`). |
+| `POST /notify` | `?color=FF0055&ms=700` oder JSON `{"color":"FF0055"}` | Löst einen weich ausblendenden Benachrichtigungs-Farbpuls auf allen Geräten aus. |
+| `POST /off` | – | Schaltet den globalen Effekt auf `off`. |
+
+Änderungen sind nur per `POST` möglich (`GET` liefert `405`), damit kein Link oder Bild auf einer Webseite etwas umschalten kann. Anfragen von fremden Webseiten oder mit einem anderen `Host` als `127.0.0.1`, `localhost` bzw. `[::1]` werden abgelehnt.
 
 **Beispiele (PowerShell / curl):**
 ```powershell
@@ -329,7 +331,8 @@ Der DualSense, das Makropad und Logitech-Lightspeed-Mäuse (z. B. G305, 1 LED, H
 Klicke auf **`Beispiel-Plugins anlegen`** und **`Plugin-Ordner öffnen`**, um Vorlagen im Ordner `plugins/` neben `rgb_profiles.json` zu erzeugen:
 - **HID-JSON-Geräte (`.rgbplugin.json`):** Zum Aktivieren die Dateiendung `.disabled` entfernen (also `mein_geraet.rgbplugin.json`). Felder: `vid`, `pid`, `usage_page`, `usage`, `report_type` (`"output"` oder `"feature"`), `report_id`, `packet_len`, `led_count`, `r_offset`, `g_offset`, `b_offset`, `stride`, `header_hex`, `rate_hz`.
 - **WASM-Effekte (`.wasm`):** Sandbox-Ausführung über `wasmi`. Das WASM-Modul exportiert `render(t_ms: i32, x_0_1000: i32, y_0_1000: i32) -> i32` (Rückgabe `0x00RRGGBB`). Aktiviert wird ein WASM-Effekt im Profil-JSON über `"effect": "wasm:<dateiname_ohne_endung>"` (für HID-JSON-Plugins).
-- Einzelne Plugins lassen sich im UI per Checkbox deaktivieren (`disabled_plugins`).
+- **Bestätigung:** Ein neues Plugin ist inaktiv, bis du es im UI per Checkbox aktivierst und bestätigst. Die Bestätigung gilt für genau diesen Dateiinhalt; wird die Datei geändert, muss sie neu bestätigt werden.
+- **Grenzen:** WASM-Module dürfen höchstens 16 MiB Speicher belegen und je Aufruf nur begrenzt rechnen. HID-JSON-Plugins können beliebige Daten an ihr USB-Gerät senden, aktiviere also nur Dateien aus vertrauenswürdiger Quelle.
 
 ### Custom-Build-Generator (früher „Forge“)
 Hilfswerkzeug, um eine maßgeschneiderte Lumen-Version für einen anderen PC bauen zu lassen. Im Dialog steht ein Erklärungstext; die Felder (z. B. Anzahl LEDs pro Lüfter) sind beschriftet:
@@ -351,6 +354,7 @@ Hilfswerkzeug, um eine maßgeschneiderte Lumen-Version für einen anderen PC bau
 | :--- | :--- |
 | `rgb_profiles.json` | Hauptspeicher: Profile, Gruppen, Geräte-Overrides, Kalibrierung, Offline-Beleuchtung, Automatisierung, Module, Smart Home, Cooling, Nanoleaf, Fensterposition. |
 | `rgb_profiles.json.bak` | Vorheriger Stand. Ist die Hauptdatei beschädigt oder fehlt sie, stellt Lumen ihn wieder her, zeigt einen Hinweis und hebt die defekte Datei als `rgb_profiles.json.defekt-…` auf. Zum Zurücksetzen beide Dateien löschen. |
+| *(Zugangs-Token)* | Home-Assistant- und Nanoleaf-Token stehen unter Windows verschlüsselt (DPAPI, an dein Benutzerkonto gebunden) in `rgb_profiles.json`. Auf einem anderen PC oder Konto musst du sie neu eingeben bzw. neu koppeln. |
 | `rgb_config.json` | Kompatibilitätsdatei für CLI-Daemon / Python-Referenzskripte (`legacy-python/`) (wird beim Speichern automatisch synchronisiert). |
 | `hardware.json` | Optionaler Export der Canvas-Karten und LED-Offsets (wird beim Start bevorzugt geladen, falls vorhanden). |
 | `Lumen.log` | Rotierendes Diagnose-Protokoll (max. 512 KB + `.log.1`, auch im Diagnose-Modal einsehbar). |

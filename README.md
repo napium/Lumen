@@ -28,7 +28,7 @@ Steuert interne PC-Hardware direkt über **USB-HID**, **SMBus** und **GPU-I2C** 
 - **Smartphone-Companion (PWA):** Steuert Profile, Effekt, Farbe, Helligkeit, Geschwindigkeit und Smart-Home-Geräte (Home Assistant, Yeelight, WLED, Nanoleaf) per Webapp im WLAN. Aktivierung unter *Einstellungen → Automatisierung*, Kopplung per QR-Code (Standard: aus, Port `27183`, nur private Netze, Token-geschützt).
 - **Spiele-Integration (optionale Module, standardmäßig aus):** **CS2 Game State Integration** (Port `27184`, Teamfarbe CT/T, Bombe gelegt/entschärft/explodiert), **Razer-Chroma-REST-Emulator** (Port `54235`, nur REST-API, nicht das SDK) und **SteelSeries-GameSense-Emulator** (Port `51248`). Die CS2-Anbindung wurde bisher nur mit simulierten Payloads getestet.
 - **OpenRGB Bridge, Plugins & Custom-Build-Generator:** Bindet OpenRGB-SDK-Geräte (`6742`) ein – übernommene Geräte lassen sich in der 2D-Ansicht positionieren, nicht übernommene bleiben unangetastet –, lädt eigene `.wasm`-Effekte (Sandbox mit Fuel-Limit) und `.rgbplugin.json`-HID-Geräte aus `plugins/` und erzeugt mit dem **Custom-Build-Generator** maßgeschneiderte Builds für weitere PCs.
-- **Sicherheit:** Lokale API nur auf `127.0.0.1` mit Cross-Origin-/CSRF-Schutz, Companion-Server nur für Geräte im lokalen Netz und nur nach Kopplung (Token als SHA-256-Hash gespeichert), Host-Prüfungen für Smart-Home-Ziele und Größenlimits für Plugins.
+- **Sicherheit:** Lokale API nur auf `127.0.0.1`, Änderungen nur per `POST`, mit Prüfung von `Origin` und `Host`; Companion-Server nur für Geräte im lokalen Netz und nur nach Kopplung (Token als SHA-256-Hash gespeichert, Verbindung unverschlüsselt); Smart-Home-Token verschlüsselt (Windows DPAPI); Plugins erst nach Bestätigung, mit Größen- und Speicherlimits.
 - **Profile, Tray & Diagnose:** JSON-Profile mit Duplizieren/Umbenennen/Export/Import, System-Tray mit Schnellschaltern, Einzelinstanz-Schutz und integriertes Diagnose-/Log-Fenster (`Lumen.log`).
 - **Modulare Architektur:** Jedes optionale Modul (Smart Home, Cooling, Nanoleaf, OpenRGB, Plugins, Forge, HTTP-API) lässt sich im Einstellungs-Menü (`⚙`) einzeln deaktivieren.
 
@@ -183,4 +183,4 @@ rgb.exe effect rainbow --speed 0.3 --brightness 200
 rgb.exe off
 ```
 
-Weitere Details zu Protokollen und Architektur: [PROJECT.md](PROJECT.md) · Vollständige Einstellungs- & Smart-Home-Anleitung: [DOKUMENTATION.md](DOKUMENTATION.md) · KI-Vorlage: [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md).
+Vollständige Einstellungs- & Smart-Home-Anleitung: [DOKUMENTATION.md](DOKUMENTATION.md) · KI-Vorlage: [TEMPLATE_GUIDE.md](TEMPLATE_GUIDE.md).

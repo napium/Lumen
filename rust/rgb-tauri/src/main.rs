@@ -14,6 +14,7 @@ mod plugins;
 #[cfg(windows)]
 mod relocate;
 mod remote;
+mod secrets;
 mod smarthome;
 mod state;
 mod system;
@@ -707,7 +708,23 @@ async fn pair_nanoleaf_device(ip: String, token: Option<String>) -> Result<Nanol
 fn set_plugins_settings(state: State<'_, AppHandleState>, plugins: PluginsSettings) -> Result<ProfileStore, String> {
     {
         let mut st = state.engine.store.write().unwrap();
-        st.plugins = plugins;
+        // Bestätigungen ändert nur `set_plugin_approval`; die Oberfläche schickt hier evtl. einen alten Stand
+        let approved = std::mem::take(&mut st.plugins.approved);
+        st.plugins = PluginsSettings { approved, ..plugins };
+    }
+    state.engine.persist().map_err(|e| e.to_string())?;
+    Ok(state.engine.store.read().unwrap().clone())
+}
+
+/// Mit `hash` wird genau dieser Stand der Datei freigegeben, ohne wird die Freigabe entzogen.
+#[tauri::command]
+fn set_plugin_approval(state: State<'_, AppHandleState>, file: String, hash: Option<String>) -> Result<ProfileStore, String> {
+    {
+        let mut st = state.engine.store.write().unwrap();
+        match hash {
+            Some(hash) => st.plugins.approved.insert(file, hash),
+            None => st.plugins.approved.remove(&file),
+        };
     }
     state.engine.persist().map_err(|e| e.to_string())?;
     Ok(state.engine.store.read().unwrap().clone())
@@ -722,8 +739,8 @@ async fn probe_openrgb_devices(host: String, port: u16) -> Result<Vec<OpenRgbDev
 
 #[tauri::command]
 async fn list_plugins_cmd(state: State<'_, AppHandleState>) -> Result<Vec<PluginInfo>, String> {
-    let disabled = state.engine.store.read().unwrap().plugins.disabled_plugins.clone();
-    tauri::async_runtime::spawn_blocking(move || plugins::list_plugins(&disabled))
+    let approved = state.engine.store.read().unwrap().plugins.approved.clone();
+    tauri::async_runtime::spawn_blocking(move || plugins::list_plugins(&approved))
         .await
         .map_err(|e| e.to_string())
 }
@@ -872,17 +889,31 @@ async fn install_update(app: AppHandle, state: State<'_, AppHandleState>) -> Res
     app.restart();
 }
 
+const PROJECT_URL: &str = "https://github.com/napium/Lumen";
+
+/// Die Oberfläche darf nur die eigene Projektseite öffnen. Der Zeichenvorrat ist eng,
+/// weil die Adresse als Argument an ein anderes Programm geht.
+fn is_allowed_external_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix(PROJECT_URL) else {
+        return false;
+    };
+    (rest.is_empty() || rest.starts_with('/'))
+        && !rest.contains("..")
+        && rest.chars().all(|c| c.is_ascii_alphanumeric() || "/-._".contains(c))
+}
+
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let u = url.trim();
-    if !u.starts_with("https://") && !u.starts_with("http://") {
-        return Err("Nur http/https URLs erlaubt".into());
+    if !is_allowed_external_url(u) {
+        return Err("Diese Adresse darf nicht geöffnet werden".into());
     }
     #[cfg(windows)]
     {
-        Command::new("cmd")
-            .args(["/C", "start", "", u])
-            .creation_flags(0x0800_0000)
+        // Über den Explorer startet der Browser mit normalen Benutzerrechten, nicht als Admin
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        Command::new(std::path::Path::new(&root).join("explorer.exe"))
+            .arg(u)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
@@ -1762,6 +1793,7 @@ fn main() {
             set_nanoleaf_settings,
             pair_nanoleaf_device,
             set_plugins_settings,
+            set_plugin_approval,
             probe_openrgb_devices,
             list_plugins_cmd,
             create_sample_plugins_cmd,
@@ -1792,4 +1824,25 @@ fn main() {
                 eng_exit.shutdown();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_allowed_external_url;
+
+    #[test]
+    fn only_project_pages_may_be_opened() {
+        assert!(is_allowed_external_url("https://github.com/napium/Lumen"));
+        assert!(is_allowed_external_url("https://github.com/napium/Lumen/releases/tag/v0.7.5"));
+        for bad in [
+            "http://github.com/napium/Lumen",
+            "https://github.com/napium/Lumen-fake",
+            "https://github.com/napium/Lumen/../../evil",
+            "https://github.com/napium/Lumen/&calc",
+            "https://example.com/",
+            "file:///C:/Windows/System32/calc.exe",
+        ] {
+            assert!(!is_allowed_external_url(bad), "{bad}");
+        }
+    }
 }

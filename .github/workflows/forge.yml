@@ -23,20 +23,27 @@ jobs:
   forge-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
 
+      # Eingaben nur über Umgebungsvariablen lesen, nie in das Skript einsetzen
       - name: Apply Forge Overrides
         shell: pwsh
+        env:
+          APP_NAME: ${{ inputs.app_name }}
+          HARDWARE_B64: ${{ inputs.hardware_json_b64 }}
         run: |
-          $name = "${{ github.event.inputs.app_name }}".Trim()
+          $name = "$env:APP_NAME".Trim()
           if ($name) {
+            if ($name -notmatch '\A[\p{L}\p{N} _.-]{1,40}\z') { throw "app_name darf nur Buchstaben, Ziffern, Leerzeichen und _ . - enthalten (max. 40 Zeichen)" }
             (Get-Content rust/rgb-tauri/tauri.conf.json -Raw) -replace '"productName":\s*"[^"]+"', "`"productName`": `"$name`"" | Set-Content rust/rgb-tauri/tauri.conf.json -NoNewline
           }
-          $b64 = "${{ github.event.inputs.hardware_json_b64 }}".Trim()
+          $b64 = "$env:HARDWARE_B64".Trim()
           if ($b64) {
             [IO.File]::WriteAllBytes("hardware.json", [Convert]::FromBase64String($b64))
           }
@@ -44,12 +51,12 @@ jobs:
       - name: Build Custom Windows Binary
         working-directory: rust/rgb-tauri
         run: |
-          cargo install tauri-cli --version "^2" --locked
+          cargo install tauri-cli --version "=2.13.1" --locked
           cargo tauri build --bundles nsis
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: forge-windows-${{ github.event.inputs.app_name }}
+          name: forge-windows-${{ inputs.app_name }}
           path: |
             rust/target/release/Lumen.exe
             rust/target/release/bundle/nsis/*-setup.exe
@@ -58,13 +65,15 @@ jobs:
   forge-linux:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libasound2-dev libudev-dev libusb-1.0-0-dev pkg-config
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
 
@@ -73,32 +82,33 @@ jobs:
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: |
-          cargo install tauri-cli --version "^2" --locked
+          cargo install tauri-cli --version "=2.13.1" --locked
           cargo tauri build --bundles appimage
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: forge-linux-${{ github.event.inputs.app_name }}
+          name: forge-linux-${{ inputs.app_name }}
           path: rust/target/release/bundle/appimage/*.AppImage
 
   forge-macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           targets: aarch64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust
 
       - name: Build Custom macOS DMG (Apple Silicon arm64)
         working-directory: rust/rgb-tauri
         run: |
-          cargo install tauri-cli --version "^2" --locked
+          cargo install tauri-cli --version "=2.13.1" --locked
           cargo tauri build --target aarch64-apple-darwin --bundles dmg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: forge-macos-${{ github.event.inputs.app_name }}
+          name: forge-macos-${{ inputs.app_name }}
           path: rust/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg

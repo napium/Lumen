@@ -1,3 +1,4 @@
+use crate::secrets;
 use rgb_core::config::{self, Config};
 use rgb_core::{parse_color, HardwareLighting, HardwareMode};
 use serde::{Deserialize, Serialize};
@@ -757,7 +758,8 @@ pub struct NanoleafSettings {
 pub struct PluginsSettings {
     pub openrgb_host: String,
     pub openrgb_port: u16,
-    pub disabled_plugins: Vec<String>,
+    /// Vom Benutzer bestätigte Plugins: Dateiname → SHA-256 des bestätigten Inhalts.
+    pub approved: BTreeMap<String, String>,
 }
 
 impl Default for PluginsSettings {
@@ -765,7 +767,7 @@ impl Default for PluginsSettings {
         Self {
             openrgb_host: "127.0.0.1".into(),
             openrgb_port: 6742,
-            disabled_plugins: Vec::new(),
+            approved: BTreeMap::new(),
         }
     }
 }
@@ -1050,7 +1052,13 @@ pub fn profiles_path() -> PathBuf {
     config::config_path().with_file_name("rgb_profiles.json")
 }
 
-fn read_store(path: &Path) -> anyhow::Result<ProfileStore> {
+/// Alle Zugangs-Token im Store; sie liegen nur in der Datei verschlüsselt vor.
+fn secrets_mut(store: &mut ProfileStore) -> impl Iterator<Item = &mut String> {
+    std::iter::once(&mut store.smarthome.ha_token).chain(store.nanoleaf.devices.iter_mut().map(|d| &mut d.token))
+}
+
+/// Die Datei, so wie sie auf der Platte liegt.
+fn parse_store(path: &Path) -> anyhow::Result<ProfileStore> {
     let text = std::fs::read_to_string(path)?;
     // Manche Editoren stellen ein BOM voran
     let store: ProfileStore = serde_json::from_str(text.trim_start_matches('\u{feff}'))?;
@@ -1058,11 +1066,31 @@ fn read_store(path: &Path) -> anyhow::Result<ProfileStore> {
     Ok(store)
 }
 
+fn read_store(path: &Path) -> anyhow::Result<ProfileStore> {
+    let mut store = parse_store(path)?;
+    for token in secrets_mut(&mut store) {
+        // Nicht entschlüsselbare Werte bleiben erhalten, damit Speichern sie nicht löscht
+        if let Some(plain) = secrets::unprotect(token) {
+            *token = plain;
+        }
+    }
+    Ok(store)
+}
+
+fn has_plaintext_secret(path: &Path) -> bool {
+    cfg!(windows)
+        && parse_store(path).is_ok_and(|mut s| secrets_mut(&mut s).any(|t| !t.is_empty() && !secrets::is_protected(t)))
+}
+
 /// Schreibt die Profildatei und behält den vorherigen Stand als `.json.bak`.
 fn write_store(path: &Path, store: &ProfileStore) -> anyhow::Result<()> {
     let tmp = path.with_extension("json.tmp");
     let mut file = std::fs::File::create(&tmp)?;
-    file.write_all(serde_json::to_string_pretty(store)?.as_bytes())?;
+    let mut sealed = store.clone();
+    for token in secrets_mut(&mut sealed) {
+        *token = secrets::protect(token)?;
+    }
+    file.write_all(serde_json::to_string_pretty(&sealed)?.as_bytes())?;
     file.sync_all()?;
     drop(file);
     // Eine unlesbare Datei darf die letzte gute Sicherung nicht verdrängen
@@ -1110,14 +1138,27 @@ fn read_or_recover(path: &Path) -> (ProfileStore, Option<String>) {
 /// Liefert die Profile und, falls sie wiederhergestellt werden mussten, einen Hinweis dazu.
 pub fn load_store() -> (ProfileStore, Option<String>) {
     let path = profiles_path();
-    let (mut store, notice) = read_or_recover(&path);
+    let (mut store, mut notice) = read_or_recover(&path);
     let mut save = notice.is_some() || !path.exists();
     if store.layout_version < 1 {
         migrate_device_anchors(&mut store, &load_card_specs());
         save = true;
     }
-    if save {
+    let plaintext = has_plaintext_secret(&path) || has_plaintext_secret(&path.with_extension("json.bak"));
+    if save || plaintext {
         let _ = save_store(&store);
+    }
+    // Zweimal speichern, damit auch die Sicherung keinen Klartext mehr enthält
+    if plaintext {
+        let _ = save_store(&store);
+    }
+    if secrets_mut(&mut store).any(|t| secrets::is_protected(t)) {
+        let hint = "Ein gespeichertes Zugangs-Token (Home Assistant oder Nanoleaf) lässt sich auf diesem Windows-Konto nicht entschlüsseln. Bitte neu eingeben bzw. neu koppeln.";
+        let notice = notice.get_or_insert_with(String::new);
+        if !notice.is_empty() {
+            notice.push(' ');
+        }
+        notice.push_str(hint);
     }
     store.apply_default_profile();
     (store, notice)
@@ -1209,6 +1250,14 @@ mod tests {
         assert_eq!(std::fs::read(path.with_extension("json.bak")).unwrap(), backup);
         let kept = std::fs::read_dir(&dir).unwrap().flatten().find(|f| f.file_name().to_string_lossy().contains(".defekt-"));
         assert_eq!(std::fs::read_to_string(kept.unwrap().path()).unwrap(), "{ kaputt");
+
+        // Token stehen nie im Klartext in der Datei
+        let mut secret = restored.clone();
+        secret.smarthome.ha_token = "klartext-token".into();
+        write_store(&path, &secret).unwrap();
+        assert!(!cfg!(windows) || !std::fs::read_to_string(&path).unwrap().contains("klartext-token"));
+        assert!(!has_plaintext_secret(&path));
+        assert_eq!(read_store(&path).unwrap().smarthome.ha_token, "klartext-token");
 
         write_store(&path, &restored).unwrap();
         let with_bom = format!("\u{feff}{}", std::fs::read_to_string(&path).unwrap());

@@ -47,31 +47,52 @@ fn send_json(stream: &mut TcpStream, status: &str, body: &str) {
     let _ = stream.write_all(resp.as_bytes());
 }
 
-pub(crate) fn is_browser_cross_site(headers: &str) -> bool {
-    for line in headers.lines().skip(1) {
-        if let Some((k, v)) = line.split_once(':') {
-            let key = k.trim();
-            let val = v.trim();
-            if key.eq_ignore_ascii_case("sec-fetch-site") {
-                if val.eq_ignore_ascii_case("cross-site") {
-                    return true;
-                }
-            } else if key.eq_ignore_ascii_case("origin") {
-                let lower = val.to_ascii_lowercase();
-                let allowed = lower == "null"
-                    || lower.starts_with("http://127.0.0.1")
-                    || lower.starts_with("http://localhost")
-                    || lower.starts_with("https://127.0.0.1")
-                    || lower.starts_with("https://localhost")
-                    || lower.starts_with("tauri://")
-                    || lower.starts_with("https://tauri.localhost");
-                if !allowed {
-                    return true;
-                }
-            }
-        }
+/// Ist `authority` (`host` oder `host:port`) genau dieser Rechner?
+fn is_loopback_authority(authority: &str) -> bool {
+    let (host, port) = match authority.strip_prefix('[') {
+        Some(rest) => match rest.split_once(']') {
+            Some((host, tail)) if tail.is_empty() || tail.starts_with(':') => (host, tail.get(1..)),
+            _ => return false,
+        },
+        None => match authority.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        },
+    };
+    port.is_none_or(|p| p.parse::<u16>().is_ok())
+        && ["127.0.0.1", "localhost", "::1"].iter().any(|h| host.eq_ignore_ascii_case(h))
+}
+
+fn is_allowed_origin(origin: &str) -> bool {
+    let origin = origin.to_ascii_lowercase();
+    if origin == "tauri://localhost" || origin == "http://tauri.localhost" || origin == "https://tauri.localhost" {
+        return true;
     }
-    false
+    origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+        .is_some_and(is_loopback_authority)
+}
+
+/// Lehnt Aufrufe von fremden Webseiten ab. `Host` wird geprüft, damit eine Domain,
+/// die auf 127.0.0.1 zeigt (DNS-Rebinding), nicht durchkommt.
+pub(crate) fn is_browser_cross_site(headers: &str) -> bool {
+    headers
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .any(|(key, val)| {
+            let (key, val) = (key.trim(), val.trim());
+            if key.eq_ignore_ascii_case("sec-fetch-site") {
+                val.eq_ignore_ascii_case("cross-site")
+            } else if key.eq_ignore_ascii_case("origin") {
+                !is_allowed_origin(val)
+            } else if key.eq_ignore_ascii_case("host") {
+                !is_loopback_authority(val)
+            } else {
+                false
+            }
+        })
 }
 
 fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
@@ -120,7 +141,7 @@ fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
             });
             send_json(&mut stream, "200 OK", &json.to_string());
         }
-        ("POST", "/profile") | ("GET", "/profile") => {
+        ("POST", "/profile") => {
             let name = query_param(query, "name").or_else(|| {
                 serde_json::from_str::<serde_json::Value>(body)
                     .ok()
@@ -147,7 +168,7 @@ fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
                 send_json(&mut stream, "404 Not Found", r#"{"error":"Profil nicht gefunden"}"#);
             }
         }
-        ("POST", "/brightness") | ("GET", "/brightness") => {
+        ("POST", "/brightness") => {
             let val = query_param(query, "value").and_then(|v| v.parse::<u8>().ok()).or_else(|| {
                 serde_json::from_str::<serde_json::Value>(body)
                     .ok()
@@ -165,7 +186,7 @@ fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
             let _ = app.emit("store-updated", ());
             send_json(&mut stream, "200 OK", &format!(r#"{{"ok":true,"brightness":{val}}}"#));
         }
-        ("POST", "/notify") | ("GET", "/notify") => {
+        ("POST", "/notify") => {
             let col = query_param(query, "color").or_else(|| {
                 serde_json::from_str::<serde_json::Value>(body)
                     .ok()
@@ -180,7 +201,7 @@ fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
                 Err(e) => send_json(&mut stream, "400 Bad Request", &format!(r#"{{"error":{}}}"#, serde_json::json!(e.to_string()))),
             }
         }
-        ("POST", "/off") | ("GET", "/off") => {
+        ("POST", "/off") => {
             {
                 let mut st = eng.store.write().unwrap();
                 st.active_mut().global.effect = "off".into();
@@ -188,6 +209,9 @@ fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
             let _ = eng.persist();
             let _ = app.emit("store-updated", ());
             send_json(&mut stream, "200 OK", r#"{"ok":true}"#);
+        }
+        (_, "/profile" | "/brightness" | "/notify" | "/off") => {
+            send_json(&mut stream, "405 Method Not Allowed", r#"{"error":"Nur POST erlaubt"}"#)
         }
         _ => send_json(&mut stream, "404 Not Found", r#"{"error":"Unbekannter Endpunkt"}"#),
     }
@@ -233,5 +257,16 @@ mod tests {
         assert!(is_browser_cross_site("GET /off HTTP/1.1\r\nSec-Fetch-Site: cross-site"));
         assert!(!is_browser_cross_site("POST /off HTTP/1.1\r\nHost: 127.0.0.1:27182"));
         assert!(!is_browser_cross_site("POST /off HTTP/1.1\r\nOrigin: http://localhost:1420"));
+        assert!(!is_browser_cross_site("POST /off HTTP/1.1\r\nHost: localhost\r\nOrigin: http://[::1]:3000"));
+        for bad in [
+            "Origin: null",
+            "Origin: http://localhost.example.com",
+            "Origin: http://127.0.0.1.example.com",
+            "Origin: http://localhost:80@example.com",
+            "Host: evil.example:27182",
+            "Host: localhost.example.com",
+        ] {
+            assert!(is_browser_cross_site(&format!("POST /off HTTP/1.1\r\n{bad}")), "{bad}");
+        }
     }
 }

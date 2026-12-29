@@ -101,5 +101,5 @@ Die Zuordnung zwischen physischen Controllern (`hw_id`) und verschiebbaren 2D-Ka
    ```
    Ergebnis ist eine einzige eigenständige `.exe` unter `rust\target\release\<AppName>.exe`.
 5. **Autostart einrichten (Admin nötig, falls RAM/PawnIO genutzt wird):**
-   - Windows-Aufgabenplanung mit höchsten Berechtigungen beim Anmelden:
-     Programm `<Pfad>\<AppName>.exe`, Argument `--minimized`, Arbeitsverzeichnis `<Projektordner>`.
+   - Die App mit dem NSIS-Installer (`cargo tauri build`) nach `C:\Program Files` installieren und den Autostart in den Einstellungen einschalten.
+   - Keine Aufgabe mit höchsten Rechten für eine `.exe` in einem beschreibbaren Ordner (Projektordner, Downloads, AppData) anlegen: Jedes Programm könnte die Datei austauschen und so Adminrechte erlangen.

@@ -1,5 +1,28 @@
 # Changelog
 
+## Unveröffentlicht
+
+### Geändert
+- Neu gestaltete Oberfläche.
+- **Installation nach `C:\Program Files\Lumen`**, Einstellungen und Log unter `%APPDATA%\Lumen`; die bisherigen Daten werden beim ersten Start übernommen.
+- **Lokale HTTP-API:** Änderungen (`/profile`, `/brightness`, `/notify`, `/off`) nur noch per `POST`. Skripte oder Stream-Deck-Tasten mit `GET` müssen angepasst werden.
+- **Plugins** sind erst nach Bestätigung aktiv, auch bereits vorhandene. Eine geänderte Datei muss neu bestätigt werden.
+
+### Sicherheit
+- Home-Assistant- und Nanoleaf-Token werden verschlüsselt gespeichert (Windows DPAPI).
+- Strengere Prüfung von `Origin` und `Host` bei allen lokalen Schnittstellen.
+- Content Security Policy für die Oberfläche, zusätzliche Schutz-Header und Warnhinweis bei der Smartphone-Steuerung.
+- Links werden ohne `cmd` und ohne Adminrechte geöffnet, nur zur Projektseite.
+- Speicherlimit für WASM-Plugins.
+- `serde_json` aktualisiert; Build-Abläufe auf feste Versionen gesetzt.
+
+### Behoben
+- Lüfterkurven nach CPU- oder GPU-Last reagieren jetzt.
+- Lüfter gehen nach Update oder Absturz wieder an das BIOS zurück.
+- Zugriffe auf RAM und Lüfterchip laufen nur noch mit Sperre.
+- Eine beschädigte Profildatei wird aus der Sicherung wiederhergestellt statt überschrieben.
+- Das Beispiel-WASM-Plugin war fehlerhaft und ließ sich nicht laden.
+
 ## 0.7.5
 
 ### Neu

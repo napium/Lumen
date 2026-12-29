@@ -2481,7 +2481,7 @@ function renderSettingsModal() {
       const remote = store.remote || { enabled: false, port: 27183, devices: [] };
       const remoteRow = document.createElement("label");
       remoteRow.className = "settings-row";
-      remoteRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Smartphone-Companion (Port ${remote.port || 27183})</span><span class="settings-row-desc">Steuerung per Smartphone-Webapp im WLAN. Der Zugriff ist nur nach Kopplung per QR-Code möglich und auf das lokale Netzwerk beschränkt</span></div>`;
+      remoteRow.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">Smartphone-Companion (Port ${remote.port || 27183})</span><span class="settings-row-desc">Steuerung per Smartphone-Webapp im WLAN. Der Zugriff ist nur nach Kopplung per QR-Code möglich und auf das lokale Netzwerk beschränkt. Die Verbindung ist unverschlüsselt (HTTP): nur im eigenen, vertrauenswürdigen WLAN einschalten, nicht in Gäste- oder öffentlichen Netzen</span></div>`;
       const remoteChk = document.createElement("input");
       remoteChk.type = "checkbox";
       remoteChk.checked = !!remote.enabled;
@@ -3108,7 +3108,7 @@ function renderSettingsModal() {
       body.appendChild(card);
     });
   } else if (settingsTab === "plugins") {
-    const pCfg = structuredClone(store.plugins || { openrgb_host: "127.0.0.1", openrgb_port: 6742, disabled_plugins: [] });
+    const pCfg = structuredClone(store.plugins || { openrgb_host: "127.0.0.1", openrgb_port: 6742 });
     const savePlug = async () => { store = await invoke("set_plugins_settings", { plugins: pCfg }); };
 
     if (mods.openrgb_bridge) {
@@ -3181,9 +3181,20 @@ function renderSettingsModal() {
           row.innerHTML = `<div class="settings-row-info"><span class="settings-row-title">${escHtml(pl.label)}</span><span class="settings-row-desc">${escHtml(pl.status)}</span></div>`;
           const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = pl.enabled;
           chk.onchange = async () => {
-            if (chk.checked) pCfg.disabled_plugins = pCfg.disabled_plugins.filter((x) => x !== pl.id);
-            else if (!pCfg.disabled_plugins.includes(pl.id)) pCfg.disabled_plugins.push(pl.id);
-            await savePlug();
+            let hash = null;
+            if (chk.checked) {
+              chk.checked = false;
+              const risk = pl.kind === "wasm"
+                ? `${pl.file} führt fremden Programmcode aus (abgeschottet).`
+                : `${pl.file} darf beliebige Daten an das angegebene USB-Gerät senden.`;
+              if (!(await confirmModal("Plugin aktivieren?", `${risk} Nur aktivieren, wenn du die Quelle kennst.`, "Aktivieren"))) return;
+              hash = pl.hash;
+            }
+            try {
+              store = await invoke("set_plugin_approval", { file: pl.file, hash });
+              pluginsList = await invoke("list_plugins_cmd");
+            } catch (e) { toast(String(e), "err"); }
+            renderSettingsModal();
           };
           row.appendChild(chk); pg.appendChild(row);
         }

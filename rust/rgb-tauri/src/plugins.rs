@@ -6,7 +6,8 @@ use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::{parse_color, scale, Rgb};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -63,8 +64,57 @@ pub struct PluginInfo {
     pub kind: String, // "wasm" | "hid-json"
     pub label: String,
     pub path: String,
+    pub file: String,
+    /// SHA-256 des Inhalts; eine Bestätigung gilt nur für genau diesen Stand
+    pub hash: String,
     pub enabled: bool,
     pub status: String,
+}
+
+struct PluginFile {
+    path: PathBuf,
+    name: String,
+    bytes: Vec<u8>,
+    hash: String,
+}
+
+impl PluginFile {
+    fn is_wasm(&self) -> bool {
+        self.name.ends_with(".wasm")
+    }
+
+    fn stem(&self) -> String {
+        self.path.file_stem().and_then(|s| s.to_str()).unwrap_or(&self.name).to_string()
+    }
+
+    fn approved(&self, approved: &BTreeMap<String, String>) -> bool {
+        approved.get(&self.name) == Some(&self.hash)
+    }
+}
+
+/// Liest die Plugin-Dateien einmal ein; geprüft und geladen wird derselbe Inhalt.
+fn plugin_files() -> Vec<PluginFile> {
+    let Ok(entries) = std::fs::read_dir(plugins_dir()) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            let name = path.file_name()?.to_str()?.to_string();
+            let limit = if name.ends_with(".wasm") {
+                MAX_WASM_BYTES
+            } else if name.ends_with(".rgbplugin.json") {
+                MAX_JSON_BYTES
+            } else {
+                return None;
+            };
+            // Zu große Dateien werden gar nicht erst eingelesen
+            let bytes = if e.metadata().ok()?.len() > limit { Vec::new() } else { std::fs::read(&path).ok()? };
+            let hash = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+            Some(PluginFile { path, name, bytes, hash })
+        })
+        .collect()
 }
 
 pub fn plugins_dir() -> PathBuf {
@@ -84,28 +134,34 @@ fn parse_hex_bytes(s: &str) -> Vec<u8> {
 }
 
 struct WasmLoaded {
-    id: String,
-    store: wasmi::Store<()>,
+    store: wasmi::Store<wasmi::StoreLimits>,
     func: wasmi::TypedFunc<(i32, i32, i32), i32>,
 }
 
 const MAX_WASM_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_JSON_BYTES: u64 = 256 * 1024;
 const WASM_FUEL_PER_CALL: u64 = 50_000;
+const MAX_WASM_MEMORY: usize = 16 * 1024 * 1024;
 
-fn load_wasm_plugin(path: &std::path::Path) -> Result<WasmLoaded, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if meta.len() > MAX_WASM_BYTES {
-        return Err("WASM-Datei zu groß (max. 2 MiB)".into());
+fn load_wasm_plugin(bytes: &[u8]) -> Result<WasmLoaded, String> {
+    if bytes.is_empty() {
+        return Err("WASM-Datei leer oder zu groß (max. 2 MiB)".into());
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let mut cfg = wasmi::Config::default();
     cfg.consume_fuel(true);
     let engine = wasmi::Engine::new(&cfg);
-    let module = wasmi::Module::new(&engine, &bytes).map_err(|e| format!("WASM ungültig: {e}"))?;
-    let mut store = wasmi::Store::new(&engine, ());
+    let module = wasmi::Module::new(&engine, bytes).map_err(|e| format!("WASM ungültig: {e}"))?;
+    let limits = wasmi::StoreLimitsBuilder::new()
+        .memory_size(MAX_WASM_MEMORY)
+        .table_elements(10_000)
+        .instances(1)
+        .memories(1)
+        .tables(4)
+        .build();
+    let mut store = wasmi::Store::new(&engine, limits);
+    store.limiter(|limits| limits);
     store.set_fuel(WASM_FUEL_PER_CALL).map_err(|e| e.to_string())?;
-    let linker = wasmi::Linker::<()>::new(&engine);
+    let linker = wasmi::Linker::<wasmi::StoreLimits>::new(&engine);
     let instance = linker
         .instantiate(&mut store, &module)
         .and_then(|pre| pre.start(&mut store))
@@ -113,69 +169,57 @@ fn load_wasm_plugin(path: &std::path::Path) -> Result<WasmLoaded, String> {
     let func = instance
         .get_typed_func::<(i32, i32, i32), i32>(&store, "render")
         .map_err(|e| format!("Export `render(i32, i32, i32) -> i32` fehlt: {e}"))?;
-    let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("wasm").to_string();
-    Ok(WasmLoaded { id, store, func })
+    Ok(WasmLoaded { store, func })
 }
 
-fn read_hid_spec(path: &std::path::Path) -> Result<HidPluginSpec, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if meta.len() > MAX_JSON_BYTES {
-        return Err("JSON-Plugin zu groß (max. 256 KiB)".into());
+fn read_hid_spec(bytes: &[u8]) -> Result<HidPluginSpec, String> {
+    if bytes.is_empty() {
+        return Err("JSON-Plugin leer oder zu groß (max. 256 KiB)".into());
     }
-    let raw = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let mut spec: HidPluginSpec = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let mut spec: HidPluginSpec = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     spec.packet_len = spec.packet_len.clamp(8, 1024);
     spec.led_count = spec.led_count.clamp(1, 512);
     spec.stride = spec.stride.clamp(1, 64);
     Ok(spec)
 }
 
-pub fn list_plugins(disabled: &[String]) -> Vec<PluginInfo> {
-    let dir = plugins_dir();
-    let mut out = Vec::new();
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return out;
-    };
-    for e in entries.flatten() {
-        let p = e.path();
-        let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if fname.ends_with(".wasm") {
-            let id = p.file_stem().and_then(|s| s.to_str()).unwrap_or(fname).to_string();
-            let status = match load_wasm_plugin(&p) {
-                Ok(_) => "Bereit (WASM Sandbox)".into(),
-                Err(err) => format!("Fehler: {err}"),
-            };
-            out.push(PluginInfo {
-                enabled: !disabled.contains(&id),
-                id: id.clone(),
-                kind: "wasm".into(),
-                label: format!("WASM Effekt: {id}"),
-                path: p.display().to_string(),
-                status,
-            });
-        } else if fname.ends_with(".rgbplugin.json") {
-            match read_hid_spec(&p) {
-                Ok(spec) => {
-                    out.push(PluginInfo {
-                        enabled: !disabled.contains(&spec.id),
-                        id: spec.id,
-                        kind: "hid-json".into(),
-                        label: spec.label,
-                        path: p.display().to_string(),
-                        status: format!("HID {}:{}", spec.vid, spec.pid),
-                    });
+pub fn list_plugins(approved: &BTreeMap<String, String>) -> Vec<PluginInfo> {
+    let mut out: Vec<PluginInfo> = plugin_files()
+        .into_iter()
+        .map(|f| {
+            let enabled = f.approved(approved);
+            let (id, kind, label, status) = if f.is_wasm() {
+                // Unbestätigte Module werden nur beschrieben, nicht ausgeführt
+                let status = if !enabled {
+                    "Nicht aktiviert".into()
+                } else {
+                    match load_wasm_plugin(&f.bytes) {
+                        Ok(_) => "Bereit (WASM Sandbox)".into(),
+                        Err(err) => format!("Fehler: {err}"),
+                    }
+                };
+                (f.stem(), "wasm", format!("WASM Effekt: {}", f.stem()), status)
+            } else {
+                match read_hid_spec(&f.bytes) {
+                    Ok(spec) => {
+                        let status = format!("HID {}:{}", spec.vid, spec.pid);
+                        (spec.id, "hid-json", spec.label, status)
+                    }
+                    Err(err) => (f.name.clone(), "hid-json", f.name.clone(), format!("JSON-Fehler: {err}")),
                 }
-                Err(err) => out.push(PluginInfo {
-                    enabled: false,
-                    id: fname.into(),
-                    kind: "hid-json".into(),
-                    label: fname.into(),
-                    path: p.display().to_string(),
-                    status: format!("JSON-Fehler: {err}"),
-                }),
+            };
+            PluginInfo {
+                id,
+                kind: kind.into(),
+                label,
+                path: f.path.display().to_string(),
+                file: f.name,
+                hash: f.hash,
+                enabled,
+                status,
             }
-        }
-    }
+        })
+        .collect();
     out.sort_by(|a, b| a.label.cmp(&b.label));
     out
 }
@@ -206,32 +250,28 @@ pub fn create_sample_plugins() -> Result<String, String> {
     let hid_path = dir.join("beispiel.rgbplugin.json.disabled");
     std::fs::write(&hid_path, serde_json::to_string_pretty(&sample_hid).unwrap()).map_err(|e| e.to_string())?;
 
-    // Minimal gültiges WASM-Modul: exportiert `render(t_ms: i32, x: i32, y: i32) -> i32`
-    // Berechnet eine sanfte Cyan/Violett-Welle: R = ((t_ms/8 + x/4) & 255), G = 80, B = 220
-    let wasm_bytes: &[u8] = &[
-        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic + version
-        0x01, 0x08, 0x01, 0x60, 0x03, 0x7f, 0x7f, 0x7f, 0x01, 0x7f, // type 0: (i32,i32,i32)->i32
-        0x03, 0x02, 0x01, 0x00, // func 0: type 0
-        0x07, 0x0a, 0x01, 0x06, b'r', b'e', b'n', b'd', b'e', b'r', 0x00, 0x00, // export "render"
-        0x0a, 0x22, 0x01, 0x20, 0x00, // code section (1 body, 0 locals)
-        0x20, 0x00, 0x41, 0x08, 0x6e, // local.get 0 / 8 (div_u)
-        0x20, 0x01, 0x41, 0x04, 0x6e, // local.get 1 / 4
-        0x6a, // add
-        0x41, 0xff, 0x01, 0x71, // and 255 -> R
-        0x41, 0x10, 0x74, // shl 16
-        0x41, 0xd0, 0xa8, 0x03, 0x72, // or (80 << 8 | 220) = 0x0050DC = 20700 (LEB: 0xd0 0xa8 0x03 -> Wait: 0x50DC = 20700 = 0x50*256+0xDC: 0xDC = 220: 20700 = 0x50DC -> 0x50DC: let's encode cleanly!)
-        0x0b,
-    ];
-    // Korrektes i32.const 0x0050DC (= 20700): 20700 = 0x50DC -> signed LEB128: (0x5c, 0xa1, 0x01)
-    let mut fixed_wasm = wasm_bytes.to_vec();
-    let len = fixed_wasm.len();
-    fixed_wasm[len - 4..len - 1].copy_from_slice(&[0xdc, 0xa1, 0x01]);
-    // 20700 = 0x50DC: low 7 = 0x5C (with cont -> 0xDC), next 7 = 0x21 (with cont -> 0xA1), top = 0x01 -> 0x01*16384 + 0x21*128 + 0x5C = 16384+4224+92 = 20700!
     let wasm_path = dir.join("beispiel_welle.wasm.disabled");
-    std::fs::write(&wasm_path, &fixed_wasm).map_err(|e| e.to_string())?;
+    std::fs::write(&wasm_path, SAMPLE_WASM).map_err(|e| e.to_string())?;
 
     Ok(dir.display().to_string())
 }
+
+/// Minimales WASM-Modul mit `render(t_ms: i32, x: i32, y: i32) -> i32`:
+/// R = (t_ms/8 + x/4) & 255, G = 0x50, B = 0xDC
+const SAMPLE_WASM: &[u8] = &[
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic + version
+    0x01, 0x08, 0x01, 0x60, 0x03, 0x7f, 0x7f, 0x7f, 0x01, 0x7f, // type 0: (i32,i32,i32)->i32
+    0x03, 0x02, 0x01, 0x00, // func 0: type 0
+    0x07, 0x0a, 0x01, 0x06, b'r', b'e', b'n', b'd', b'e', b'r', 0x00, 0x00, // export "render"
+    0x0a, 0x1b, 0x01, 0x19, 0x00, // code section: 1 body, 0 locals
+    0x20, 0x00, 0x41, 0x08, 0x6e, // local.get 0, / 8
+    0x20, 0x01, 0x41, 0x04, 0x6e, // local.get 1, / 4
+    0x6a, // add
+    0x41, 0xff, 0x01, 0x71, // & 255
+    0x41, 0x10, 0x74, // << 16
+    0x41, 0xdc, 0xa1, 0x01, 0x72, // | 0x50DC
+    0x0b,
+];
 
 fn open_hid_spec(api: &HidApi, spec: &HidPluginSpec) -> Option<HidDevice> {
     let vid = parse_u16_hex(&spec.vid)?;
@@ -251,15 +291,16 @@ pub fn start_worker(eng: Arc<Engine>) {
     std::thread::Builder::new()
         .name("rgb-plugins".into())
         .spawn(move || {
-            let mut open_hid: HashMap<String, (HidPluginSpec, HidDevice)> = HashMap::new();
-            let mut wasm_cache: HashMap<String, WasmLoaded> = HashMap::new();
+            // HID nach Dateiname, WASM nach Effekt-ID; der Hash merkt sich den geladenen Stand
+            let mut open_hid: HashMap<String, (String, HidPluginSpec, HidDevice)> = HashMap::new();
+            let mut wasm_cache: HashMap<String, (String, WasmLoaded)> = HashMap::new();
             let mut last_scan = Instant::now() - Duration::from_secs(10);
             let mut cached_key = String::new();
             let mut cached_fx: Option<Boxed> = None;
             let t0 = Instant::now();
 
             while !eng.stop.load(Ordering::Relaxed) {
-                let (enabled, stealth, disabled, eff_cfg) = {
+                let (enabled, stealth, approved, eff_cfg) = {
                     let st = eng.store.read().unwrap();
                     let p = st.active();
                     let mut eff = p.global.clone();
@@ -269,7 +310,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                     (
                         st.modules.wasm_plugins,
                         eng.stealth_active.load(Ordering::Relaxed),
-                        st.plugins.disabled_plugins.clone(),
+                        st.plugins.approved.clone(),
                         eff,
                     )
                 };
@@ -283,36 +324,31 @@ pub fn start_worker(eng: Arc<Engine>) {
 
                 if last_scan.elapsed() >= Duration::from_secs(4) {
                     last_scan = Instant::now();
-                    let dir = plugins_dir();
-                    if let Ok(entries) = std::fs::read_dir(&dir) {
-                        let api = HidApi::new().ok();
-                        for e in entries.flatten() {
-                            let p = e.path();
-                            let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                            if fname.ends_with(".rgbplugin.json") {
-                                if let Ok(spec) = read_hid_spec(&p) {
-                                    if !disabled.contains(&spec.id) && !open_hid.contains_key(&spec.id) {
-                                        if let Some(ref a) = api {
-                                            if let Some(dev) = open_hid_spec(a, &spec) {
-                                                logger::info(&format!("HID-Plugin '{}' verbunden", spec.label));
-                                                open_hid.insert(spec.id.clone(), (spec, dev));
-                                            }
-                                        }
-                                    }
+                    let files = plugin_files();
+                    // Zurückgezogene, geänderte oder gelöschte Plugins entladen
+                    let current = |name: &str, hash: &str| files.iter().any(|f| f.name == name && f.hash == hash && f.approved(&approved));
+                    open_hid.retain(|name, (hash, _, _)| current(name, hash));
+                    wasm_cache.retain(|id, (hash, _)| current(&format!("{id}.wasm"), hash));
+                    let api = HidApi::new().ok();
+                    for f in files.iter().filter(|f| f.approved(&approved)) {
+                        if f.is_wasm() {
+                            let id = f.stem();
+                            if !wasm_cache.contains_key(&id) {
+                                if let Ok(w) = load_wasm_plugin(&f.bytes) {
+                                    logger::info(&format!("WASM-Plugin '{id}' geladen"));
+                                    wasm_cache.insert(id, (f.hash.clone(), w));
                                 }
-                            } else if fname.ends_with(".wasm") {
-                                let id = p.file_stem().and_then(|s| s.to_str()).unwrap_or(fname).to_string();
-                                if !disabled.contains(&id) && !wasm_cache.contains_key(&id) {
-                                    if let Ok(w) = load_wasm_plugin(&p) {
-                                        logger::info(&format!("WASM-Plugin '{}' geladen", w.id));
-                                        wasm_cache.insert(id, w);
-                                    }
-                                }
+                            }
+                        } else if !open_hid.contains_key(&f.name) {
+                            let (Ok(spec), Some(api)) = (read_hid_spec(&f.bytes), api.as_ref()) else {
+                                continue;
+                            };
+                            if let Some(dev) = open_hid_spec(api, &spec) {
+                                logger::info(&format!("HID-Plugin '{}' verbunden", spec.label));
+                                open_hid.insert(f.name.clone(), (f.hash.clone(), spec, dev));
                             }
                         }
                     }
-                    open_hid.retain(|id, _| !disabled.contains(id));
-                    wasm_cache.retain(|id, _| !disabled.contains(id));
                 }
 
                 if open_hid.is_empty() {
@@ -331,10 +367,10 @@ pub fn start_worker(eng: Arc<Engine>) {
                 let t = t0.elapsed().as_secs_f32();
                 let t_ms = (t * 1000.0) as i32;
                 let wasm_id = eff_cfg.effect.strip_prefix("wasm:");
-                let mut wasm_opt = wasm_id.and_then(|id| wasm_cache.get_mut(id));
+                let mut wasm_opt = wasm_id.and_then(|id| wasm_cache.get_mut(id)).map(|(_, w)| w);
 
                 let mut failed_ids = Vec::new();
-                for (id, (spec, dev)) in &mut open_hid {
+                for (name, (_, spec, dev)) in &mut open_hid {
                     let plen = spec.packet_len.max(8);
                     let mut pkt = vec![0u8; plen];
                     pkt[0] = spec.report_id;
@@ -353,7 +389,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                             let packed = w.func.call(&mut w.store, (t_ms, (x * 1000.0) as i32, 500)).unwrap_or(0) as u32;
                             scale((((packed >> 16) & 0xFF) as u8, ((packed >> 8) & 0xFF) as u8, (packed & 0xFF) as u8), eff_cfg.brightness)
                         } else if let Some(fx) = &cached_fx {
-                            scale(fx(t, x, 0.5, id), eff_cfg.brightness)
+                            scale(fx(t, x, 0.5, &spec.id), eff_cfg.brightness)
                         } else {
                             (0, 0, 0)
                         };
@@ -368,7 +404,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         dev.write(&pkt).map(|_| ())
                     };
                     if res.is_err() {
-                        failed_ids.push(id.clone());
+                        failed_ids.push(name.clone());
                     }
                 }
                 for fid in failed_ids {
@@ -379,4 +415,40 @@ pub fn start_worker(eng: Arc<Engine>) {
             }
         })
         .ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn module_with_memory(pages_leb: &[u8]) -> Vec<u8> {
+        let mut wasm = b"\0asm\x01\0\0\0\x01\x08\x01\x60\x03\x7f\x7f\x7f\x01\x7f\x03\x02\x01\x00".to_vec();
+        wasm.extend_from_slice(&[0x05, pages_leb.len() as u8 + 2, 0x01, 0x00]);
+        wasm.extend_from_slice(pages_leb);
+        wasm.extend_from_slice(b"\x07\x0a\x01\x06render\x00\x00\x0a\x06\x01\x04\x00\x41\x00\x0b");
+        wasm
+    }
+
+    #[test]
+    fn wasm_memory_is_limited() {
+        assert!(load_wasm_plugin(&module_with_memory(&[0x01])).is_ok());
+        assert!(load_wasm_plugin(&module_with_memory(&[0xe8, 0x07])).is_err()); // 1000 Seiten = 64 MiB
+    }
+
+    #[test]
+    fn sample_module_renders() {
+        let mut w = load_wasm_plugin(SAMPLE_WASM).unwrap();
+        assert_eq!(w.func.call(&mut w.store, (800, 40, 0)).unwrap(), (110 << 16) | 0x50DC);
+    }
+
+    #[test]
+    fn approval_is_bound_to_content() {
+        let file = PluginFile { path: "a.wasm".into(), name: "a.wasm".into(), bytes: Vec::new(), hash: "neu".into() };
+        let mut approved = BTreeMap::new();
+        assert!(!file.approved(&approved));
+        approved.insert("a.wasm".to_string(), "alt".to_string());
+        assert!(!file.approved(&approved));
+        approved.insert("a.wasm".to_string(), "neu".to_string());
+        assert!(file.approved(&approved));
+    }
 }
