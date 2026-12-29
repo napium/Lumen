@@ -575,15 +575,16 @@ impl Engine {
                 let mut last_sound: Option<Instant> = None;
                 let mut active_needs: BTreeSet<String> = BTreeSet::new();
                 let mut last_rule_eval = Instant::now() - Duration::from_secs(5);
+                let mut last_metrics_start = Instant::now();
                 while !eng.stop.load(Ordering::Relaxed) {
                     let (auto_audio, audio_gain, player_name, stop_delay, lock_stealth, temp_warn, rules, needed) = {
                         let st = eng.store.read().unwrap();
                         let p = st.active();
                         let mut needs = BTreeSet::new();
-                        // System-Telemetrie (CPU/RAM) immer aktiv halten, GPU solange das Fenster sichtbar ist
+                        // System-Telemetrie (CPU/RAM) immer aktiv halten, GPU solange sie jemand braucht
                         needs.insert("sys".to_string());
                         let phone_active = st.remote.enabled && st.remote.devices.iter().any(|d| now_unix().saturating_sub(d.last_seen_unix) < 10);
-                        if eng.ui_visible.load(Ordering::Relaxed) || phone_active {
+                        if eng.ui_visible.load(Ordering::Relaxed) || phone_active || fans_need_gpu(&st.board_fans) {
                             needs.insert("gpu".to_string());
                         }
                         if p.auto_audio {
@@ -648,10 +649,13 @@ impl Engine {
                         && last_sound.is_some_and(|t| t.elapsed() < Duration::from_secs_f32(stop_delay.max(0.5)));
                     eng.audio_active.store(music, Ordering::Relaxed);
 
-                    if needed != active_needs {
+                    // Eine abgebrochene GPU-Messung mit Abstand neu starten
+                    let gpu_lost = needed.contains("gpu") && !METRICS.gpu_running() && last_metrics_start.elapsed() >= Duration::from_secs(10);
+                    if needed != active_needs || gpu_lost {
                         let refs: Vec<&str> = needed.iter().map(String::as_str).collect();
                         METRICS.restart_keeping_gpu(&refs);
                         active_needs = needed;
+                        last_metrics_start = Instant::now();
                     }
                     std::thread::sleep(Duration::from_millis(300));
                 }
@@ -2345,6 +2349,21 @@ fn curve_duty(points: &[[u8; 2]], x: f32) -> u8 {
     last[1]
 }
 
+/// Messwert in der Einheit der Kurve (°C bzw. Last in %); `cpu`/`gpu` kommen als 0..1.
+fn curve_input(source: &str, cpu: f32, gpu: Option<f32>, liquid: f32, temps: &[Option<f32>]) -> Option<f32> {
+    match source {
+        "liquid" => Some(liquid).filter(|v| *v > 0.0),
+        "cpu" => Some(cpu * 100.0),
+        "gpu" => gpu.map(|v| v * 100.0),
+        s => s.strip_prefix("temp").and_then(|n| n.parse::<usize>().ok()).and_then(|n| temps.get(n).copied().flatten()),
+    }
+}
+
+/// Eine Lüfterkurve nach GPU-Last braucht die Messung auch bei geschlossenem Fenster.
+fn fans_need_gpu(cfg: &crate::state::BoardFanSettings) -> bool {
+    cfg.enabled && cfg.fans.iter().any(|f| f.mode == "curve" && f.source == "gpu")
+}
+
 fn board_fan_worker(eng: Arc<Engine>) {
     use rgb_core::superio::{SuperIo, MIN_DUTY_PCT};
     std::thread::sleep(Duration::from_secs(3));
@@ -2360,12 +2379,8 @@ fn board_fan_worker(eng: Arc<Engine>) {
                         let target = match fan.mode.as_str() {
                             "fixed" => Some(fan.fixed_duty),
                             "curve" => {
-                                let val = match fan.source.as_str() {
-                                    "liquid" => Some(METRICS.liquid()).filter(|v| *v > 0.0),
-                                    "cpu" => Some(METRICS.cpu()),
-                                    "gpu" => Some(METRICS.gpu()),
-                                    s => s.strip_prefix("temp").and_then(|n| n.parse::<usize>().ok()).and_then(|n| snap.temps.get(n).copied().flatten()),
-                                };
+                                let gpu = METRICS.gpu_running().then(|| METRICS.gpu());
+                                let val = curve_input(&fan.source, METRICS.cpu(), gpu, METRICS.liquid(), &snap.temps);
                                 // Fehlt der Sensor, lieber volle Drehzahl
                                 Some(val.map_or(100, |v| curve_duty(&fan.points, v)))
                             }
@@ -2446,6 +2461,17 @@ mod tests {
         let front_ll = local_layout("fans_front", 48);
         assert_eq!(front_ll.len(), 48);
         assert!(front_ll.iter().all(|p| p[0].is_finite() && p[1].is_finite()));
+    }
+
+    #[test]
+    fn load_curves_use_percent() {
+        let points = [[30, 30], [70, 100]];
+        for source in ["cpu", "gpu"] {
+            let val = curve_input(source, 1.0, Some(1.0), 0.0, &[]).unwrap();
+            assert_eq!(curve_duty(&points, val), 100, "{source}");
+        }
+        assert_eq!(curve_input("gpu", 0.0, None, 0.0, &[]), None);
+        assert_eq!(curve_input("temp1", 0.0, None, 0.0, &[None, Some(42.0)]), Some(42.0));
     }
 }
 

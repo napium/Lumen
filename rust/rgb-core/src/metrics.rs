@@ -141,6 +141,9 @@ impl Metrics {
     pub fn gpu(&self) -> f32 {
         get(&self.gpu)
     }
+    pub fn gpu_running(&self) -> bool {
+        self.gpu_running.load(Ordering::Relaxed)
+    }
     pub fn liquid(&self) -> f32 {
         get(&self.liquid)
     }
