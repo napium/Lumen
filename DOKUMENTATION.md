@@ -287,6 +287,8 @@ Wenn das Modul **Lokale HTTP-API** und der Schalter **HTTP-API aktiv** eingescha
 | `POST /notify` | `?color=FF0055&ms=700` oder JSON `{"color":"FF0055"}` | Löst einen weich ausblendenden Benachrichtigungs-Farbpuls auf allen Geräten aus. |
 | `POST /off` | – | Schaltet den globalen Effekt auf `off`. |
 
+`/brightness` und `/off` ändern nur die globale Einstellung. Geräte in einer Gruppe oder mit eigenem Effekt behalten ihre eigenen Werte.
+
 Änderungen sind nur per `POST` möglich (`GET` liefert `405`), damit kein Link oder Bild auf einer Webseite etwas umschalten kann. Anfragen von fremden Webseiten oder mit einem anderen `Host` als `127.0.0.1`, `localhost` bzw. `[::1]` werden abgelehnt.
 
 **Beispiele (PowerShell / curl):**

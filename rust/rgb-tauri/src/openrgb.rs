@@ -1,5 +1,6 @@
 use crate::engine::Engine;
 use crate::logger;
+use crate::send_filter::SendFilter;
 use rgb_core::Rgb;
 use serde::Serialize;
 use std::io::{Read, Write};
@@ -211,6 +212,7 @@ pub fn start_worker(eng: Arc<Engine>) {
             let mut conn: Option<(TcpStream, Vec<OpenRgbDeviceInfo>)> = None;
             let mut last_try = Instant::now() - Duration::from_secs(10);
             let mut custom_set: std::collections::HashSet<u32> = std::collections::HashSet::new();
+            let mut sent: std::collections::HashMap<u32, SendFilter<Vec<Rgb>>> = Default::default();
 
             while !eng.stop.load(Ordering::Relaxed) {
                 let (enabled, cfg) = {
@@ -231,6 +233,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                             logger::info(&format!("OpenRGB Bridge verbunden ({} Gerät(e))", devs.len()));
                             conn = Some((s, devs));
                             custom_set.clear();
+                            sent.clear();
                         }
                     }
                     if conn.is_none() {
@@ -261,6 +264,9 @@ pub fn start_worker(eng: Arc<Engine>) {
                                     }
                                 })
                                 .collect();
+                            if !sent.entry(d.index).or_default().due(&cols, Duration::ZERO) {
+                                continue;
+                            }
                             if send_update_leds(stream, d.index, &cols).is_err() {
                                 failed = true;
                                 break;

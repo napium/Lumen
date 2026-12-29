@@ -14,7 +14,9 @@ mod plugins;
 #[cfg(windows)]
 mod relocate;
 mod remote;
+mod saver;
 mod secrets;
+mod send_filter;
 mod smarthome;
 mod smarthome_slow;
 mod state;

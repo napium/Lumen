@@ -1,26 +1,31 @@
 use crate::logger;
-use crate::state::{device_anchor, device_effect_pos, load_card_specs, load_store, map_pos_to_screen, save_store, AutoRule, CoolingSettings, DeviceConfig, EffectConfig, HardwareCardSpec, ProfileStore};
+use crate::saver::Saver;
+use crate::send_filter::SendFilter;
+use crate::state::{load_card_specs, load_store, map_pos_to_screen, save_store, AutoRule, CoolingSettings, EffectConfig, HardwareCardSpec, ProfileStore};
 use crate::system::{local_minutes_of_day, running_processes, start_power_monitor, SystemState};
 use rgb_core::board::Board;
 use rgb_core::discovery::{enumerate_unknown_rgb_hid, UnknownHidDevice};
 use rgb_core::dualsense::DualSense;
-use rgb_core::effects::{self, Boxed};
+use rgb_core::effects;
 use rgb_core::gpu::Gpu;
 use rgb_core::h150i::H150i;
 use rgb_core::metrics::METRICS;
 use rgb_core::nodecore::NodeCore;
 use rgb_core::ram::Ram;
 use rgb_core::vialrgb::VialRgb;
-use rgb_core::{parse_color, player, scale, AioCoolingProfile, AioFanMode, AioPumpMode, AioTelemetry, Device, HardwareInfo, Rgb};
+use rgb_core::{player, AioCoolingProfile, AioFanMode, AioPumpMode, AioTelemetry, Device, HardwareInfo, Rgb};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use rgb_core::sync::{wait_timeout, Mutex, RwLock};
+use rgb_core::sync::{wait_timeout, Mutex, RwLock, Versioned};
 use std::sync::{Arc, Condvar};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
+
+mod render;
+mod single;
 
 #[derive(Serialize, Clone)]
 pub struct DeviceMeta {
@@ -150,10 +155,6 @@ fn open_single_device(hw_id: &str, fans_leds: usize) -> anyhow::Result<Box<dyn D
         "mouse" => Ok(Box::new(rgb_core::logitech::LogiMouse::open()?)),
         _ => Err(anyhow::anyhow!("Unbekannte Hardware-ID: {hw_id}")),
     }
-}
-
-fn vial_local_layout(d: &VialRgb) -> Vec<[f32; 2]> {
-    macropad_layout_for(d)
 }
 
 fn macropad_layout_for(d: &dyn Device) -> Vec<[f32; 2]> {
@@ -342,9 +343,9 @@ const CROSSFADE_MS: u64 = 380;
 const EXTERNAL_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub struct Engine {
-    pub store: RwLock<ProfileStore>,
+    pub store: Arc<Versioned<ProfileStore>>,
     pub devices_meta: RwLock<Vec<DeviceMeta>>,
-    pub card_specs: RwLock<Vec<HardwareCardSpec>>,
+    pub card_specs: Versioned<Vec<HardwareCardSpec>>,
     pub connected_hw: RwLock<BTreeSet<String>>,
     pub hw_info: RwLock<HashMap<String, HardwareInfo>>,
     pub audio_active: AtomicBool,
@@ -366,7 +367,8 @@ pub struct Engine {
     pub sys_state: Arc<SystemState>,
     pub active_rule: RwLock<Option<String>>,
     pub manual_profile: RwLock<Option<String>>,
-    app_handle: Mutex<Option<AppHandle>>,
+    app_handle: Arc<Mutex<Option<AppHandle>>>,
+    saver: Arc<Saver>,
     hw_apply_seq: AtomicU64,
     hw_apply_state: Mutex<(u64, HashMap<String, Result<(), String>>)>,
     hw_apply_cond: Condvar,
@@ -516,10 +518,28 @@ impl Engine {
             connected_hw.iter().cloned().collect::<Vec<_>>().join(", ")
         ));
 
+        let store = Arc::new(Versioned::new(store));
+        let app_handle: Arc<Mutex<Option<AppHandle>>> = Arc::default();
+        let saver = {
+            let (store, app_handle) = (store.clone(), app_handle.clone());
+            Saver::start(move || {
+                // Kopie ziehen, damit die Sperre beim Schreiben frei ist
+                let snapshot = store.read().unwrap().clone();
+                if let Err(e) = save_store(&snapshot) {
+                    let text = format!("Einstellungen konnten nicht gespeichert werden: {e}");
+                    logger::warn(&text);
+                    if let Some(app) = app_handle.lock().unwrap().as_ref() {
+                        let _ = app.emit("lumen-notice", text);
+                    }
+                }
+            })
+        };
+
         let engine = Arc::new(Self {
-            store: RwLock::new(store),
+            store,
+            saver,
             devices_meta: RwLock::new(meta),
-            card_specs: RwLock::new(card_specs.clone()),
+            card_specs: Versioned::new(card_specs.clone()),
             connected_hw: RwLock::new(connected_hw),
             hw_info: RwLock::new(hw_info_map),
             audio_active: AtomicBool::new(false),
@@ -539,7 +559,7 @@ impl Engine {
             sys_state,
             active_rule: RwLock::new(None),
             manual_profile: RwLock::new(None),
-            app_handle: Mutex::new(None),
+            app_handle,
             hw_apply_seq: AtomicU64::new(0),
             hw_apply_state: Mutex::new((0, HashMap::new())),
             hw_apply_cond: Condvar::new(),
@@ -697,8 +717,9 @@ impl Engine {
                     .map(|d| d.led_positions())
                     .unwrap_or_else(|| vec![(0.5, 0.5); def_count]);
                 let period = Duration::from_secs_f32(1.0 / def_rate.max(1.0));
-                let mut cached_fx: HashMap<String, (String, Option<Boxed>)> = HashMap::new();
-                let mut cached_ov: HashMap<String, (String, Option<Boxed>)> = HashMap::new();
+                let mut planner = render::Planner::default();
+                let mut segments: Vec<render::Segment> = Vec::new();
+                let mut segment_inputs = (u64::MAX, u64::MAX, false, false);
                 let mut prev_colors = vec![(0u8, 0u8, 0u8); hw_positions.len()];
                 let mut seg_transition_keys: HashMap<String, String> = HashMap::new();
                 let mut fade_from: Option<(Instant, Vec<Rgb>)> = None;
@@ -711,8 +732,7 @@ impl Engine {
                 let mut seen_epoch = eng.sys_state.reconnect_epoch.load(Ordering::Relaxed);
                 let mut last_probe = Instant::now() - Duration::from_secs(5);
                 let mut consec_errors = 0u32;
-                let mut last_written: Vec<Rgb> = Vec::new();
-                let mut last_write_at = Instant::now();
+                let mut sent = SendFilter::default();
                 let mut applied_ram_order: Option<Vec<usize>> = None;
 
                 while !eng.stop.load(Ordering::Relaxed) {
@@ -783,9 +803,11 @@ impl Engine {
                     }
 
                     if hw_id == "ram" {
-                        let want = eng.store.read().unwrap().hardware.ram_order.clone();
                         if let Some(ref mut d) = dev_opt {
-                            if applied_ram_order.as_ref() != Some(&want) {
+                            let st = eng.store.read().unwrap();
+                            if applied_ram_order.as_ref() != Some(&st.hardware.ram_order) {
+                                let want = st.hardware.ram_order.clone();
+                                drop(st);
                                 d.set_order(&want);
                                 applied_ram_order = Some(want);
                             }
@@ -813,13 +835,14 @@ impl Engine {
 
                     if hw_id == "aio" {
                         let req_cool = eng.cooling_seq.load(Ordering::Relaxed);
-                        let (apply_on_start, cooling_enabled, cooling_cfg) = {
+                        let (apply_on_start, cooling_enabled) = {
                             let st = eng.store.read().unwrap();
-                            (st.cooling.apply_on_start, st.modules.h150i_cooling, st.cooling.clone())
+                            (st.cooling.apply_on_start, st.modules.h150i_cooling)
                         };
                         let should_apply_start = !cooling_init_done && cooling_enabled && apply_on_start && dev_opt.is_some();
                         if req_cool != seen_cooling_seq || should_apply_start {
                             cooling_init_done = true;
+                            let cooling_cfg = eng.store.read().unwrap().cooling.clone();
                             if req_cool != seen_cooling_seq {
                                 seen_cooling_seq = req_cool;
                             }
@@ -841,138 +864,43 @@ impl Engine {
                     let frame_start = Instant::now();
                     let audio_on = eng.audio_active.load(Ordering::Relaxed);
                     let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
-                    let temp_warn_on = eng.temp_warning_active.load(Ordering::Relaxed);
                     let total_leds = hw_positions.len();
                     let mut colors = vec![(0u8, 0u8, 0u8); total_leds];
-                    let t = t0.elapsed().as_secs_f32();
                     let mut any_mode_changed = false;
-                    let flash_hit = eng.active_flash();
-                    let notify_hit = eng.active_notify();
-                    let ext_hit = eng.active_external();
-                    let segments = eng.segments_for_hw(&hw_id);
 
-                    for (spec, local) in &segments {
-                        let (prof_name, dev_cfg, eff_cfg, screen_box): (String, DeviceConfig, EffectConfig, Option<[f32; 4]>) = {
-                            let st = eng.store.read().unwrap();
-                            let prof = st.active();
-                            let d_cfg = prof.devices.get(&spec.id).cloned().unwrap_or_default();
-                            let mut eff = if let Some(ov) = &d_cfg.override_effect {
-                                ov.clone()
-                            } else if !d_cfg.group.is_empty() {
-                                prof.groups.get(&d_cfg.group).cloned().unwrap_or_else(|| prof.global.clone())
-                            } else {
-                                prof.global.clone()
-                            };
-                            let group_audio_ok = d_cfg.group.is_empty() || !prof.audio_excluded_groups.contains(&d_cfg.group);
-                            if audio_on && d_cfg.enabled && group_audio_ok {
-                                eff.effect = prof.audio_mode.clone();
-                                eff.brightness = prof.global.brightness;
-                                eff.overlay = None;
-                            }
-                            (prof.name.clone(), d_cfg, eff, st.screen_box)
-                        };
-
-                        let t_key = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
-                        if seg_transition_keys.get(&spec.id).is_some_and(|k| k != &t_key) {
-                            any_mode_changed = true;
+                    // Segmente nur nach geänderten Einstellungen oder Layouts neu aufbauen
+                    let inputs = (eng.store.version(), eng.card_specs.version(), audio_on, stealth_on);
+                    if inputs != segment_inputs {
+                        segment_inputs = inputs;
+                        let specs = eng.segments_for_hw(&hw_id);
+                        let st = eng.store.read().unwrap();
+                        segments = specs
+                            .into_iter()
+                            .map(|(spec, local)| planner.segment(&st, spec, local, audio_on, stealth_on))
+                            .collect();
+                        for seg in &segments {
+                            let previous = seg_transition_keys.insert(seg.spec.id.clone(), seg.transition_key.clone());
+                            any_mode_changed |= previous.is_some_and(|k| k != seg.transition_key);
                         }
-                        seg_transition_keys.insert(spec.id.clone(), t_key);
+                    }
 
-                        let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
-                        let need_rebuild = cached_fx.get(&spec.id).is_none_or(|(k, _)| k != &key);
-                        if need_rebuild {
-                            let color = if eff_cfg.color.is_empty() {
-                                None
-                            } else {
-                                parse_color(&eff_cfg.color).ok()
-                            };
-                            let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
-                            let fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
-                            cached_fx.insert(spec.id.clone(), (key, fx));
-                        }
-                        let fx_opt = cached_fx.get(&spec.id).and_then(|(_, f)| f.as_ref());
-
-                        // Optionaler Overlay-Layer (Compositor)
-                        let ov_opt = if let Some(ov) = eff_cfg.overlay.as_ref().filter(|o| o.enabled) {
-                            let okey = format!("{}|{}|{}", ov.effect, ov.color, ov.speed);
-                            if cached_ov.get(&spec.id).is_none_or(|(k, _)| k != &okey) {
-                                let ocol = if ov.color.is_empty() { None } else { parse_color(&ov.color).ok() };
-                                let ofx = effects::make(&ov.effect, ocol, ov.speed, &METRICS);
-                                cached_ov.insert(spec.id.clone(), (okey, ofx));
-                            }
-                            cached_ov.get(&spec.id).and_then(|(_, f)| f.as_ref()).map(|f| (ov, f))
-                        } else {
-                            None
-                        };
-
-                        let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
-                        let cpos = device_effect_pos(
-                            device_anchor(&dev_cfg, &spec.id, &spec.hw_id),
-                            dev_cfg.canvas_pos.unwrap_or(spec.default_pos),
-                            screen_box,
-                        );
-
-                        for local_i in 0..spec.default_leds {
-                            let hw_i = spec.led_offset + local_i;
+                    let t = t0.elapsed().as_secs_f32();
+                    let warn_on = eng.temp_warning_active.load(Ordering::Relaxed) && (hw_id == "fans" || hw_id == "aio") && !stealth_on;
+                    let frame = render::Frame {
+                        t,
+                        stealth: stealth_on,
+                        flash: eng.active_flash(),
+                        external: eng.active_external(),
+                        notify: eng.active_notify(),
+                        warning: warn_on.then(|| 0.35 + 0.45 * (0.5 + 0.5 * (t * 6.0).sin())),
+                    };
+                    for seg in &segments {
+                        for local_i in 0..seg.spec.default_leds {
+                            let hw_i = seg.spec.led_offset + local_i;
                             if hw_i >= total_leds {
                                 break;
                             }
-                            let rgb: Rgb = if flash_hit.as_ref().is_some_and(|(fid, fi)| fid == &spec.id && *fi == local_i) {
-                                (255, 255, 255)
-                            } else if stealth_on || !dev_cfg.enabled {
-                                (0, 0, 0)
-                            } else if let Some(c) = ext_hit {
-                                scale(c, eff_br)
-                            } else if let Some(hex) = dev_cfg.led_overrides.get(&local_i) {
-                                let base = parse_color(hex).unwrap_or((0, 0, 0));
-                                scale(base, eff_br)
-                            } else if let Some(fx) = fx_opt {
-                                let exact_tetris = (eff_cfg.effect == "tetris" && hw_id == "ram")
-                                    || (eff_cfg.effect == "tetris_fans" && hw_id == "fans");
-                                // Position im Raum (Canvas), daraus die Effekt-Koordinaten
-                                let loc = local.get(local_i).copied().unwrap_or([0.5, 0.5]);
-                                let canvas = [
-                                    (cpos[0] + (loc[0] - 0.5) * spec.canvas_span[0]).clamp(0.0, 1.0),
-                                    (cpos[1] + (loc[1] - 0.5) * spec.canvas_span[1]).clamp(0.0, 1.0),
-                                ];
-                                let (x, y) = if exact_tetris {
-                                    hw_positions[hw_i]
-                                } else {
-                                    effect_xy(&eff_cfg.effect, canvas, screen_box)
-                                };
-                                let (rx, ry) = if exact_tetris {
-                                    (x, y)
-                                } else {
-                                    match eff_cfg.direction.as_str() {
-                                        "backward" => (1.0 - x, y),
-                                        "vertical" => (y, x),
-                                        _ => (x, y),
-                                    }
-                                };
-                                let mut base_c = fx(t, rx, ry, &hw_id);
-                                if let Some((ov_cfg, ov_fx)) = ov_opt {
-                                    let (x, y) = if exact_tetris { (x, y) } else { effect_xy(&ov_cfg.effect, canvas, screen_box) };
-                                    let (ox, oy) = match ov_cfg.direction.as_str() {
-                                        "backward" => (1.0 - x, y),
-                                        "vertical" => (y, x),
-                                        _ => (x, y),
-                                    };
-                                    let over_c = ov_fx(t, ox, oy, &hw_id);
-                                    base_c = blend_rgb(base_c, over_c, &ov_cfg.blend_mode, ov_cfg.opacity);
-                                }
-                                scale(base_c, eff_br)
-                            } else {
-                                (0, 0, 0)
-                            };
-                            let mut final_c = calibrate_rgb(rgb, dev_cfg.gamma, dev_cfg.white_balance);
-                            if temp_warn_on && (hw_id == "fans" || hw_id == "aio") && !stealth_on {
-                                let pulse = 0.5 + 0.5 * (t * 6.0).sin();
-                                final_c = lerp_rgb(final_c, (255, 24, 16), 0.35 + 0.45 * pulse);
-                            }
-                            if let Some((ncol, nstrength)) = notify_hit {
-                                final_c = lerp_rgb(final_c, ncol, nstrength);
-                            }
-                            colors[hw_i] = final_c;
+                            colors[hw_i] = seg.color(local_i, &hw_id, Some(hw_positions[hw_i]), &frame);
                         }
                     }
 
@@ -1003,10 +931,7 @@ impl Engine {
                     }
 
                     let wr_start = Instant::now();
-                    let unchanged = last_written == colors && wr_start.duration_since(last_write_at) < Duration::from_millis(1000);
-                    if let Some(ref mut d) = dev_opt.as_mut().filter(|_| !unchanged) {
-                        last_write_at = wr_start;
-                        last_written.clone_from(&colors);
+                    if let Some(ref mut d) = dev_opt.as_mut().filter(|_| sent.due(&colors, Duration::ZERO)) {
                         if let Err(e) = d.show_colors(&colors) {
                             let msg = e.to_string();
                             logger::warn(&format!("{hw_id}: {msg}"));
@@ -1062,623 +987,62 @@ impl Engine {
             }
         }
 
-        // Dedizierter Hotplug-Worker für den DualSense-Controller ("pad")
+        // Controller, Maus und Makropad: je ein Hotplug-Worker mit gemeinsamem Ablauf
         {
-            let eng = engine.clone();
-            let spec = card_specs
-                .iter()
-                .find(|s| s.id == "pad")
-                .cloned()
-                .unwrap_or_else(|| HardwareCardSpec { id: "pad".into(), hw_id: "pad".into(), default_pos: [0.16, 0.78], ..Default::default() });
-            if let Ok(h) = std::thread::Builder::new().name("rgb-pad".into()).spawn(move || {
-                let mut pad_dev = initial_pad;
-                let mut last_probe = Instant::now() - Duration::from_secs(5);
-                let mut cached_key = String::new();
-                let mut cached_fx: Option<Boxed> = None;
-                let mut prev_rgb = (0u8, 0u8, 0u8);
-                let mut last_tkey = String::new();
-                let mut fade_from: Option<(Instant, Rgb)> = None;
-                let period = Duration::from_secs_f32(1.0 / 30.0);
-                let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
-                let mut seen_probe_seq = eng.probe_seq.load(Ordering::Relaxed);
-
-                while !eng.stop.load(Ordering::Relaxed) {
-                    let frame_start = Instant::now();
-                    let req_probe = eng.probe_seq.load(Ordering::Relaxed);
-                    let force_probe = req_probe != seen_probe_seq;
-                    if force_probe {
-                        seen_probe_seq = req_probe;
+            let spec_of = |id: &str, default_pos: [f32; 2], default_leds: usize, canvas_span: Option<[f32; 2]>| {
+                card_specs.iter().find(|s| s.id == id).cloned().unwrap_or_else(|| {
+                    let mut spec = HardwareCardSpec { id: id.into(), hw_id: id.into(), default_pos, default_leds, ..Default::default() };
+                    if let Some(span) = canvas_span {
+                        spec.canvas_span = span;
                     }
-                    if pad_dev.is_none() {
-                        let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
-                        if req_seq != seen_hw_seq {
-                            seen_hw_seq = req_seq;
-                            eng.record_hw_apply(req_seq, "pad", Err(anyhow::anyhow!("DualSense nicht verbunden")));
-                        }
-                        if force_probe || last_probe.elapsed() >= Duration::from_millis(15000) {
-                            last_probe = Instant::now();
-                            match DualSense::open() {
-                                Ok(d) => {
-                                    if d.set_color((0, 0, 0)).is_ok() {
-                                        eng.sync_device_meta("pad", pad_slot, &d);
-                                        pad_dev = Some(d);
-                                        eng.set_hw_connected("pad", true);
-                                    }
-                                }
-                                Err(e) => {
-                                    if force_probe {
-                                        eng.set_hw_error("pad", e.to_string());
-                                    }
-                                }
-                            }
-                        }
-                        if force_probe {
-                            eng.record_probe_done(req_probe, "pad");
-                        }
-                        if pad_dev.is_none() {
-                            std::thread::sleep(Duration::from_millis(120));
-                            continue;
-                        }
-                    } else if force_probe {
-                        eng.record_probe_done(req_probe, "pad");
-                    }
-
-                    if let Some(t_seq) = eng.take_test_request("pad") {
-                        if let Some(ref mut d) = pad_dev {
-                            let res = run_device_test(d, &eng, pad_slot);
-                            eng.record_test_result("pad", t_seq, res);
-                        }
-                    }
-
-                    let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
-                    if req_seq != seen_hw_seq {
-                        seen_hw_seq = req_seq;
-                        if let Some(ref mut d) = pad_dev {
-                            let hw_cfg = eng.store.read().unwrap().hardware.resolve("pad").to_core();
-                            let res = d.apply_hardware(&hw_cfg, true);
-                            eng.record_hw_apply(req_seq, "pad", res);
-                        }
-                    }
-
-                    let audio_on = eng.audio_active.load(Ordering::Relaxed);
-                    let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
-                    let notify_hit = eng.active_notify();
-                    let ext_hit = eng.active_external();
-                    let (prof_name, dev_cfg, eff_cfg, screen_box): (String, DeviceConfig, EffectConfig, Option<[f32; 4]>) = {
-                        let st = eng.store.read().unwrap();
-                        let prof = st.active();
-                        let d_cfg = prof.devices.get("pad").cloned().unwrap_or_default();
-                        let mut eff = if let Some(ov) = &d_cfg.override_effect {
-                            ov.clone()
-                        } else if !d_cfg.group.is_empty() {
-                            prof.groups.get(&d_cfg.group).cloned().unwrap_or_else(|| prof.global.clone())
-                        } else {
-                            prof.global.clone()
-                        };
-                        let group_audio_ok = d_cfg.group.is_empty() || !prof.audio_excluded_groups.contains(&d_cfg.group);
-                        if audio_on && d_cfg.enabled && group_audio_ok {
-                            eff.effect = prof.audio_mode.clone();
-                            eff.brightness = prof.global.brightness;
-                        }
-                        (prof.name.clone(), d_cfg, eff, st.screen_box)
-                    };
-
-                    let tkey = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
-                    if !last_tkey.is_empty() && last_tkey != tkey {
-                        fade_from = Some((Instant::now(), prev_rgb));
-                    }
-                    last_tkey = tkey;
-
-                    let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
-                    if key != cached_key || cached_fx.is_none() {
-                        let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
-                        let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
-                        cached_fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
-                        cached_key = key;
-                    }
-
-                    let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
-                    let cpos = device_effect_pos(
-                        device_anchor(&dev_cfg, &spec.id, &spec.hw_id),
-                        dev_cfg.canvas_pos.unwrap_or(spec.default_pos),
-                        screen_box,
-                    );
-                    let t = t0.elapsed().as_secs_f32();
-                    let flash_hit = eng.active_flash();
-                    let mut rgb: Rgb = if flash_hit.as_ref().is_some_and(|(fid, fi)| fid == "pad" && *fi == 0) {
-                        (255, 255, 255)
-                    } else if stealth_on || !dev_cfg.enabled {
-                        (0, 0, 0)
-                    } else if let Some(c) = ext_hit {
-                        scale(c, eff_br)
-                    } else if let Some(hex) = dev_cfg.led_overrides.get(&0) {
-                        scale(parse_color(hex).unwrap_or((0, 0, 0)), eff_br)
-                    } else if let Some(fx) = &cached_fx {
-                        let (x, y) = if eff_cfg.effect == "ambilight" {
-                            map_pos_to_screen(cpos, screen_box)
-                        } else {
-                            (cpos[0].clamp(0.0, 1.0), (1.0 - cpos[1]).clamp(0.0, 1.0))
-                        };
-                        let (rx, ry) = match eff_cfg.direction.as_str() {
-                            "backward" => (1.0 - x, y),
-                            "vertical" => (y, x),
-                            _ => (x, y),
-                        };
-                        scale(fx(t, rx, ry, "pad"), eff_br)
-                    } else {
-                        (0, 0, 0)
-                    };
-                    rgb = calibrate_rgb(rgb, dev_cfg.gamma, dev_cfg.white_balance);
-                    if let Some((ncol, nstrength)) = notify_hit {
-                        rgb = lerp_rgb(rgb, ncol, nstrength);
-                    }
-
-                    if let Some((started, from)) = fade_from {
-                        let frac = started.elapsed().as_secs_f32() / (CROSSFADE_MS as f32 / 1000.0);
-                        if frac < 1.0 {
-                            rgb = lerp_rgb(from, rgb, frac);
-                        } else {
-                            fade_from = None;
-                        }
-                    }
-                    prev_rgb = rgb;
-
-                    if let Ok(mut slots) = eng.preview_slots.lock() {
-                        if let Some(s) = slots.get_mut(pad_slot) {
-                            *s = vec![rgb.0, rgb.1, rgb.2];
-                        }
-                    }
-
-                    if let Some(ref mut d) = pad_dev {
-                        if d.show_colors(&[rgb]).is_err() {
-                            pad_dev = None;
-                            eng.set_hw_connected("pad", false);
-                            last_probe = Instant::now();
-                            if let Ok(mut slots) = eng.preview_slots.lock() {
-                                if let Some(s) = slots.get_mut(pad_slot) {
-                                    *s = vec![0, 0, 0];
-                                }
-                            }
-                        }
-                    }
-
-                    std::thread::sleep(period.saturating_sub(frame_start.elapsed()));
+                    spec
+                })
+            };
+            let singles: [(single::SingleDevice, Option<Box<dyn Device>>); 3] = [
+                (
+                    single::SingleDevice {
+                        id: "pad",
+                        slot: pad_slot,
+                        spec: spec_of("pad", [0.16, 0.78], 1, None),
+                        rate: 30.0,
+                        probe_every: Duration::from_secs(15),
+                        min_gap: Duration::ZERO,
+                        missing: "DualSense nicht verbunden",
+                        open: || Ok(Box::new(DualSense::open()?)),
+                    },
+                    initial_pad.map(|d| Box::new(d) as Box<dyn Device>),
+                ),
+                (
+                    single::SingleDevice {
+                        id: "mouse",
+                        slot: mouse_slot,
+                        spec: spec_of("mouse", [0.30, 0.82], 1, None),
+                        rate: 20.0,
+                        probe_every: Duration::from_secs(15),
+                        min_gap: Duration::ZERO,
+                        missing: "Maus nicht verbunden",
+                        open: || Ok(Box::new(rgb_core::logitech::LogiMouse::open()?)),
+                    },
+                    initial_mouse.map(|d| Box::new(d) as Box<dyn Device>),
+                ),
+                (
+                    single::SingleDevice {
+                        id: "macropad",
+                        slot: macro_slot,
+                        spec: spec_of("macropad", [0.80, 0.78], 12, Some([0.14, 0.12])),
+                        rate: 25.0,
+                        probe_every: Duration::from_secs(4),
+                        min_gap: Duration::from_millis(80),
+                        missing: "Kein VialRGB-Gerät verbunden",
+                        open: || Ok(Box::new(VialRgb::open_any()?)),
+                    },
+                    initial_macro.map(|d| Box::new(d) as Box<dyn Device>),
+                ),
+            ];
+            for (config, initial) in singles {
+                if let Ok(h) = single::spawn(engine.clone(), config, initial, t0) {
+                    handles.push(h);
                 }
-                if let Some(mut d) = pad_dev {
-                    let (apply_on_exit, hw_cfg) = {
-                        let st = eng.store.read().unwrap();
-                        (st.hardware.apply_on_exit, st.hardware.resolve("pad").to_core())
-                    };
-                    if apply_on_exit {
-                        let _ = d.apply_hardware(&hw_cfg, false);
-                    } else {
-                        let _ = d.close();
-                    }
-                }
-            }) {
-                handles.push(h);
-            }
-        }
-
-        // Dedizierter Hotplug-Worker für Logitech-Lightspeed-Mäuse ("mouse", 1 LED)
-        {
-            let eng = engine.clone();
-            let spec = card_specs
-                .iter()
-                .find(|s| s.id == "mouse")
-                .cloned()
-                .unwrap_or_else(|| HardwareCardSpec { id: "mouse".into(), hw_id: "mouse".into(), default_pos: [0.30, 0.82], ..Default::default() });
-            if let Ok(h) = std::thread::Builder::new().name("rgb-mouse".into()).spawn(move || {
-                let mut dev = initial_mouse;
-                let mut last_probe = Instant::now() - Duration::from_secs(5);
-                let mut cached_key = String::new();
-                let mut cached_fx: Option<Boxed> = None;
-                let mut prev_rgb = (0u8, 0u8, 0u8);
-                let mut last_tkey = String::new();
-                let mut fade_from: Option<(Instant, Rgb)> = None;
-                let period = Duration::from_secs_f32(1.0 / 20.0);
-                let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
-                let mut seen_probe_seq = eng.probe_seq.load(Ordering::Relaxed);
-
-                while !eng.stop.load(Ordering::Relaxed) {
-                    let frame_start = Instant::now();
-                    let req_probe = eng.probe_seq.load(Ordering::Relaxed);
-                    let force_probe = req_probe != seen_probe_seq;
-                    if force_probe {
-                        seen_probe_seq = req_probe;
-                    }
-                    if dev.is_none() {
-                        let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
-                        if req_seq != seen_hw_seq {
-                            seen_hw_seq = req_seq;
-                            eng.record_hw_apply(req_seq, "mouse", Err(anyhow::anyhow!("Maus nicht verbunden")));
-                        }
-                        if force_probe || last_probe.elapsed() >= Duration::from_millis(15000) {
-                            last_probe = Instant::now();
-                            match rgb_core::logitech::LogiMouse::open() {
-                                Ok(d) => {
-                                    if d.set_color((0, 0, 0)).is_ok() {
-                                        eng.sync_device_meta("mouse", mouse_slot, &d);
-                                        dev = Some(d);
-                                        eng.set_hw_connected("mouse", true);
-                                    }
-                                }
-                                Err(e) => {
-                                    if force_probe {
-                                        eng.set_hw_error("mouse", e.to_string());
-                                    }
-                                }
-                            }
-                        }
-                        if force_probe {
-                            eng.record_probe_done(req_probe, "mouse");
-                        }
-                        if dev.is_none() {
-                            std::thread::sleep(Duration::from_millis(120));
-                            continue;
-                        }
-                    } else if force_probe {
-                        eng.record_probe_done(req_probe, "mouse");
-                    }
-
-                    if let Some(t_seq) = eng.take_test_request("mouse") {
-                        if let Some(ref mut d) = dev {
-                            let res = run_device_test(d, &eng, mouse_slot);
-                            eng.record_test_result("mouse", t_seq, res);
-                        }
-                    }
-
-                    let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
-                    if req_seq != seen_hw_seq {
-                        seen_hw_seq = req_seq;
-                        if let Some(ref mut d) = dev {
-                            let hw_cfg = eng.store.read().unwrap().hardware.resolve("mouse").to_core();
-                            let res = d.apply_hardware(&hw_cfg, true);
-                            eng.record_hw_apply(req_seq, "mouse", res);
-                        }
-                    }
-
-                    let audio_on = eng.audio_active.load(Ordering::Relaxed);
-                    let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
-                    let notify_hit = eng.active_notify();
-                    let ext_hit = eng.active_external();
-                    let (prof_name, dev_cfg, eff_cfg, screen_box): (String, DeviceConfig, EffectConfig, Option<[f32; 4]>) = {
-                        let st = eng.store.read().unwrap();
-                        let prof = st.active();
-                        let d_cfg = prof.devices.get("mouse").cloned().unwrap_or_default();
-                        let mut eff = if let Some(ov) = &d_cfg.override_effect {
-                            ov.clone()
-                        } else if !d_cfg.group.is_empty() {
-                            prof.groups.get(&d_cfg.group).cloned().unwrap_or_else(|| prof.global.clone())
-                        } else {
-                            prof.global.clone()
-                        };
-                        let group_audio_ok = d_cfg.group.is_empty() || !prof.audio_excluded_groups.contains(&d_cfg.group);
-                        if audio_on && d_cfg.enabled && group_audio_ok {
-                            eff.effect = prof.audio_mode.clone();
-                            eff.brightness = prof.global.brightness;
-                        }
-                        (prof.name.clone(), d_cfg, eff, st.screen_box)
-                    };
-
-                    let tkey = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
-                    if !last_tkey.is_empty() && last_tkey != tkey {
-                        fade_from = Some((Instant::now(), prev_rgb));
-                    }
-                    last_tkey = tkey;
-
-                    let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
-                    if key != cached_key || cached_fx.is_none() {
-                        let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
-                        let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
-                        cached_fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
-                        cached_key = key;
-                    }
-
-                    let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
-                    let cpos = device_effect_pos(
-                        device_anchor(&dev_cfg, &spec.id, &spec.hw_id),
-                        dev_cfg.canvas_pos.unwrap_or(spec.default_pos),
-                        screen_box,
-                    );
-                    let t = t0.elapsed().as_secs_f32();
-                    let flash_hit = eng.active_flash();
-                    let mut rgb: Rgb = if flash_hit.as_ref().is_some_and(|(fid, fi)| fid == "mouse" && *fi == 0) {
-                        (255, 255, 255)
-                    } else if stealth_on || !dev_cfg.enabled {
-                        (0, 0, 0)
-                    } else if let Some(c) = ext_hit {
-                        scale(c, eff_br)
-                    } else if let Some(hex) = dev_cfg.led_overrides.get(&0) {
-                        scale(parse_color(hex).unwrap_or((0, 0, 0)), eff_br)
-                    } else if let Some(fx) = &cached_fx {
-                        let (x, y) = if eff_cfg.effect == "ambilight" {
-                            map_pos_to_screen(cpos, screen_box)
-                        } else {
-                            (cpos[0].clamp(0.0, 1.0), (1.0 - cpos[1]).clamp(0.0, 1.0))
-                        };
-                        let (rx, ry) = match eff_cfg.direction.as_str() {
-                            "backward" => (1.0 - x, y),
-                            "vertical" => (y, x),
-                            _ => (x, y),
-                        };
-                        scale(fx(t, rx, ry, "mouse"), eff_br)
-                    } else {
-                        (0, 0, 0)
-                    };
-                    rgb = calibrate_rgb(rgb, dev_cfg.gamma, dev_cfg.white_balance);
-                    if let Some((ncol, nstrength)) = notify_hit {
-                        rgb = lerp_rgb(rgb, ncol, nstrength);
-                    }
-                    if let Some((started, from)) = fade_from {
-                        let frac = started.elapsed().as_secs_f32() / (CROSSFADE_MS as f32 / 1000.0);
-                        if frac < 1.0 {
-                            rgb = lerp_rgb(from, rgb, frac);
-                        } else {
-                            fade_from = None;
-                        }
-                    }
-                    prev_rgb = rgb;
-
-                    if let Ok(mut slots) = eng.preview_slots.lock() {
-                        if let Some(s) = slots.get_mut(mouse_slot) {
-                            *s = vec![rgb.0, rgb.1, rgb.2];
-                        }
-                    }
-
-                    if let Some(ref mut d) = dev {
-                        if d.show_colors(&[rgb]).is_err() {
-                            dev = None;
-                            eng.set_hw_connected("mouse", false);
-                            last_probe = Instant::now();
-                            if let Ok(mut slots) = eng.preview_slots.lock() {
-                                if let Some(s) = slots.get_mut(mouse_slot) {
-                                    *s = vec![0, 0, 0];
-                                }
-                            }
-                        }
-                    }
-
-                    std::thread::sleep(period.saturating_sub(frame_start.elapsed()));
-                }
-                if let Some(mut d) = dev {
-                    let (apply_on_exit, hw_cfg) = {
-                        let st = eng.store.read().unwrap();
-                        (st.hardware.apply_on_exit, st.hardware.resolve("mouse").to_core())
-                    };
-                    if apply_on_exit {
-                        let _ = d.apply_hardware(&hw_cfg, false);
-                    } else {
-                        let _ = d.close();
-                    }
-                }
-            }) {
-                handles.push(h);
-            }
-        }
-
-        // Dedizierter Hotplug-Worker für VialRGB-Tastaturen / Makropads ("macropad")
-        {
-            let eng = engine.clone();
-            let spec = card_specs
-                .iter()
-                .find(|s| s.id == "macropad")
-                .cloned()
-                .unwrap_or_else(|| HardwareCardSpec { id: "macropad".into(), hw_id: "macropad".into(), default_leds: 12, default_pos: [0.80, 0.78], canvas_span: [0.14, 0.12], ..Default::default() });
-            if let Ok(h) = std::thread::Builder::new().name("rgb-macropad".into()).spawn(move || {
-                let mut macro_dev = initial_macro;
-                let mut last_probe = Instant::now() - Duration::from_secs(5);
-                let mut cached_key = String::new();
-                let mut cached_fx: Option<Boxed> = None;
-                let mut macro_leds = macro_dev.as_ref().map(|d| d.led_count()).unwrap_or(12);
-                let mut local = macro_dev
-                    .as_ref()
-                    .map(|d| vial_local_layout(d))
-                    .unwrap_or_else(|| local_layout("macropad", 12));
-                let mut prev_colors = vec![(0u8, 0u8, 0u8); macro_leds];
-                let mut last_tkey = String::new();
-                let mut fade_from: Option<(Instant, Vec<Rgb>)> = None;
-                let period = Duration::from_secs_f32(1.0 / 25.0);
-                let mut seen_hw_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
-                let mut seen_probe_seq = eng.probe_seq.load(Ordering::Relaxed);
-                let mut mp_last: Vec<Rgb> = Vec::new();
-                let mut mp_at = Instant::now();
-
-                while !eng.stop.load(Ordering::Relaxed) {
-                    let frame_start = Instant::now();
-                    let req_probe = eng.probe_seq.load(Ordering::Relaxed);
-                    let force_probe = req_probe != seen_probe_seq;
-                    if force_probe {
-                        seen_probe_seq = req_probe;
-                    }
-                    if macro_dev.is_none() {
-                        let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
-                        if req_seq != seen_hw_seq {
-                            seen_hw_seq = req_seq;
-                            eng.record_hw_apply(req_seq, "macropad", Err(anyhow::anyhow!("Kein VialRGB-Gerät verbunden")));
-                        }
-                        if force_probe || last_probe.elapsed() >= Duration::from_millis(4000) {
-                            last_probe = Instant::now();
-                            match VialRgb::open_any() {
-                                Ok(d) => {
-                                    macro_leds = d.led_count();
-                                    local = vial_local_layout(&d);
-                                    prev_colors = vec![(0u8, 0u8, 0u8); macro_leds];
-                                    fade_from = None;
-                                    eng.sync_device_meta("macropad", macro_slot, &d);
-                                    macro_dev = Some(d);
-                                    eng.set_hw_connected("macropad", true);
-                                }
-                                Err(e) => {
-                                    if force_probe {
-                                        eng.set_hw_error("macropad", e.to_string());
-                                    }
-                                }
-                            }
-                        }
-                        if force_probe {
-                            eng.record_probe_done(req_probe, "macropad");
-                        }
-                        if macro_dev.is_none() {
-                            std::thread::sleep(Duration::from_millis(120));
-                            continue;
-                        }
-                    } else if force_probe {
-                        eng.record_probe_done(req_probe, "macropad");
-                    }
-
-                    if let Some(t_seq) = eng.take_test_request("macropad") {
-                        if let Some(ref mut d) = macro_dev {
-                            let res = run_device_test(d, &eng, macro_slot);
-                            eng.record_test_result("macropad", t_seq, res);
-                        }
-                    }
-
-                    let req_seq = eng.hw_apply_seq.load(Ordering::Relaxed);
-                    if req_seq != seen_hw_seq {
-                        seen_hw_seq = req_seq;
-                        if let Some(ref mut d) = macro_dev {
-                            let hw_cfg = eng.store.read().unwrap().hardware.resolve("macropad").to_core();
-                            let res = d.apply_hardware(&hw_cfg, true);
-                            eng.record_hw_apply(req_seq, "macropad", res);
-                        }
-                    }
-
-                    let audio_on = eng.audio_active.load(Ordering::Relaxed);
-                    let stealth_on = eng.stealth_active.load(Ordering::Relaxed);
-                    let notify_hit = eng.active_notify();
-                    let ext_hit = eng.active_external();
-                    let (prof_name, dev_cfg, eff_cfg, screen_box): (String, DeviceConfig, EffectConfig, Option<[f32; 4]>) = {
-                        let st = eng.store.read().unwrap();
-                        let prof = st.active();
-                        let d_cfg = prof.devices.get("macropad").cloned().unwrap_or_default();
-                        let mut eff = if let Some(ov) = &d_cfg.override_effect {
-                            ov.clone()
-                        } else if !d_cfg.group.is_empty() {
-                            prof.groups.get(&d_cfg.group).cloned().unwrap_or_else(|| prof.global.clone())
-                        } else {
-                            prof.global.clone()
-                        };
-                        let group_audio_ok = d_cfg.group.is_empty() || !prof.audio_excluded_groups.contains(&d_cfg.group);
-                        if audio_on && d_cfg.enabled && group_audio_ok {
-                            eff.effect = prof.audio_mode.clone();
-                            eff.brightness = prof.global.brightness;
-                        }
-                        (prof.name.clone(), d_cfg, eff, st.screen_box)
-                    };
-
-                    let tkey = format!("{prof_name}|{audio_on}|{stealth_on}|{}|{}", eff_cfg.effect, dev_cfg.enabled);
-                    if !last_tkey.is_empty() && last_tkey != tkey {
-                        fade_from = Some((Instant::now(), prev_colors.clone()));
-                    }
-                    last_tkey = tkey;
-
-                    let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
-                    if key != cached_key || cached_fx.is_none() {
-                        let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
-                        let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
-                        cached_fx = effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS);
-                        cached_key = key;
-                    }
-
-                    let eff_br = ((eff_cfg.brightness as u16 * dev_cfg.brightness as u16) / 255) as u8;
-                    let cpos = device_effect_pos(
-                        device_anchor(&dev_cfg, &spec.id, &spec.hw_id),
-                        dev_cfg.canvas_pos.unwrap_or(spec.default_pos),
-                        screen_box,
-                    );
-                    let t = t0.elapsed().as_secs_f32();
-                    let mut colors = Vec::with_capacity(macro_leds);
-                    let mut raw = Vec::with_capacity(macro_leds * 3);
-                    let flash_hit = eng.active_flash();
-
-                    for i in 0..macro_leds {
-                        let mut rgb: Rgb = if flash_hit.as_ref().is_some_and(|(fid, fi)| fid == "macropad" && *fi == i) {
-                            (255, 255, 255)
-                        } else if stealth_on || !dev_cfg.enabled {
-                            (0, 0, 0)
-                        } else if let Some(c) = ext_hit {
-                            scale(c, eff_br)
-                        } else if let Some(hex) = dev_cfg.led_overrides.get(&i) {
-                            scale(parse_color(hex).unwrap_or((0, 0, 0)), eff_br)
-                        } else if let Some(fx) = &cached_fx {
-                            let loc = local.get(i).copied().unwrap_or([0.5, 0.5]);
-                            let raw_x = (cpos[0] + (loc[0] - 0.5) * spec.canvas_span[0]).clamp(0.0, 1.0);
-                            let raw_y_c = (cpos[1] + (loc[1] - 0.5) * spec.canvas_span[1]).clamp(0.0, 1.0);
-                            let (x, y) = if eff_cfg.effect == "ambilight" {
-                                map_pos_to_screen([raw_x, raw_y_c], screen_box)
-                            } else {
-                                (raw_x, (1.0 - raw_y_c).clamp(0.0, 1.0))
-                            };
-                            let (rx, ry) = match eff_cfg.direction.as_str() {
-                                "backward" => (1.0 - x, y),
-                                "vertical" => (y, x),
-                                _ => (x, y),
-                            };
-                            scale(fx(t, rx, ry, "macropad"), eff_br)
-                        } else {
-                            (0, 0, 0)
-                        };
-                        rgb = calibrate_rgb(rgb, dev_cfg.gamma, dev_cfg.white_balance);
-                        if let Some((ncol, nstrength)) = notify_hit {
-                            rgb = lerp_rgb(rgb, ncol, nstrength);
-                        }
-                        colors.push(rgb);
-                    }
-
-                    if let Some((started, ref from)) = fade_from {
-                        let frac = started.elapsed().as_secs_f32() / (CROSSFADE_MS as f32 / 1000.0);
-                        if frac < 1.0 && from.len() == colors.len() {
-                            for i in 0..colors.len() {
-                                colors[i] = lerp_rgb(from[i], colors[i], frac);
-                            }
-                        } else {
-                            fade_from = None;
-                        }
-                    }
-                    prev_colors = colors.clone();
-                    for &rgb in &colors {
-                        raw.extend_from_slice(&[rgb.0, rgb.1, rgb.2]);
-                    }
-
-                    if let Ok(mut slots) = eng.preview_slots.lock() {
-                        if let Some(s) = slots.get_mut(macro_slot) {
-                            *s = raw;
-                        }
-                    }
-
-                    let mp_due = mp_last != colors && mp_at.elapsed() >= Duration::from_millis(80) || mp_at.elapsed() >= Duration::from_millis(1000);
-                    if let Some(ref mut d) = macro_dev.as_mut().filter(|_| mp_due) {
-                        mp_at = Instant::now();
-                        mp_last.clone_from(&colors);
-                        if let Err(e) = d.show_colors(&colors) {
-                            logger::warn(&format!("macropad: {e}"));
-                            macro_dev = None;
-                            eng.set_hw_connected("macropad", false);
-                            last_probe = Instant::now();
-                            if let Ok(mut slots) = eng.preview_slots.lock() {
-                                if let Some(s) = slots.get_mut(macro_slot) {
-                                    *s = vec![0u8; macro_leds * 3];
-                                }
-                            }
-                        }
-                    }
-
-                    std::thread::sleep(period.saturating_sub(frame_start.elapsed()));
-                }
-                if let Some(mut d) = macro_dev {
-                    let (apply_on_exit, hw_cfg) = {
-                        let st = eng.store.read().unwrap();
-                        (st.hardware.apply_on_exit, st.hardware.resolve("macropad").to_core())
-                    };
-                    if apply_on_exit {
-                        let _ = d.apply_hardware(&hw_cfg, false);
-                    } else {
-                        let _ = d.close();
-                    }
-                }
-            }) {
-                handles.push(h);
             }
         }
 
@@ -2271,9 +1635,10 @@ impl Engine {
         }
     }
 
+    /// Merkt die Einstellungen zum Speichern vor; geschrieben wird kurz darauf im Hintergrund.
     pub fn persist(&self) -> anyhow::Result<()> {
-        let st = self.store.read().unwrap();
-        save_store(&st)
+        self.saver.request();
+        Ok(())
     }
 
     pub fn record_hw_apply(&self, seq: u64, hw_id: &str, res: anyhow::Result<()>) {
@@ -2351,6 +1716,7 @@ impl Engine {
 
     pub fn shutdown(&self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.saver.flush();
         crate::gamesense::cleanup();
         crate::cs2gsi::cleanup();
         let handles = std::mem::take(&mut *self.handles.lock().unwrap());

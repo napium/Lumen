@@ -1,5 +1,6 @@
 use crate::engine::Engine;
 use crate::logger;
+use crate::send_filter::SendFilter;
 use crate::state::{map_pos_to_screen, node_effect_pos, NanoleafDeviceConfig, NanoleafPanel};
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
@@ -156,6 +157,7 @@ pub fn start_worker(eng: Arc<Engine>) {
             let mut fx_cache: HashMap<String, Option<Boxed>> = HashMap::new();
             let mut ext_enabled: HashMap<String, Instant> = HashMap::new();
             let mut lit: std::collections::HashSet<String> = Default::default();
+            let mut sent: HashMap<String, SendFilter<Vec<(u16, Rgb)>>> = HashMap::new();
             let udp = UdpSocket::bind("0.0.0.0:0").ok();
             let t0 = Instant::now();
 
@@ -182,6 +184,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         if (!enabled || !nd.enabled) && lit.remove(&nd.id) {
                             let dark: Vec<(u16, Rgb)> = nd.panels.iter().map(|p| (p.panel_id, (0, 0, 0))).collect();
                             send_udp_v2(sock, &nd.ip, &dark);
+                            sent.remove(&nd.id);
                         }
                     }
                 }
@@ -263,7 +266,9 @@ pub fn start_worker(eng: Arc<Engine>) {
                             }
                             ext_enabled.insert(nd.ip.clone(), Instant::now());
                         }
-                        send_udp_v2(sock, &nd.ip, &frame);
+                        if sent.entry(nd.id.clone()).or_default().due(&frame, Duration::ZERO) {
+                            send_udp_v2(sock, &nd.ip, &frame);
+                        }
                         lit.insert(nd.id.clone());
                     }
                 }

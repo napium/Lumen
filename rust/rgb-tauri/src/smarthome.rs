@@ -1,15 +1,25 @@
 use crate::engine::Engine;
+use crate::send_filter::SendFilter;
 use crate::smarthome_slow::{self, SlowFrame, HA_AUTH_HINT};
 use crate::state::{map_pos_to_screen, node_effect_pos, EffectConfig};
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::{parse_color, scale, Rgb};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::net::UdpSocket;
+use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// Aufgelöste Effekt-Einstellung eines Raum-Geräts
+struct NodeFx {
+    fx: Rc<Option<Boxed>>,
+    brightness: u8,
+    ambilight: bool,
+    direction: String,
+}
 
 #[derive(Serialize, Clone)]
 pub struct HaLightInfo {
@@ -89,7 +99,8 @@ pub fn start_worker(eng: Arc<Engine>) {
     std::thread::Builder::new()
         .name("rgb-smarthome".into())
         .spawn(move || {
-            let mut fx_cache: HashMap<String, Option<Boxed>> = HashMap::new();
+            let mut fx_cache: HashMap<String, Rc<Option<Boxed>>> = HashMap::new();
+            let mut wled_sent: HashMap<String, SendFilter<Vec<Rgb>>> = HashMap::new();
             let slow = smarthome_slow::start(eng.clone());
             let mut last_slow_sync = Instant::now() - Duration::from_secs(5);
             let udp = UdpSocket::bind("0.0.0.0:0").ok();
@@ -154,35 +165,40 @@ pub fn start_worker(eng: Arc<Engine>) {
                 };
 
                 let t = t0.elapsed().as_secs_f32();
-                let mut sample = |pos: [f32; 2], grp: &str, dev_br: u8| -> Rgb {
-                    if stealth {
-                        return (0, 0, 0);
-                    }
+                // Effekt-Einstellung einmal je Gerät auflösen, abgetastet wird dann je LED
+                let mut prepare = |grp: &str, dev_br: u8| -> NodeFx {
                     let eff_cfg = resolve_eff(grp);
                     let key = format!("{}|{}|{}|{}", eff_cfg.effect, eff_cfg.color, eff_cfg.speed, eff_cfg.gradient_stops.join(","));
-                    if !fx_cache.contains_key(&key) {
-                        if fx_cache.len() > 24 {
-                            fx_cache.clear();
-                        }
-                        let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
-                        let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
-                        fx_cache.insert(key.clone(), effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS));
+                    if !fx_cache.contains_key(&key) && fx_cache.len() > 24 {
+                        fx_cache.clear();
                     }
-                    if let Some(Some(fx)) = fx_cache.get(&key) {
-                        let (x0, y0) = if eff_cfg.effect == "ambilight" {
-                            map_pos_to_screen(pos, screen_box)
-                        } else {
-                            (pos[0].clamp(0.0, 1.0), (1.0 - pos[1]).clamp(0.0, 1.0))
-                        };
-                        let (rx, ry) = apply_direction(x0, y0, &eff_cfg.direction);
-                        let c = fx(t, rx, ry, "room");
-                        let combined_br = ((eff_cfg.brightness as u16 * dev_br as u16) / 255) as u8;
-                        scale(c, combined_br)
-                    } else {
-                        (0, 0, 0)
+                    let fx = fx_cache
+                        .entry(key)
+                        .or_insert_with(|| {
+                            let color = if eff_cfg.color.is_empty() { None } else { parse_color(&eff_cfg.color).ok() };
+                            let stops: Vec<Rgb> = eff_cfg.gradient_stops.iter().filter_map(|s| parse_color(s).ok()).collect();
+                            Rc::new(effects::make_with_stops(&eff_cfg.effect, color, &stops, eff_cfg.speed, &METRICS))
+                        })
+                        .clone();
+                    NodeFx {
+                        fx,
+                        brightness: ((eff_cfg.brightness as u16 * dev_br as u16) / 255) as u8,
+                        ambilight: eff_cfg.effect == "ambilight",
+                        direction: eff_cfg.direction,
                     }
                 };
-                let _ = &BTreeMap::<String, EffectConfig>::new;
+                let sample = |node: &NodeFx, pos: [f32; 2]| -> Rgb {
+                    let Some(fx) = node.fx.as_ref().as_ref().filter(|_| !stealth) else {
+                        return (0, 0, 0);
+                    };
+                    let (x0, y0) = if node.ambilight {
+                        map_pos_to_screen(pos, screen_box)
+                    } else {
+                        (pos[0].clamp(0.0, 1.0), (1.0 - pos[1]).clamp(0.0, 1.0))
+                    };
+                    let (rx, ry) = apply_direction(x0, y0, &node.direction);
+                    scale(fx(t, rx, ry, "room"), node.brightness)
+                };
 
                 let mut preview_updates: HashMap<String, Vec<[u8; 3]>> = HashMap::new();
 
@@ -192,7 +208,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         continue;
                     }
                     let c = if ent.enabled {
-                        sample(node_effect_pos(&ent.anchor, ent.sample_pos, screen_box), &ent.group, ent.brightness)
+                        sample(&prepare(&ent.group, ent.brightness), node_effect_pos(&ent.anchor, ent.sample_pos, screen_box))
                     } else {
                         (0, 0, 0)
                     };
@@ -205,7 +221,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         continue;
                     }
                     let c = if y.enabled {
-                        sample(node_effect_pos(&y.anchor, y.sample_pos, screen_box), &y.group, y.brightness)
+                        sample(&prepare(&y.group, y.brightness), node_effect_pos(&y.anchor, y.sample_pos, screen_box))
                     } else {
                         (0, 0, 0)
                     };
@@ -222,14 +238,18 @@ pub fn start_worker(eng: Arc<Engine>) {
                     let mut cols = Vec::with_capacity(n);
                     if w.enabled {
                         let base = node_effect_pos(&w.anchor, w.sample_pos, screen_box);
+                        let node = prepare(&w.group, w.brightness);
                         for i in 0..n {
                             let x = (base[0] + ((i as f32 / n.max(1) as f32) - 0.5) * 0.4).clamp(0.0, 1.0);
-                            cols.push(sample([x, base[1]], &w.group, w.brightness));
+                            cols.push(sample(&node, [x, base[1]]));
                         }
                         if let Some(ref sock) = udp {
-                            send_wled_ddp(sock, host, &cols);
+                            if wled_sent.entry(host.to_string()).or_default().due(&cols, Duration::ZERO) {
+                                send_wled_ddp(sock, host, &cols);
+                            }
                         }
                     } else {
+                        wled_sent.remove(host);
                         cols.push((0, 0, 0));
                     }
                     let preview_len = cols.len().min(16);
@@ -255,10 +275,11 @@ pub fn start_worker(eng: Arc<Engine>) {
                     let n = o.led_count.clamp(1, 512);
                     let cols: Vec<Rgb> = if o.enabled {
                         let base = node_effect_pos(&o.anchor, o.sample_pos, screen_box);
+                        let node = prepare(&o.group, o.brightness);
                         (0..n)
                             .map(|i| {
                                 let x = (base[0] + ((i as f32 / n as f32) - 0.5) * 0.3).clamp(0.0, 1.0);
-                                sample([x, base[1]], &o.group, o.brightness)
+                                sample(&node, [x, base[1]])
                             })
                             .collect()
                     } else {
@@ -292,7 +313,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         .iter()
                         .filter(|e| e.enabled && !e.entity_id.trim().is_empty())
                         .map(|e| {
-                            let c = sample(node_effect_pos(&e.anchor, e.sample_pos, screen_box), &e.group, e.brightness);
+                            let c = sample(&prepare(&e.group, e.brightness), node_effect_pos(&e.anchor, e.sample_pos, screen_box));
                             (e.entity_id.trim().to_string(), c)
                         })
                         .collect();
@@ -301,7 +322,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                         .iter()
                         .filter(|y| y.enabled && !y.ip.trim().is_empty())
                         .map(|y| {
-                            let c = sample(node_effect_pos(&y.anchor, y.sample_pos, screen_box), &y.group, y.brightness);
+                            let c = sample(&prepare(&y.group, y.brightness), node_effect_pos(&y.anchor, y.sample_pos, screen_box));
                             (y.ip.trim().to_string(), c)
                         })
                         .collect();

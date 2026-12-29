@@ -15,6 +15,8 @@ pub mod sync;
 mod bus;
 #[cfg(windows)]
 mod dxgi_capture;
+#[cfg(windows)]
+mod gpu_load;
 #[cfg(target_os = "macos")]
 mod mac_capture;
 pub mod gpu;

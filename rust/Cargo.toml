@@ -2,6 +2,11 @@
 resolver = "2"
 members = ["rgb-core", "rgb-cli", "rgb-tauri"]
 
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
 [workspace.package]
 version = "0.7.5"
 edition = "2021"

@@ -2,6 +2,14 @@
 
 ## Unveröffentlicht
 
+### Performance
+- Änderungen an den Einstellungen werden gesammelt und kurz darauf im Hintergrund gespeichert.
+- Einstellungen und Layouts werden nur nach Änderungen neu aufbereitet statt für jedes Bild.
+- Unveränderte Farben werden an Controller, WLED, OpenRGB und Nanoleaf nur noch einmal pro Sekunde gesendet.
+- Controller, Maus und Makropad laufen über denselben Ablauf; der Overlay-Effekt wirkt jetzt auch dort.
+- GPU-Last wird direkt von Windows gelesen, ohne dauerhaft laufende PowerShell.
+- Kleineres Programm durch optimierten Release-Build.
+
 ### Stabilität
 - Stürzt ein Teil von Lumen ab, blockiert er die anderen nicht mehr; Abstürze stehen im Log.
 - Beenden wartet höchstens 8 Sekunden auf Geräte, die Lüfter werden zuerst zurückgesetzt.

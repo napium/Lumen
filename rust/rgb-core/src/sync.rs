@@ -2,6 +2,8 @@
 //! dann als "vergiftet", und jeder weitere Zugriff mit `unwrap()` würde ebenfalls abstürzen.
 //! Die Rückgabe als `Result<_, Poisoned>` (tritt nie auf) hält die Aufrufstellen gleich.
 
+use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{MutexGuard, PoisonError, RwLockReadGuard, RwLockWriteGuard};
 
 /// Fehlertyp der Signaturen; wird nie zurückgegeben.
@@ -50,6 +52,55 @@ impl<T> RwLock<T> {
 
     pub fn write(&self) -> Result<RwLockWriteGuard<'_, T>, Poisoned> {
         Ok(self.0.write().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// `RwLock`, das Schreibzugriffe zählt. So erkennen Leser ohne Sperre, ob sich etwas geändert hat.
+pub struct Versioned<T> {
+    lock: RwLock<T>,
+    version: AtomicU64,
+}
+
+impl<T> Versioned<T> {
+    pub const fn new(value: T) -> Self {
+        Self { lock: RwLock::new(value), version: AtomicU64::new(0) }
+    }
+
+    pub fn version(&self) -> u64 {
+        self.version.load(Ordering::Acquire)
+    }
+
+    pub fn read(&self) -> Result<RwLockReadGuard<'_, T>, Poisoned> {
+        self.lock.read()
+    }
+
+    pub fn write(&self) -> Result<VersionedGuard<'_, T>, Poisoned> {
+        Ok(VersionedGuard { guard: self.lock.write()?, version: &self.version })
+    }
+}
+
+pub struct VersionedGuard<'a, T> {
+    guard: RwLockWriteGuard<'a, T>,
+    version: &'a AtomicU64,
+}
+
+impl<T> Deref for VersionedGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.guard
+    }
+}
+
+impl<T> DerefMut for VersionedGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.guard
+    }
+}
+
+impl<T> Drop for VersionedGuard<'_, T> {
+    // Läuft, während die Sperre noch gehalten wird
+    fn drop(&mut self) {
+        self.version.fetch_add(1, Ordering::Release);
     }
 }
 

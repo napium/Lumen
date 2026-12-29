@@ -5,19 +5,14 @@ use anyhow::{anyhow, Result};
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use rustfft::{num_complex::Complex, FftPlanner};
-#[cfg(windows)]
-use std::io::{BufRead, BufReader};
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+#[cfg(target_os = "macos")]
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use crate::sync::Mutex;
 use std::time::Duration;
 
 pub const BANDS: usize = 16;
 const FRAMES: usize = 1024;
-#[cfg(windows)]
-const GPU_CMD: &str = "Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -Continuous | ForEach-Object { ($_.CounterSamples | Measure-Object CookedValue -Sum).Sum }";
 
 pub struct Metrics {
     cpu: AtomicU32,
@@ -35,7 +30,6 @@ pub struct Metrics {
     audio_running: AtomicBool,
     screen_gen: AtomicU32,
     screen_running: AtomicBool,
-    gpu_child: Mutex<Option<Child>>,
 }
 
 pub static METRICS: Metrics = Metrics {
@@ -54,7 +48,6 @@ pub static METRICS: Metrics = Metrics {
     audio_running: AtomicBool::new(false),
     screen_gen: AtomicU32::new(0),
     screen_running: AtomicBool::new(false),
-    gpu_child: Mutex::new(None),
 };
 
 fn get(a: &AtomicU32) -> f32 {
@@ -227,9 +220,6 @@ impl Metrics {
         self.audio_running.store(false, Ordering::Relaxed);
         self.screen_gen.fetch_add(1, Ordering::Relaxed);
         self.screen_running.store(false, Ordering::Relaxed);
-        if let Some(c) = self.gpu_child.lock().unwrap().take().as_mut() {
-            let _ = c.kill();
-        }
     }
 
     /// Stoppt alles außer laufendem `gpu_loop`, `audio_loop` und `screen_loop`.
@@ -245,9 +235,6 @@ impl Metrics {
         if !want_gpu {
             self.gpu_gen.fetch_add(1, Ordering::Relaxed);
             self.gpu_running.store(false, Ordering::Relaxed);
-            if let Some(c) = self.gpu_child.lock().unwrap().take().as_mut() {
-                let _ = c.kill();
-            }
         }
         if !want_audio {
             self.audio_gen.fetch_add(1, Ordering::Relaxed);
@@ -403,41 +390,24 @@ impl Metrics {
         }
     }
 
+    /// GPU-Last direkt aus den Windows-Leistungsindikatoren (Summe aller GPU-Engines).
     #[cfg(windows)]
     fn gpu_loop(&self, g: u32) {
-        let child = Command::new("powershell")
-            .args(["-NoProfile", "-Command", GPU_CMD])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .creation_flags(0x0800_0000)
-            .spawn();
-        let Ok(mut child) = child else {
-            if self.gpu_gen.load(Ordering::Relaxed) == g {
-                self.gpu_running.store(false, Ordering::Relaxed);
-            }
-            return;
-        };
-        if self.gpu_gen.load(Ordering::Relaxed) != g {
-            let _ = child.kill();
-            return;
-        }
-        let out = child.stdout.take();
-        *self.gpu_child.lock().unwrap() = Some(child);
-        if let Some(out) = out {
-            for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if self.gpu_gen.load(Ordering::Relaxed) != g {
-                    break;
+        let alive = || self.gpu_gen.load(Ordering::Relaxed) == g;
+        if let Some(mut counter) = crate::gpu_load::GpuLoad::open() {
+            'sampling: loop {
+                for _ in 0..10 {
+                    std::thread::sleep(Duration::from_millis(100));
+                    if !alive() {
+                        break 'sampling;
+                    }
                 }
-                if let Ok(v) = line.trim().replace(',', ".").parse::<f32>() {
-                    put(&self.gpu, (v / 100.0).min(1.0));
-                }
+                let Some(percent) = counter.sample() else { break };
+                put(&self.gpu, (percent as f32 / 100.0).clamp(0.0, 1.0));
             }
         }
-        if self.gpu_gen.load(Ordering::Relaxed) == g {
+        if alive() {
             self.gpu_running.store(false, Ordering::Relaxed);
-            if let Some(mut c) = self.gpu_child.lock().unwrap().take() {
-                let _ = c.kill();
-            }
         }
     }
 
