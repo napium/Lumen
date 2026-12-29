@@ -2958,6 +2958,14 @@ function renderSettingsModal() {
     };
     haRow.append(btnFetch);
     haGrp.append(urlInp, tokInp, haRow);
+    const haNotice = document.createElement("div");
+    haNotice.className = "hint-box";
+    haNotice.hidden = true;
+    haGrp.appendChild(haNotice);
+    invoke("get_smarthome_notice").then((text) => {
+      haNotice.textContent = text || "";
+      haNotice.hidden = !text;
+    }).catch(() => {});
     haGrp.appendChild(buildSlider("Sync-Intervall", sh.sync_interval_ms ?? 300, 150, 2000, 50, (v) => `${Math.round(v)} ms`, (v) => {
       sh.sync_interval_ms = Math.round(v); saveSh(false);
     }, 300));
@@ -6116,6 +6124,7 @@ async function init() {
   }
 
   requestAnimationFrame(drawCanvas);
+  await listen("lumen-notice", (ev) => toast(ev.payload, "err"));
   showLoadNotice();
 }
 

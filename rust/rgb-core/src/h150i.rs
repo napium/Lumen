@@ -40,6 +40,7 @@ pub struct H150i {
     /// Zuletzt gelesene Kühlmitteltemperatur in °C.
     pub liquid_temp: Option<f32>,
     pub last_telemetry: Option<AioTelemetry>,
+    missed_polls: u8,
 }
 
 impl H150i {
@@ -63,7 +64,7 @@ impl H150i {
                 (X_AIO + RING * a.cos(), 0.5 + RING_Y * a.sin())
             })
             .collect();
-        Ok(Self { dev, pid, product_name, seq: 1, positions, last_poll: None, liquid_temp: None, last_telemetry: None })
+        Ok(Self { dev, pid, product_name, seq: 1, positions, last_poll: None, liquid_temp: None, last_telemetry: None, missed_polls: 0 })
     }
 
     fn fan_count(&self) -> usize {
@@ -91,6 +92,10 @@ impl H150i {
 
     pub fn read_status(&mut self) -> Result<AioTelemetry> {
         let res = self.send(Some(CMD_GET_STATUS), FEATURE_COOLING, &[])?;
+        // Nach einem Timeout ist der Puffer leer; das wären sonst 0 °C als Messwert
+        if res.iter().all(|&b| b == 0) {
+            anyhow::bail!("AIO antwortet nicht");
+        }
         let liquid = res[8] as f32 + res[7] as f32 / 256.0;
         let to_pct = |b: u8| ((b as u16 * 100 + 127) / 255).min(100) as u8;
         let fan_offsets: &[(usize, usize)] = &[(14, 15), (21, 22), (42, 43)];
@@ -213,8 +218,18 @@ impl Device for H150i {
     fn show_colors(&mut self, colors: &[Rgb]) -> Result<()> {
         if self.last_poll.map_or(true, |p| p.elapsed() > Duration::from_secs(5)) {
             self.last_poll = Some(Instant::now());
-            if let Ok(tel) = self.read_status() {
-                crate::metrics::METRICS.set_liquid(tel.liquid_temp_c);
+            match self.read_status() {
+                Ok(tel) => {
+                    self.missed_polls = 0;
+                    crate::metrics::METRICS.set_liquid(tel.liquid_temp_c);
+                }
+                Err(_) => {
+                    self.missed_polls = self.missed_polls.saturating_add(1);
+                    // Bleibt die Antwort aus, gilt die Temperatur als unbekannt: Kurven gehen auf volle Drehzahl
+                    if self.missed_polls >= 3 {
+                        crate::metrics::METRICS.set_liquid(0.0);
+                    }
+                }
             }
         }
         self.set_leds(colors)

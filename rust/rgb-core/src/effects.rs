@@ -4,7 +4,7 @@ use crate::metrics::{Metrics, BANDS};
 use crate::tetris::{front_fan_ring_sample, FanTetrisGame, TetrisGame};
 use crate::Rgb;
 use std::f32::consts::PI;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 
 pub const NAMES: &[&str] = &[
     "static", "gradient", "rainbow", "breathe", "comet", "fire", "aurora",

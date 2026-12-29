@@ -1,13 +1,12 @@
 use crate::engine::Engine;
-use crate::logger;
+use crate::smarthome_slow::{self, SlowFrame, HA_AUTH_HINT};
 use crate::state::{map_pos_to_screen, node_effect_pos, EffectConfig};
 use rgb_core::effects::{self, Boxed};
 use rgb_core::metrics::METRICS;
 use rgb_core::{parse_color, scale, Rgb};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
-use std::io::Write;
-use std::net::{TcpStream, UdpSocket};
+use std::net::UdpSocket;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -32,7 +31,10 @@ pub fn discover_ha_lights(base_url: &str, token: &str) -> Result<Vec<HaLightInfo
         .timeout(Duration::from_secs(4))
         .set("Authorization", &format!("Bearer {}", token.trim()))
         .call()
-        .map_err(|e| format!("HA-Verbindung fehlgeschlagen: {e}"))?;
+        .map_err(|e| match e {
+            ureq::Error::Status(401 | 403, _) => HA_AUTH_HINT.to_string(),
+            e => format!("HA-Verbindung fehlgeschlagen: {e}"),
+        })?;
     let val: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
     let arr = val.as_array().ok_or_else(|| "Unerwartete HA-Antwort".to_string())?;
     let mut out = Vec::new();
@@ -58,80 +60,6 @@ pub fn discover_ha_lights(base_url: &str, token: &str) -> Result<Vec<HaLightInfo
     Ok(out)
 }
 
-fn send_ha_rgb(base_url: &str, token: &str, entity_id: &str, rgb: Rgb) -> Result<(), String> {
-    let base = base_url.trim().trim_end_matches('/');
-    if !base.starts_with("http://") && !base.starts_with("https://") {
-        return Err("Ungültige HA-URL".into());
-    }
-    let max_c = rgb.0.max(rgb.1).max(rgb.2);
-    if max_c < 4 {
-        let url = format!("{base}/api/services/light/turn_off");
-        ureq::post(&url)
-            .timeout(Duration::from_secs(2))
-            .set("Authorization", &format!("Bearer {}", token.trim()))
-            .send_json(serde_json::json!({ "entity_id": entity_id }))
-            .map_err(|e| e.to_string())?;
-    } else {
-        let url = format!("{base}/api/services/light/turn_on");
-        ureq::post(&url)
-            .timeout(Duration::from_secs(2))
-            .set("Authorization", &format!("Bearer {}", token.trim()))
-            .send_json(serde_json::json!({
-                "entity_id": entity_id,
-                "rgb_color": [rgb.0, rgb.1, rgb.2],
-                "brightness": max_c,
-                "transition": 0.25
-            }))
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-fn send_yeelight_tcp(pool: &mut HashMap<String, TcpStream>, ip: &str, rgb: Rgb) -> Result<(), String> {
-    let ip = ip.trim();
-    if ip.is_empty() {
-        return Ok(());
-    }
-    if !pool.contains_key(ip) {
-        let addr = if ip.contains(':') { ip.to_string() } else { format!("{ip}:55443") };
-        let sock_addr: std::net::SocketAddr = addr
-            .parse()
-            .or_else(|_| {
-                use std::net::ToSocketAddrs;
-                addr.to_socket_addrs()
-                    .map_err(|e| format!("Ungültige Adresse '{ip}': {e}"))?
-                    .next()
-                    .ok_or_else(|| format!("Adresse '{ip}' nicht auflösbar"))
-            })?;
-        let s = TcpStream::connect_timeout(&sock_addr, Duration::from_millis(500))
-            .map_err(|e| format!("Yeelight {ip}: {e}"))?;
-        let _ = s.set_write_timeout(Some(Duration::from_millis(400)));
-        let _ = s.set_read_timeout(Some(Duration::from_millis(400)));
-        pool.insert(ip.to_string(), s);
-    }
-
-    let max_c = rgb.0.max(rgb.1).max(rgb.2);
-    let cmd = if max_c < 4 {
-        "{\"id\":1,\"method\":\"set_power\",\"params\":[\"off\",\"smooth\",200]}\r\n".to_string()
-    } else {
-        let val = ((rgb.0 as u32) << 16) | ((rgb.1 as u32) << 8) | (rgb.2 as u32);
-        let br = ((max_c as u16 * 100) / 255).max(1);
-        format!(
-            "{{\"id\":1,\"method\":\"set_power\",\"params\":[\"on\",\"smooth\",120]}}\r\n\
-             {{\"id\":2,\"method\":\"set_rgb\",\"params\":[{val},\"smooth\",150]}}\r\n\
-             {{\"id\":3,\"method\":\"set_bright\",\"params\":[{br},\"smooth\",150]}}\r\n"
-        )
-    };
-
-    if let Some(stream) = pool.get_mut(ip) {
-        if stream.write_all(cmd.as_bytes()).is_err() {
-            pool.remove(ip);
-            return Err(format!("Yeelight {ip}: Verbindung verloren"));
-        }
-    }
-    Ok(())
-}
-
 fn send_wled_ddp(sock: &UdpSocket, host: &str, colors: &[Rgb]) {
     let addr = if host.contains(':') { host.to_string() } else { format!("{host}:4048") };
     let mut pkt = Vec::with_capacity(10 + colors.len() * 3);
@@ -149,10 +77,6 @@ fn send_wled_ddp(sock: &UdpSocket, host: &str, colors: &[Rgb]) {
     let _ = sock.send_to(&pkt, addr);
 }
 
-fn rgb_diff(a: Rgb, b: Rgb) -> u16 {
-    a.0.abs_diff(b.0) as u16 + a.1.abs_diff(b.1) as u16 + a.2.abs_diff(b.2) as u16
-}
-
 fn apply_direction(x: f32, y: f32, dir: &str) -> (f32, f32) {
     match dir {
         "backward" => (1.0 - x, y),
@@ -166,10 +90,7 @@ pub fn start_worker(eng: Arc<Engine>) {
         .name("rgb-smarthome".into())
         .spawn(move || {
             let mut fx_cache: HashMap<String, Option<Boxed>> = HashMap::new();
-            let mut last_ha_sent: HashMap<String, Rgb> = HashMap::new();
-            let mut last_yee_sent: HashMap<String, Rgb> = HashMap::new();
-            let mut yee_pool: HashMap<String, TcpStream> = HashMap::new();
-            let mut fail_cooldown: HashMap<String, Instant> = HashMap::new();
+            let slow = smarthome_slow::start(eng.clone());
             let mut last_slow_sync = Instant::now() - Duration::from_secs(5);
             let udp = UdpSocket::bind("0.0.0.0:0").ok();
             let t0 = Instant::now();
@@ -201,7 +122,13 @@ pub fn start_worker(eng: Arc<Engine>) {
                 };
 
                 if cfg.ha_entities.is_empty() && cfg.yeelights.is_empty() && cfg.wleds.is_empty() && cfg.openrgb_nodes.is_empty() {
-                    yee_pool.clear();
+                    // Leeres Bild: Zuvor beleuchtete Lampen werden ausgeschaltet
+                    let _ = slow.try_send(SlowFrame {
+                        ha_url: cfg.ha_url.clone(),
+                        ha_token: cfg.ha_token.clone(),
+                        ha: Vec::new(),
+                        yeelights: Vec::new(),
+                    });
                     if let Ok(mut f) = eng.openrgb_frames.lock() {
                         f.clear();
                     }
@@ -211,7 +138,6 @@ pub fn start_worker(eng: Arc<Engine>) {
                     std::thread::sleep(Duration::from_millis(350));
                     continue;
                 }
-                yee_pool.retain(|ip, _| cfg.yeelights.iter().any(|y| y.enabled && y.ip.trim() == ip));
 
                 let resolve_eff = |grp: &str| -> EffectConfig {
                     let mut eff = if !grp.is_empty() {
@@ -357,60 +283,29 @@ pub fn start_worker(eng: Arc<Engine>) {
                     rp.extend(preview_updates);
                 }
 
-                // HA + Yeelight TCP gedrosselt nach sync_interval_ms + Änderungs-Schwelle
+                // HA + Yeelight gedrosselt nach sync_interval_ms an den eigenen Thread übergeben
                 let interval = Duration::from_millis(cfg.sync_interval_ms.clamp(150, 5000));
                 if last_slow_sync.elapsed() >= interval {
                     last_slow_sync = Instant::now();
-
-                    if !cfg.ha_token.trim().is_empty() {
-                        for ent in &cfg.ha_entities {
-                            if !ent.enabled || ent.entity_id.trim().is_empty() {
-                                continue;
-                            }
-                            let ck = format!("ha:{}", ent.entity_id);
-                            if fail_cooldown.get(&ck).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
-                                continue;
-                            }
-                            let c = sample(node_effect_pos(&ent.anchor, ent.sample_pos, screen_box), &ent.group, ent.brightness);
-                            let prev = last_ha_sent.get(&ent.entity_id).copied();
-                            if prev.is_none_or(|p| rgb_diff(p, c) >= 12 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
-                                match send_ha_rgb(&cfg.ha_url, &cfg.ha_token, &ent.entity_id, c) {
-                                    Ok(()) => {
-                                        fail_cooldown.remove(&ck);
-                                        last_ha_sent.insert(ent.entity_id.clone(), c);
-                                    }
-                                    Err(e) => {
-                                        fail_cooldown.insert(ck, Instant::now());
-                                        logger::warn(&format!("Home Assistant ({}): {e}", ent.entity_id));
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    for y in &cfg.yeelights {
-                        if !y.enabled || y.ip.trim().is_empty() {
-                            continue;
-                        }
-                        let ck = format!("yee:{}", y.ip);
-                        if fail_cooldown.get(&ck).is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
-                            continue;
-                        }
-                        let c = sample(node_effect_pos(&y.anchor, y.sample_pos, screen_box), &y.group, y.brightness);
-                        let prev = last_yee_sent.get(&y.ip).copied();
-                        if prev.is_none_or(|p| rgb_diff(p, c) >= 10 || ((c == (0, 0, 0)) != (p == (0, 0, 0)))) {
-                            match send_yeelight_tcp(&mut yee_pool, &y.ip, c) {
-                                Ok(()) => {
-                                    fail_cooldown.remove(&ck);
-                                    last_yee_sent.insert(y.ip.clone(), c);
-                                }
-                                Err(e) => {
-                                    fail_cooldown.insert(ck, Instant::now());
-                                    logger::warn(&e);
-                                }
-                            }
-                        }
-                    }
+                    let ha = cfg
+                        .ha_entities
+                        .iter()
+                        .filter(|e| e.enabled && !e.entity_id.trim().is_empty())
+                        .map(|e| {
+                            let c = sample(node_effect_pos(&e.anchor, e.sample_pos, screen_box), &e.group, e.brightness);
+                            (e.entity_id.trim().to_string(), c)
+                        })
+                        .collect();
+                    let yeelights = cfg
+                        .yeelights
+                        .iter()
+                        .filter(|y| y.enabled && !y.ip.trim().is_empty())
+                        .map(|y| {
+                            let c = sample(node_effect_pos(&y.anchor, y.sample_pos, screen_box), &y.group, y.brightness);
+                            (y.ip.trim().to_string(), c)
+                        })
+                        .collect();
+                    let _ = slow.try_send(SlowFrame { ha_url: cfg.ha_url.clone(), ha_token: cfg.ha_token.clone(), ha, yeelights });
                 }
 
                 std::thread::sleep(Duration::from_millis(40));

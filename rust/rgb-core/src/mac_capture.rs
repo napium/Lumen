@@ -5,7 +5,8 @@ use anyhow::{anyhow, Result};
 use screencapturekit::cm::CMSampleBufferExt;
 use screencapturekit::cv::CVPixelBufferLockFlags;
 use screencapturekit::prelude::*;
-use std::sync::{Arc, Mutex};
+use crate::sync::Mutex;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub type Grid = [[Rgb; 8]; 4];

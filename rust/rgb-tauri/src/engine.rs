@@ -16,7 +16,8 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f32::consts::PI;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, RwLock};
+use rgb_core::sync::{wait_timeout, Mutex, RwLock};
+use std::sync::{Arc, Condvar};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -326,6 +327,16 @@ fn calibrate_rgb(c: Rgb, gamma: f32, wb: [u8; 3]) -> Rgb {
     (adj(c.0, wb[0]), adj(c.1, wb[1]), adj(c.2, wb[2]))
 }
 
+/// Effekt-Koordinaten zu einer Canvas-Position. Ambilight rechnet auf den Monitor um,
+/// alle anderen Effekte nutzen den Raum mit nach oben zeigender Y-Achse.
+fn effect_xy(effect: &str, canvas: [f32; 2], screen_box: Option<[f32; 4]>) -> (f32, f32) {
+    if effect == "ambilight" {
+        map_pos_to_screen(canvas, screen_box)
+    } else {
+        (canvas[0].clamp(0.0, 1.0), (1.0 - canvas[1]).clamp(0.0, 1.0))
+    }
+}
+
 const CROSSFADE_MS: u64 = 380;
 /// SDK-Sitzungen ohne Lebenszeichen verfallen nach dieser Zeit (wie bei Chroma und GameSense).
 const EXTERNAL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -370,6 +381,8 @@ pub struct Engine {
     pub board_fans: RwLock<Option<rgb_core::superio::SuperIoSnapshot>>,
     /// Hinweis, falls die Profildatei beim Start wiederhergestellt werden musste.
     pub load_notice: Option<String>,
+    /// Aktuelles Problem mit Home Assistant, das der Benutzer beheben muss
+    pub smarthome_notice: Mutex<Option<String>>,
     cooling_seq: AtomicU64,
     cooling_result: Mutex<(u64, Result<(), String>)>,
     cooling_cond: Condvar,
@@ -540,6 +553,7 @@ impl Engine {
             aio_telemetry: RwLock::new(None),
             board_fans: RwLock::new(None),
             load_notice,
+            smarthome_notice: Mutex::new(None),
             cooling_seq: AtomicU64::new(0),
             cooling_result: Mutex::new((0, Ok(()))),
             cooling_cond: Condvar::new(),
@@ -915,14 +929,16 @@ impl Engine {
                             } else if let Some(fx) = fx_opt {
                                 let exact_tetris = (eff_cfg.effect == "tetris" && hw_id == "ram")
                                     || (eff_cfg.effect == "tetris_fans" && hw_id == "fans");
+                                // Position im Raum (Canvas), daraus die Effekt-Koordinaten
+                                let loc = local.get(local_i).copied().unwrap_or([0.5, 0.5]);
+                                let canvas = [
+                                    (cpos[0] + (loc[0] - 0.5) * spec.canvas_span[0]).clamp(0.0, 1.0),
+                                    (cpos[1] + (loc[1] - 0.5) * spec.canvas_span[1]).clamp(0.0, 1.0),
+                                ];
                                 let (x, y) = if exact_tetris {
                                     hw_positions[hw_i]
                                 } else {
-                                    let loc = local.get(local_i).copied().unwrap_or([0.5, 0.5]);
-                                    (
-                                        (cpos[0] + (loc[0] - 0.5) * spec.canvas_span[0]).clamp(0.0, 1.0),
-                                        (1.0 - (cpos[1] + (loc[1] - 0.5) * spec.canvas_span[1])).clamp(0.0, 1.0),
-                                    )
+                                    effect_xy(&eff_cfg.effect, canvas, screen_box)
                                 };
                                 let (rx, ry) = if exact_tetris {
                                     (x, y)
@@ -935,6 +951,7 @@ impl Engine {
                                 };
                                 let mut base_c = fx(t, rx, ry, &hw_id);
                                 if let Some((ov_cfg, ov_fx)) = ov_opt {
+                                    let (x, y) = if exact_tetris { (x, y) } else { effect_xy(&ov_cfg.effect, canvas, screen_box) };
                                     let (ox, oy) = match ov_cfg.direction.as_str() {
                                         "backward" => (1.0 - x, y),
                                         "vertical" => (y, x),
@@ -1191,6 +1208,7 @@ impl Engine {
                     } else {
                         (0, 0, 0)
                     };
+                    rgb = calibrate_rgb(rgb, dev_cfg.gamma, dev_cfg.white_balance);
                     if let Some((ncol, nstrength)) = notify_hit {
                         rgb = lerp_rgb(rgb, ncol, nstrength);
                     }
@@ -1388,6 +1406,7 @@ impl Engine {
                     } else {
                         (0, 0, 0)
                     };
+                    rgb = calibrate_rgb(rgb, dev_cfg.gamma, dev_cfg.white_balance);
                     if let Some((ncol, nstrength)) = notify_hit {
                         rgb = lerp_rgb(rgb, ncol, nstrength);
                     }
@@ -1793,6 +1812,13 @@ impl Engine {
         }
     }
 
+    pub fn set_smarthome_notice(&self, notice: Option<String>) {
+        *self.smarthome_notice.lock().unwrap() = notice.clone();
+        if let (Some(text), Some(app)) = (notice, self.app_handle.lock().unwrap().as_ref()) {
+            let _ = app.emit("lumen-notice", text);
+        }
+    }
+
     pub fn set_app_handle(&self, app: AppHandle) {
         if let Ok(mut h) = self.app_handle.lock() {
             *h = Some(app);
@@ -2073,7 +2099,7 @@ impl Engine {
             let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                 break;
             };
-            let (next, wait_res) = self.test_cond.wait_timeout(res_map, rem).unwrap();
+            let (next, wait_res) = wait_timeout(&self.test_cond, res_map, rem);
             res_map = next;
             if wait_res.timed_out() {
                 break;
@@ -2115,7 +2141,7 @@ impl Engine {
                 let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                     break;
                 };
-                let (next, wait_res) = self.probe_cond.wait_timeout(st, rem).unwrap();
+                let (next, wait_res) = wait_timeout(&self.probe_cond, st, rem);
                 st = next;
                 if wait_res.timed_out() {
                     break;
@@ -2273,7 +2299,7 @@ impl Engine {
             let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                 break;
             };
-            let (next, wait_res) = self.hw_apply_cond.wait_timeout(st, rem).unwrap();
+            let (next, wait_res) = wait_timeout(&self.hw_apply_cond, st, rem);
             st = next;
             if wait_res.timed_out() {
                 break;
@@ -2314,7 +2340,7 @@ impl Engine {
             let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                 return Err("Zeitüberschreitung beim Übernehmen der Kühlkurve".into());
             };
-            let (next, wr) = self.cooling_cond.wait_timeout(st, rem).unwrap();
+            let (next, wr) = wait_timeout(&self.cooling_cond, st, rem);
             st = next;
             if wr.timed_out() {
                 return Err("Zeitüberschreitung beim Übernehmen der Kühlkurve".into());
@@ -2328,8 +2354,23 @@ impl Engine {
         crate::gamesense::cleanup();
         crate::cs2gsi::cleanup();
         let handles = std::mem::take(&mut *self.handles.lock().unwrap());
-        for h in handles {
+        // Alle Threads laufen gleichzeitig aus. Der Lüfter-Thread steht vorne und setzt als
+        // Erstes die Lüfter zurück; ein hängendes Gerät darf das Beenden nicht aufhalten.
+        join_until(handles, Instant::now() + SHUTDOWN_TIMEOUT);
+    }
+}
+
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(8);
+
+fn join_until(handles: Vec<JoinHandle<()>>, deadline: Instant) {
+    for h in handles {
+        while !h.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if h.is_finished() {
             let _ = h.join();
+        } else {
+            logger::warn(&format!("Beenden: Thread '{}' antwortet nicht", h.thread().name().unwrap_or("?")));
         }
     }
 }
@@ -2421,7 +2462,12 @@ fn board_fan_worker(eng: Arc<Engine>) {
                 *eng.board_fans.write().unwrap() = io.snapshot().ok().or(Some(snap));
             }
         }
-        std::thread::sleep(Duration::from_millis(1000));
+        for _ in 0..10 {
+            if eng.stop.load(Ordering::Relaxed) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
     io.restore_all();
 }

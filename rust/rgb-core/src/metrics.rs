@@ -11,7 +11,7 @@ use std::io::{BufRead, BufReader};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Mutex;
+use crate::sync::Mutex;
 use std::time::Duration;
 
 pub const BANDS: usize = 16;
@@ -202,14 +202,7 @@ impl Metrics {
         if need.contains(&"audio") {
             let ag = self.audio_gen.fetch_add(1, Ordering::Relaxed) + 1;
             self.audio_running.store(true, Ordering::Relaxed);
-            std::thread::spawn(move || {
-                if let Err(e) = self.audio_loop(ag) {
-                    eprintln!("[-] Audio: {e}");
-                }
-                if self.audio_gen.load(Ordering::Relaxed) == ag {
-                    self.audio_running.store(false, Ordering::Relaxed);
-                }
-            });
+            std::thread::spawn(move || self.audio_worker(ag));
         }
         if need.contains(&"screen") {
             let sg = self.screen_gen.fetch_add(1, Ordering::Relaxed) + 1;
@@ -276,14 +269,7 @@ impl Metrics {
         if want_audio && !audio_alive {
             let ag = self.audio_gen.fetch_add(1, Ordering::Relaxed) + 1;
             self.audio_running.store(true, Ordering::Relaxed);
-            std::thread::spawn(move || {
-                if let Err(e) = self.audio_loop(ag) {
-                    eprintln!("[-] Audio: {e}");
-                }
-                if self.audio_gen.load(Ordering::Relaxed) == ag {
-                    self.audio_running.store(false, Ordering::Relaxed);
-                }
-            });
+            std::thread::spawn(move || self.audio_worker(ag));
         }
         if want_screen && !screen_alive {
             let sg = self.screen_gen.fetch_add(1, Ordering::Relaxed) + 1;
@@ -482,7 +468,9 @@ impl Metrics {
         let channels = cfg.channels() as usize;
         let rate = cfg.sample_rate().0 as f32;
         let mut an = Analyzer::new(rate);
-        let me: &'static Metrics = &METRICS;
+        let name = dev.name().unwrap_or_default();
+        let broken = std::sync::Arc::new(AtomicBool::new(false));
+        let broken_cb = broken.clone();
 
         // Audio-Callback bleibt allokations- & FFT-frei, damit kein Knacken auf USB/Wireless-Headsets entsteht
         let shared = std::sync::Arc::new(Mutex::new(Vec::<f32>::with_capacity(16384)));
@@ -498,13 +486,47 @@ impl Metrics {
                     }
                 }
             },
-            |e| eprintln!("[-] Audio-Stream: {e}"),
+            move |e| {
+                eprintln!("[-] Audio-Stream: {e}");
+                broken_cb.store(true, Ordering::Relaxed);
+            },
             None,
         )?;
         stream.play()?;
-        self.audio_pump(&shared, &mut an, || self.audio_gen.load(Ordering::Relaxed) == g);
+        // Beendet sich bei Stream-Fehlern und wenn Windows das Ausgabegerät wechselt
+        let checked = std::cell::Cell::new(std::time::Instant::now());
+        self.audio_pump(&shared, &mut an, || {
+            if self.audio_gen.load(Ordering::Relaxed) != g || broken.load(Ordering::Relaxed) {
+                return false;
+            }
+            if checked.get().elapsed() < Duration::from_secs(2) {
+                return true;
+            }
+            checked.set(std::time::Instant::now());
+            host.default_output_device().and_then(|d| d.name().ok()).unwrap_or_default() == name
+        });
         drop(stream);
         Ok(())
+    }
+
+    /// Hält die Aufnahme am Laufen, solange sie gebraucht wird, auch nach einem Gerätewechsel.
+    fn audio_worker(&'static self, g: u32) {
+        let mut last_error = String::new();
+        while self.audio_gen.load(Ordering::Relaxed) == g {
+            match self.audio_loop(g) {
+                Ok(()) => last_error.clear(),
+                Err(e) if e.to_string() != last_error => {
+                    last_error = e.to_string();
+                    eprintln!("[-] Audio: {last_error}");
+                }
+                Err(_) => {}
+            }
+            if self.audio_gen.load(Ordering::Relaxed) == g {
+                self.audio_running.store(false, Ordering::Relaxed);
+                *self.bands.lock().unwrap() = [0.0; BANDS];
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
     }
 
     /// Linux: Monitor-Quelle des Standard-Ausgabegeräts (PulseAudio/PipeWire) über `parec`.
@@ -563,6 +585,8 @@ impl Metrics {
     /// Liest gesammelte Samples aus `shared` und aktualisiert die Spektrum-Bänder, solange `keep_going` gilt.
     fn audio_pump(&self, shared: &Mutex<Vec<f32>>, an: &mut Analyzer, keep_going: impl Fn() -> bool) {
         let mut local = Vec::<f32>::with_capacity(16384);
+        // Die Aufnahme läuft (wieder)
+        self.audio_running.store(true, Ordering::Relaxed);
         while keep_going() {
             std::thread::sleep(Duration::from_millis(16));
             if let Ok(mut q) = shared.lock() {

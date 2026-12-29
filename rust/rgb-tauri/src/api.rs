@@ -19,23 +19,53 @@ fn query_param(query: &str, key: &str) -> Option<String> {
 }
 
 fn url_decode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
+    let mut out = Vec::with_capacity(s.len());
     let bytes = s.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
             if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
                 if let Ok(v) = u8::from_str_radix(hex, 16) {
-                    out.push(v as char);
+                    out.push(v);
                     i += 3;
                     continue;
                 }
             }
         }
-        out.push(if bytes[i] == b'+' { ' ' } else { bytes[i] as char });
+        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
         i += 1;
     }
-    out
+    // Erst am Ende als UTF-8 lesen, Umlaute bestehen aus mehreren Bytes
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+const MAX_REQUEST: usize = 16 * 1024;
+
+/// Liest Kopf und Body vollständig, auch wenn sie in mehreren Paketen ankommen.
+fn read_request(stream: &mut impl Read) -> Option<Vec<u8>> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        if let Some(head_end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+            let body_len = String::from_utf8_lossy(&data[..head_end])
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(k, _)| k.trim().eq_ignore_ascii_case("content-length"))
+                .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if data.len() >= (head_end + 4).saturating_add(body_len) {
+                return Some(data);
+            }
+        }
+        if data.len() > MAX_REQUEST || std::time::Instant::now() > deadline {
+            return None;
+        }
+        match stream.read(&mut chunk) {
+            Ok(n) if n > 0 => data.extend_from_slice(&chunk[..n]),
+            _ => return None,
+        }
+    }
 }
 
 fn send_json(stream: &mut TcpStream, status: &str, body: &str) {
@@ -98,12 +128,10 @@ pub(crate) fn is_browser_cross_site(headers: &str) -> bool {
 fn handle_client(mut stream: TcpStream, eng: &Engine, app: &AppHandle) {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
-    let mut buf = [0u8; 8192];
-    let n = match stream.read(&mut buf) {
-        Ok(n) if n > 0 => n,
-        _ => return,
+    let Some(raw) = read_request(&mut stream) else {
+        return;
     };
-    let req = String::from_utf8_lossy(&buf[..n]);
+    let req = String::from_utf8_lossy(&raw);
     let (head, body) = req.split_once("\r\n\r\n").unwrap_or((req.as_ref(), ""));
     let body = body.trim();
     let first = head.lines().next().unwrap_or("");
@@ -249,7 +277,28 @@ pub fn start_server(eng: Arc<Engine>, app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::is_browser_cross_site;
+    use super::{is_browser_cross_site, read_request, url_decode};
+    use std::io::Read;
+
+    #[test]
+    fn umlauts_and_split_requests() {
+        assert_eq!(url_decode("Gr%C3%BCn+%26+Blau"), "Grün & Blau");
+
+        /// Liefert je `read` nur ein Stück
+        struct Parts(Vec<&'static str>);
+        impl Read for Parts {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.0.is_empty() {
+                    return Ok(0);
+                }
+                let part = self.0.remove(0);
+                buf[..part.len()].copy_from_slice(part.as_bytes());
+                Ok(part.len())
+            }
+        }
+        let got = read_request(&mut Parts(vec!["POST /off HTTP/1.1\r\nContent-", "Length: 4\r\n\r\nab", "cd"])).unwrap();
+        assert!(got.ends_with(b"abcd"));
+    }
 
     #[test]
     fn api_blocks_cross_site_origins() {

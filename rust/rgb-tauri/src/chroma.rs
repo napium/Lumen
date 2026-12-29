@@ -8,11 +8,16 @@ use crate::logger;
 use crate::minihttp::{Request, Response, Service};
 use rgb_core::Rgb;
 use serde_json::{json, Value};
-use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, OnceLock};
-use std::time::Instant;
+use rgb_core::sync::Mutex;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 const SOURCE: &str = "chroma";
+/// Die SDK-Programme melden sich sekündlich; ohne Lebenszeichen gilt eine Sitzung als verlassen.
+const SESSION_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_SESSIONS: usize = 16;
+const MAX_EFFECTS: usize = 256;
 const PORT: u16 = 54235;
 const DEVICES: [&str; 6] = ["keyboard", "mouse", "mousepad", "headset", "keypad", "chromalink"];
 
@@ -31,15 +36,44 @@ pub static SERVICE: Service = Service {
 #[derive(Default)]
 struct State {
     next_id: u32,
-    /// Sitzung -> Gerätetyp -> Farbe
-    sessions: HashMap<u32, HashMap<String, Rgb>>,
+    sessions: BTreeMap<u32, Session>,
     /// Vorab angelegte Effekte (POST /effect): ID -> (Gerätetyp, Farbe)
     effects: HashMap<String, (String, Option<Rgb>)>,
+    next_effect: u32,
+}
+
+struct Session {
+    seen: Instant,
+    /// Gerätetyp -> Farbe
+    devices: HashMap<String, Rgb>,
+}
+
+impl State {
+    fn prune(&mut self, now: Instant) {
+        self.sessions.retain(|_, s| now.duration_since(s.seen) < SESSION_TIMEOUT);
+    }
+
+    fn open(&mut self, now: Instant) -> u32 {
+        self.prune(now);
+        // Die älteste Sitzung weicht (kleinste Nummer)
+        while self.sessions.len() >= MAX_SESSIONS {
+            self.sessions.pop_first();
+        }
+        self.next_id += 1;
+        self.sessions.insert(self.next_id, Session { seen: now, devices: HashMap::new() });
+        self.next_id
+    }
+
+    /// Lebenszeichen einer Sitzung; `false`, wenn es sie nicht (mehr) gibt.
+    fn touch(&mut self, id: u32, now: Instant) -> bool {
+        self.prune(now);
+        self.sessions.get_mut(&id).map(|s| s.seen = now).is_some()
+    }
 }
 
 fn state() -> MutexGuard<'static, State> {
     static STATE: OnceLock<Mutex<State>> = OnceLock::new();
-    STATE.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner())
+    STATE.get_or_init(Mutex::default).lock().unwrap()
 }
 
 /// Chroma-Farben sind BGR (0x00BBGGRR).
@@ -105,7 +139,7 @@ fn effect_color(body: &Value) -> Option<Rgb> {
 }
 
 fn publish(eng: &Engine, st: &State) {
-    let per_device: Vec<Rgb> = st.sessions.values().flat_map(|d| d.values().copied()).collect();
+    let per_device: Vec<Rgb> = st.sessions.values().flat_map(|s| s.devices.values().copied()).collect();
     eng.set_external(SOURCE, average(&per_device));
 }
 
@@ -116,9 +150,7 @@ fn handle(req: &Request, eng: &Engine) -> Response {
     if req.path == "/razer/chromasdk" {
         return match req.method.as_str() {
             "POST" => {
-                st.next_id += 1;
-                let id = st.next_id;
-                st.sessions.insert(id, HashMap::new());
+                let id = st.open(Instant::now());
                 logger::info(&format!("Chroma-Sitzung {id} gestartet"));
                 (
                     "200 OK",
@@ -133,7 +165,8 @@ fn handle(req: &Request, eng: &Engine) -> Response {
         return ("404 Not Found", json!({"result": 1168}));
     };
     let (sid, sub) = rest.split_once('/').unwrap_or((rest, ""));
-    let Some(sid) = sid.parse::<u32>().ok().filter(|s| st.sessions.contains_key(s)) else {
+    let now = Instant::now();
+    let Some(sid) = sid.parse::<u32>().ok().filter(|s| st.touch(*s, now)) else {
         return ("404 Not Found", json!({"result": 1168}));
     };
 
@@ -152,7 +185,7 @@ fn handle(req: &Request, eng: &Engine) -> Response {
         }
         ("PUT", dev) if DEVICES.contains(&dev) => {
             let color = effect_color(&req.body);
-            let devices = st.sessions.entry(sid).or_default();
+            let Some(devices) = st.sessions.get_mut(&sid).map(|s| &mut s.devices) else { return ok };
             match color {
                 Some(c) => devices.insert(dev.to_string(), c),
                 None => devices.remove(dev),
@@ -161,14 +194,18 @@ fn handle(req: &Request, eng: &Engine) -> Response {
             ok
         }
         ("POST", dev) if DEVICES.contains(&dev) => {
-            let id = format!("lumen-fx-{}", st.effects.len() + 1);
+            if st.effects.len() >= MAX_EFFECTS {
+                st.effects.clear();
+            }
+            st.next_effect += 1;
+            let id = format!("lumen-fx-{}", st.next_effect);
             st.effects.insert(id.clone(), (dev.to_string(), effect_color(&req.body)));
             ("200 OK", json!({"result": 0, "id": id}))
         }
         ("PUT", "effect") => {
             let id = req.body.get("id").and_then(Value::as_str).unwrap_or("");
             if let Some((dev, color)) = st.effects.get(id).cloned() {
-                let devices = st.sessions.entry(sid).or_default();
+                let Some(devices) = st.sessions.get_mut(&sid).map(|s| &mut s.devices) else { return ok };
                 match color {
                     Some(c) => devices.insert(dev, c),
                     None => devices.remove(&dev),
@@ -191,6 +228,21 @@ fn handle(req: &Request, eng: &Engine) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn abandoned_sessions_expire_and_are_limited() {
+        let t0 = Instant::now();
+        let mut st = State::default();
+        let old = st.open(t0);
+        let alive = st.open(t0);
+        assert!(st.touch(alive, t0 + Duration::from_secs(10)));
+        assert!(!st.touch(old, t0 + Duration::from_secs(20)));
+        assert!(st.touch(alive, t0 + Duration::from_secs(20)));
+        for _ in 0..40 {
+            st.open(t0 + Duration::from_secs(21));
+        }
+        assert_eq!(st.sessions.len(), MAX_SESSIONS);
+    }
 
     #[test]
     fn static_effect_converts_bgr_to_rgb() {

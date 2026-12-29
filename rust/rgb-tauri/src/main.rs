@@ -16,6 +16,7 @@ mod relocate;
 mod remote;
 mod secrets;
 mod smarthome;
+mod smarthome_slow;
 mod state;
 mod system;
 
@@ -38,13 +39,14 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use rgb_core::sync::Mutex;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri_plugin_updater::UpdaterExt;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent, State, WebviewWindow, Wry, WindowEvent};
+use tauri::{AppHandle, Emitter, Listener, LogicalSize, Manager, PhysicalPosition, RunEvent, State, WebviewWindow, Wry, WindowEvent};
 
 struct AppHandleState {
     engine: Arc<Engine>,
@@ -842,6 +844,11 @@ fn get_load_notice(state: State<'_, AppHandleState>) -> Option<String> {
 }
 
 #[tauri::command]
+fn get_smarthome_notice(state: State<'_, AppHandleState>) -> Option<String> {
+    state.engine.smarthome_notice.lock().unwrap().clone()
+}
+
+#[tauri::command]
 fn get_app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
@@ -1570,33 +1577,80 @@ fn build_tray(app: &AppHandle, eng: Arc<Engine>) -> tauri::Result<()> {
     Ok(())
 }
 
+const LOCK_FILE_NAME: &str = "lumen.instance";
+
 fn instance_lock_path() -> std::path::PathBuf {
-    std::env::temp_dir().join("lumen.instance")
+    std::env::temp_dir().join(LOCK_FILE_NAME)
+}
+
+/// Systemweit eindeutige Sperre je Anmeldesitzung. Sie gilt ab dem ersten Moment, auch während
+/// die erste Instanz noch die Hardware öffnet und nicht antwortet.
+#[cfg(windows)]
+mod instance {
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(attrs: *mut c_void, initial: i32, name: *const u16) -> *mut c_void;
+        fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+        fn GetLastError() -> u32;
+    }
+
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    const WAIT_TIMEOUT: u32 = 0x102;
+
+    /// Wartet bis zu `ms` auf die Sperre; `false`, wenn eine andere Instanz sie hält. Die Sperre
+    /// bleibt bis zum Prozessende beim aufrufenden Thread.
+    pub fn acquire(name: &str, ms: u32) -> bool {
+        let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 0, wide.as_ptr()) };
+        if handle.is_null() {
+            // Die andere Instanz läuft mit Adminrechten, diese hier nicht
+            return unsafe { GetLastError() } != ERROR_ACCESS_DENIED;
+        }
+        unsafe { WaitForSingleObject(handle, ms) != WAIT_TIMEOUT }
+    }
+}
+
+#[cfg(not(windows))]
+mod instance {
+    pub fn acquire(_: &str, _: u32) -> bool {
+        true
+    }
+}
+
+const INSTANCE_MUTEX: &str = "Local\\Lumen.SingleInstance";
+
+/// Weckt eine laufende Instanz; `true`, wenn sie geantwortet hat.
+fn wake_running_instance(start_minimized: bool) -> bool {
+    let Ok(port_str) = std::fs::read_to_string(instance_lock_path()) else { return false };
+    let Ok(port) = port_str.trim().parse::<u16>() else { return false };
+    let Ok(mut stream) = TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        Duration::from_millis(250),
+    ) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+    let cmd = if start_minimized { b"PING\n" } else { b"SHOW\n" };
+    let mut buf = [0u8; 4];
+    stream.write_all(cmd).is_ok() && stream.read(&mut buf).is_ok_and(|n| n > 0)
 }
 
 /// Prüft auf laufende Instanz (weckt deren Fenster) oder startet lokalen Wake-Listener.
 fn ensure_single_instance(start_minimized: bool) -> Option<TcpListener> {
-    let lock_path = instance_lock_path();
-    if let Ok(port_str) = std::fs::read_to_string(&lock_path) {
-        if let Ok(port) = port_str.trim().parse::<u16>() {
-            if let Ok(mut stream) = TcpStream::connect_timeout(
-                &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-                Duration::from_millis(250),
-            ) {
-                let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
-                let cmd = if start_minimized { b"PING\n" } else { b"SHOW\n" };
-                if stream.write_all(cmd).is_ok() {
-                    let mut buf = [0u8; 4];
-                    if stream.read(&mut buf).is_ok_and(|n| n > 0) {
-                        return None;
-                    }
-                }
-            }
-        }
+    let free = instance::acquire(INSTANCE_MUTEX, 0);
+    if wake_running_instance(start_minimized) {
+        return None;
+    }
+    // Keine Antwort: Die andere startet noch oder beendet sich gerade. Im zweiten Fall
+    // wird die Sperre frei und diese Instanz übernimmt.
+    if !free && !instance::acquire(INSTANCE_MUTEX, 10_000) {
+        return None;
     }
     let listener = TcpListener::bind("127.0.0.1:0").ok()?;
     if let Ok(addr) = listener.local_addr() {
-        let _ = std::fs::write(&lock_path, addr.port().to_string());
+        let _ = std::fs::write(instance_lock_path(), addr.port().to_string());
     }
     Some(listener)
 }
@@ -1605,6 +1659,13 @@ fn main() {
     #[cfg(windows)]
     relocate::run();
     logger::init();
+    // Abstürze einzelner Threads ins Log schreiben; die App läuft dann meist weiter
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current();
+        logger::error(&format!("Absturz in Thread '{}': {info}", thread.name().unwrap_or("?")));
+        default_hook(info);
+    }));
     let start_minimized = std::env::args().any(|a| a == "--minimized");
     let listener = match ensure_single_instance(start_minimized) {
         Some(l) => l,
@@ -1647,6 +1708,13 @@ fn main() {
             openrgb::start_worker(eng_setup.clone());
             plugins::start_worker(eng_setup.clone());
             build_tray(app.handle(), eng_setup.clone())?;
+            // Profilwechsel per Regel, API oder Smartphone auch im Tray-Menü zeigen. Über den
+            // Haupt-Thread eingereiht, weil der Auslöser noch Sperren halten kann.
+            let tray_app = app.handle().clone();
+            app.listen_any("store-updated", move |_| {
+                let app = tray_app.clone();
+                let _ = tray_app.run_on_main_thread(move || sync_tray_menu(&app, &app.state::<AppHandleState>()));
+            });
             if let Some(win) = app.get_webview_window("main") {
                 let bounds = eng_setup.store.read().unwrap().window.clone();
                 apply_window_bounds(&win, &bounds);
@@ -1809,6 +1877,7 @@ fn main() {
             set_ram_order,
             get_app_version,
             get_load_notice,
+            get_smarthome_notice,
             get_autostart,
             set_autostart,
             start_preview_stream,
@@ -1829,6 +1898,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::is_allowed_external_url;
+
+    #[cfg(windows)]
+    #[test]
+    fn instance_lock_is_exclusive() {
+        let name = format!("Local\\Lumen.Test.{}", std::process::id());
+        assert!(super::instance::acquire(&name, 0));
+        let other = name.clone();
+        assert!(!std::thread::spawn(move || super::instance::acquire(&other, 0)).join().unwrap());
+    }
 
     #[test]
     fn only_project_pages_may_be_opened() {

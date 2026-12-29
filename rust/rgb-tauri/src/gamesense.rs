@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use rgb_core::sync::Mutex;
+use std::sync::{MutexGuard, OnceLock};
 use std::time::Duration;
 
 const SOURCE: &str = "gamesense";
@@ -56,7 +57,7 @@ struct State {
 
 fn state() -> MutexGuard<'static, State> {
     static STATE: OnceLock<Mutex<State>> = OnceLock::new();
-    STATE.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner())
+    STATE.get_or_init(Mutex::default).lock().unwrap()
 }
 
 fn core_props_path() -> Option<PathBuf> {

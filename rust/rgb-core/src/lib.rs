@@ -10,6 +10,7 @@ pub mod player;
 pub mod dualsense;
 pub mod effects;
 pub mod metrics;
+pub mod sync;
 #[cfg(windows)]
 mod bus;
 #[cfg(windows)]

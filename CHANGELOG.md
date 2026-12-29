@@ -2,6 +2,21 @@
 
 ## Unveröffentlicht
 
+### Stabilität
+- Stürzt ein Teil von Lumen ab, blockiert er die anderen nicht mehr; Abstürze stehen im Log.
+- Beenden wartet höchstens 8 Sekunden auf Geräte, die Lüfter werden zuerst zurückgesetzt.
+- Ein doppelter Start während des Hochfahrens öffnet keine zweite Instanz mehr.
+- Nanoleaf-Livesteuerung nutzt die richtige Adresse.
+- Home Assistant und Yeelight laufen getrennt, mit wachsender Wartezeit nach Fehlern. Bei abgelehntem Token stoppt Lumen die Befehle und meldet es.
+- Yeelight: nur ein Befehl je Änderung und höchstens rund einer pro Sekunde (Grenze der Lampen).
+- Deaktivierte Yeelight-, Home-Assistant- und Nanoleaf-Leuchten werden ausgeschaltet.
+- Ambilight richtet sich jetzt auch bei Lüftern, RAM, GPU, AIO und Mainboard nach der Position.
+- Gamma und Weißabgleich wirken auch bei Maus und Controller.
+- Der Audio-Visualizer folgt einem Wechsel des Ausgabegeräts.
+- Verlassene Razer-Chroma-Sitzungen laufen ab.
+- Umlaute und geteilte Anfragen in der lokalen API; Tray-Menü folgt Profilwechseln; Log mit Datum und ohne Dauerwiederholungen.
+- Eine nicht antwortende AIO liefert keine 0 °C mehr als Messwert.
+
 ### Geändert
 - Neu gestaltete Oberfläche.
 - **Installation nach `C:\Program Files\Lumen`**, Einstellungen und Log unter `%APPDATA%\Lumen`; die bisherigen Daten werden beim ersten Start übernommen.

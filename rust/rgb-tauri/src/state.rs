@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use rgb_core::sync::Mutex;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -1206,7 +1206,7 @@ fn migrate_device_anchors(store: &mut ProfileStore, specs: &[HardwareCardSpec]) 
 pub fn save_store(store: &ProfileStore) -> anyhow::Result<()> {
     // Mehrere Threads speichern; ohne Sperre teilen sie sich dieselbe temporäre Datei
     static SAVING: Mutex<()> = Mutex::new(());
-    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    let _saving = SAVING.lock().unwrap();
     write_store(&profiles_path(), store)?;
 
     // Kompatibilität mit rgb_config.json wahren

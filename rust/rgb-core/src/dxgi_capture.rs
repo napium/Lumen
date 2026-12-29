@@ -2,7 +2,7 @@
 //! dadurch wird der Desktop-Compositor (DWM) im Gegensatz zu GDI-StretchBlt nicht ausgebremst.
 
 use crate::Rgb;
-use std::sync::Mutex;
+use crate::sync::Mutex;
 use std::time::Duration;
 use windows::core::Interface;
 use windows::Win32::Foundation::HMODULE;

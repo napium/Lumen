@@ -96,7 +96,7 @@ fn enable_ext_control(ip: &str, token: &str) -> Result<(), String> {
     if token.is_empty() || token.contains(['/', '\\', '?', '#', ' ']) {
         return Err("Ungültiges Nanoleaf-Token".into());
     }
-    let url = format!("http://{ip}/api/v1/{token}/effects");
+    let url = format!("http://{ip}:16021/api/v1/{token}/effects");
     ureq::put(&url)
         .timeout(Duration::from_secs(3))
         .send_json(serde_json::json!({
@@ -155,6 +155,7 @@ pub fn start_worker(eng: Arc<Engine>) {
         .spawn(move || {
             let mut fx_cache: HashMap<String, Option<Boxed>> = HashMap::new();
             let mut ext_enabled: HashMap<String, Instant> = HashMap::new();
+            let mut lit: std::collections::HashSet<String> = Default::default();
             let udp = UdpSocket::bind("0.0.0.0:0").ok();
             let t0 = Instant::now();
 
@@ -174,6 +175,16 @@ pub fn start_worker(eng: Arc<Engine>) {
                         st.screen_box,
                     )
                 };
+
+                // Abgeschaltete Panels einmal schwarz schalten, sonst bleibt die letzte Farbe stehen
+                if let Some(ref sock) = udp {
+                    for nd in &devs {
+                        if (!enabled || !nd.enabled) && lit.remove(&nd.id) {
+                            let dark: Vec<(u16, Rgb)> = nd.panels.iter().map(|p| (p.panel_id, (0, 0, 0))).collect();
+                            send_udp_v2(sock, &nd.ip, &dark);
+                        }
+                    }
+                }
 
                 if !enabled || devs.is_empty() {
                     if let Ok(mut rp) = eng.room_preview.lock() {
@@ -253,6 +264,7 @@ pub fn start_worker(eng: Arc<Engine>) {
                             ext_enabled.insert(nd.ip.clone(), Instant::now());
                         }
                         send_udp_v2(sock, &nd.ip, &frame);
+                        lit.insert(nd.id.clone());
                     }
                 }
                 if let Ok(mut rp) = eng.room_preview.lock() {

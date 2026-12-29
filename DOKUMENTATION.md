@@ -181,7 +181,7 @@ Die vier unterstützten Wege unterscheiden sich stark bei **Latenz / Framerate**
 | :--- | :--- | :--- | :--- |
 | **WLED** | DDP (UDP `4048`) | ~25 FPS, pro LED | Schnelle Wellen, Audio-Visualizer, Ambilight |
 | **Nanoleaf** | HTTP `16021` + UDP `60222` | ~22 FPS, pro Panel | Schnelle Animationen auf Wand-Panels ohne Hub |
-| **Yeelight (LAN)** | TCP (`55443`) | ~3–5 Updates/s | Direkte Steuerung ohne Home Assistant, weiche Farbwechsel |
+| **Yeelight (LAN)** | TCP (`55443`) | ~1 Update/s | Direkte Steuerung ohne Home Assistant, weiche Farbwechsel |
 | **Home Assistant** | HTTP REST (`8123`) | ~1–3 Updates/s (gedrosselt) | Alles, was bereits in HA hängt (Zigbee, Hue, Tuya, Yeelight usw.) |
 
 ---
@@ -220,8 +220,8 @@ Yeelight-Strips und -Lampen lassen sich **ohne Umweg über Home Assistant** dire
 **Einrichtung in Lumen (`⚙ → Smart Home`):**
 1. Klicke im Bereich **Direkt im LAN** auf **`+ Yeelight IP`**.
 2. Gib die IP-Adresse ein (Standardport ist `55443`; bei Bedarf `IP:Port` angeben).
-3. Lumen hält eine direkte TCP-Verbindung offen und sendet bei Farbänderungen `set_power`, `set_rgb` und `set_bright` mit kurzem `smooth`-Übergang (`150 ms`).
-   - **Hinweis:** Die ältere Yeelight-Firmware hat ein Rate-Limit (~60 Befehle/Minute im Normalmodus). Stelle das **Sync-Intervall** daher nicht zu niedrig ein (`300–500 ms` sind ein guter Sweet Spot).
+3. Lumen hält eine direkte TCP-Verbindung offen und sendet je Farbänderung einen Befehl (`set_scene` mit weichem Übergang über 500 ms), je Lampe höchstens etwa einmal pro Sekunde.
+   - **Hinweis:** Yeelight-Lampen nehmen nur rund 60 Befehle pro Minute an. Schnelle Effekte folgen deshalb in Stufen.
 
 ---
 

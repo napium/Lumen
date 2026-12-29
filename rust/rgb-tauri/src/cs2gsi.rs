@@ -9,7 +9,8 @@ use crate::minihttp::{Request, Response, Service};
 use rgb_core::Rgb;
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use rgb_core::sync::Mutex;
+use std::sync::{MutexGuard, OnceLock};
 
 const SOURCE: &str = "cs2gsi";
 const PORT: u16 = 27184;
@@ -34,7 +35,7 @@ pub static SERVICE: Service = Service {
 
 fn written() -> MutexGuard<'static, Vec<PathBuf>> {
     static W: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
-    W.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner())
+    W.get_or_init(Mutex::default).lock().unwrap()
 }
 
 fn cfg_content() -> String {
